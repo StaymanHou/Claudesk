@@ -19,7 +19,7 @@ updated: 2026-12-01  # /product-vision revisit: a second agent CLI (agy), CC-fir
 > 1. **Claudesk is CC-first, with other agent CLIs at a basic tier.** It is a cockpit for parallel *agent-CLI* sessions. Claude Code stays the first-class agent, and every CC-specific feature stays CC-only. A second CLI gets the core shell and nothing generalized from CC. The first one is Google's Antigravity CLI, `agy`.
 > 2. **The status dot comes only from an official signal, and a partial dot is fine.** `agy` 1.5.x has a command-hook system (`hooks.json`). The dot shows **whichever of the four states those hooks can report**, even if "awaiting input" is not one of them (operator, grilling 2026-12-01: *"partial dot is acceptable… it's better than nothing for something that I don't use that often"*). With **no** official channel, there is no dot (absent, not grey). The session-and-status bar in `a-workspace-is-its-cc-session` is relaxed for basic-tier agents. Terminal scraping stays forbidden.
 > 3. **The agent is a per-project setting on the picker row,** stored in `projects.json`. One project opens one workspace, using its agent.
-> 4. **An `agy` workspace keeps** the right-half IDE and the Sublime buttons, live filmstrip thumbnails, and a basic `--continue` on reopen after an unclean exit. **Everything else is absent:** the workflow layer, smart auto-resume's `.session.md` branch, drive mode, the skill and Recycle buttons, the supervisor, the model override, time analytics, and remote (SSH) hosts.
+> 4. **An `agy` workspace keeps** the right-half IDE and the Sublime buttons, live filmstrip thumbnails, and a basic resume on reopen after an unclean exit (as built: `--conversation=<id>`; ⚠️ never `agy -c`, see below). **Everything else is absent:** the workflow layer, smart auto-resume's `.session.md` branch, drive mode, the skill and Recycle buttons, the supervisor, the model override, time analytics, and remote (SSH) hosts.
 
 ## Vision
 
@@ -76,7 +76,7 @@ Built with Tauri 2: one WKWebView, one Rust process, and one PTY host owning N c
 - **Nothing CC-specific is generalized.** The workflow layer (docs viewer, drive mode, skill row, Recycle, supervisor), the model override, `.session.md` auto-resume, time analytics and remote hosts stay CC-only and are **absent** on an `agy` workspace (Core Principle 7). Making any of them agent-neutral is out of scope for this milestone and needs its own revisit.
 - **The agent is chosen on the picker row** (per project, stored in `projects.json`), following `set-a-spawn-time-choice-where-the-spawn-is-chosen`. With no value set, a project runs Claude Code, so existing projects behave exactly as before.
 - **Status only from an official signal; a partial dot is acceptable.** `agy`'s official hooks (`hooks.json`) drive the dot, showing whichever of the four states they can report. A state they cannot report is never shown (for example, no blue "awaiting input" if no hook marks it). With no official channel at all, the workspace has **no dot** on any surface. The close and quit guards act only on states that are actually reported. The blue attention overlay is workflow-only and absent. Inferring state from PTY output stays forbidden (Core Principle 2).
-- **Basic resume only.** Reopening after an unclean exit spawns `agy --continue`, mirroring CC's unclean-flag branch. There is no `.session.md` branch.
+- **Basic resume only.** Reopening after an unclean exit resumes the project's own last `agy` conversation, mirroring CC's unclean-flag branch. There is no `.session.md` branch. ⚠️ *(Corrected 2026-12-01, M19 WP1 P3: this read "spawns `agy --continue`". `agy -c` falls back to an ancestor directory's conversation, so the resume uses `--conversation=<id>` from the exact project key → `arch/agent-clis.md` §D.)*
 - **Local only.** `agy` on a remote host is a Future Possibility.
 
 **Left for research and arch** (these are questions, not decisions):
@@ -84,7 +84,7 @@ Built with Tauri 2: one WKWebView, one Rust process, and one PTY host owning N c
 2. Which seam carries the agent choice: a second `CcSession` implementation, or a parameterized spawn command inside `PtyCcSession`? What does the trait's CC-only surface (`state_events`, `recycle`) do for a basic agent?
 3. How the close/quit guards and the respawn guard behave for a workspace with no status.
 4. Whether `agy` needs the same GUI-PATH capture and env stripping that CC does, smoke-tested from an installed build.
-5. How `agy --continue` scopes "most recent conversation" (per directory or global?). If it is global, the basic resume may need `--conversation <id>`, or it may not be viable.
+5. How `agy --continue` scopes "most recent conversation" (per directory or global?). If it is global, the basic resume may need `--conversation <id>`, or it may not be viable. → **Answered (WP1 P3):** neither. It falls back to an **ancestor** directory's conversation, so the resume uses `--conversation=<id>` (arch §D).
 6. Which standing guards (the workflow-gate OFF invariant, `workspaceSurfaces`) must learn the new agent axis.
 
 ## Target Audience

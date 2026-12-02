@@ -61,7 +61,7 @@ M19's design rests on four unverified claims about `agy` 1.5.21. (1) Hook comman
     - [x] P1.verify-human.1: (decision) R-9: keep the `^ask_question$` `PreToolUse` hook under the fail-open-or-drop rule, or drop it now? → **KEEP for now** (operator 2026-12-01: *"keep for now. we may pivot when we actually work on it and prove or reject it. worst case, I at lease what two state, black for idle / returned to user input, and amber (or whatever color matches agy) for busy / reasoning / waiting for tool call to return / etc"*). Recorded in `arch/agent-clis.md` §C as the WP6 rule plus the operator's **two-state floor**.
   - [x] verify-codify  <!-- status: done -->
     Test scope: full — last phase
-    — codified: `src-tauri/tests/fixtures/agy-hooks-1.5.21.jsonl`, the live-captured `agy` 1.5.21 hook stdin payloads, one per distinct (event, tool, fullyIdle) shape (11 shapes plus a header), scrubbed (cwd/paths → `/tmp/claudesk-scratch/…`, conversation ids → fake UUIDs, tool-call ids replaced). This is the input WP5 (agy-arm table tests) and WP6.1 (script tests) pipe in, so the probe's evidence survives the scratchpad. No test consumes it yet. The `agy` behavior itself needs a live `agy` account and cannot run in a gate. Leak grep on the fixture → rc=1 (clean).
+    — codified: `src-tauri/tests/fixtures/agy-hooks-1.5.21/` (rebuilt at refactor, M2/m5): three live-captured scenarios in capture order (`plain-turn`, `ask-question`, `background-task`) plus a README, scrubbed (cwd → `/tmp/claudesk-scratch/…`, home → `/Users/fixture-user`, fake conversation ids, tool-call ids replaced consistently so Pre/Post pairs keep one id). This is the input WP5 (agy-arm table tests) and WP6.1 (script tests) pipe in, so the probe's evidence survives the scratchpad. No test consumes it yet. The `agy` behavior itself needs a live `agy` account and cannot run in a gate. Leak grep on the fixture → rc=1 (clean).
     — evidence: `pnpm verify:auto` → EXIT=0 in 128 s; vitest `334 passed (334)` files / `4225 passed` tests; 11 `test result: ok` cargo blocks; lint 0 errors, 1 pre-existing warning (`XtermPane.tsx` exhaustive-deps, untouched by this WP)
     — No integration boundary: the phase changes docs and adds an unreferenced fixture only
 
@@ -92,8 +92,39 @@ Run 2026-12-01 against `agy` 1.5.21 in `../claudesk-scratch/scratch-a` / `scratc
 - `~/.gemini/config/hooks.json` was deleted (absent, as before).
 - The operator's own running `agy` session (started before the probe) was never touched and loaded no probe hook.
 
+## Code-Quality Review
+
+Reviewer: a fresh-context `code-quality-reviewer` on `d797cd7` (2026-12-01). **1 CRITICAL / 2 MAJOR / 5 MINOR.** Under `drive_mode: autopilot`, a CRITICAL auto-invokes `feature-refactor` (F40). The refactor pass takes **all eight** findings: each is a doc or fixture edit inside this WP's own artifacts, cheaper to fix now than to backlog.
+
+**CRITICAL**
+- [C1] `arch/agent-clis.md` §B argv (`agy [...] [--continue]`), the data-flow diagram (`[--continue?]`), the `build_agent_argv(…, resume)` boolean, the WBS WP3 description (`[--continue]`) and task 3.4 ("reopens with `--continue`") still carry the refuted `-c` resume, contradicting §D and arch.md's invariant on the exact property P3 settled.
+
+**MAJOR**
+- [M1] The P3 refutation was not propagated upstream: vision ("a basic `--continue` on reopen", "spawns `agy --continue`"), research Q5 ("directory-scoped, confirmed; `--conversation` not needed", HIGH) and context.md ("`--continue` is directory-scoped").
+- [M2] Fixture fidelity: the scrub broke Pre/Post `toolCall.id` correlation; the `ask_question` "pair" mixes the denied first call with the retry's Post without saying so; and the paths use a literal `~` that `agy` never emits.
+
+**MINOR**
+- [m1] Probe conditionals left after resolution: WBS "from P1, or the fallback", "Prompt panel IN or OUT per P2" / 4.4, 6.4 "if P1 showed it clears", and §H "put to the operator at WP1 verify-human" (already ruled).
+- [m2] The arch.md index row still says "per-agent `--continue` guard".
+- [m3] §D's "never someone else's conversation" overpromises: an outside `agy -c` can write an exact key bound to an ancestor's conversation, and realpath vs. `$PWD` keying is unprobed.
+- [m4] The minimum 1.5.4 rests on `hookEventName`/`cwd`; `fullyIdle` and the `ask_question` name at 1.5.4 are unchecked.
+- [m5] The fixture's `_fixture` header line is a non-payload JSON object, which a loader would push through the arm.
+
+**Assessment (reviewer):** the design is well built (caps funnel, parameterized spawn, agy-arm-first, agent-matched routing, time-analytics exclusion), and the probe was a real falsification that changed two design lines. The weakness is incomplete propagation of the P3 correction, on a privacy-relevant property, plus a fixture scrub that needs fixing before WP5 builds on it.
+
+**If you disagree:** mark a finding `[DISMISSED]` here before finalize archives this file.
+
+**Refactor outcome (2026-12-01, F40):** all eight addressed.
+- [C1] §B argv → `[--conversation=<id>]`, never `--continue`; `build_agent_argv(…, resume: ResumeArg)` with `None | Continue | Conversation(id)`, so `agy`+`Continue` is unrepresentable; the data-flow diagram; WBS WP3's description and 3.4 (checks the spawned argv for `--conversation`, never `--continue`).
+- [M1] vision (ruling 4, the "Basic resume" bullet, Q5 answered), research Q5 (a REFUTED banner; the pre-probe text kept as a record), context.md and roadmap M19 all carry the correction (grep over the product docs: every remaining `agy --continue` mention is annotated never / refuted / superseded / corrected).
+- [M2]+[m5] Fixture rebuilt as `src-tauri/tests/fixtures/agy-hooks-1.5.21/{plain-turn,ask-question,background-task}.jsonl` in capture order, with consistent `toolCall.id`s (Pre/Post share an id), absolute `/Users/fixture-user` paths, no header line, and provenance in a sibling README (which also names the excluded denied first call).
+- [m1] Stale probe conditionals resolved in the WBS (2.x/3.x/4.x/6.4) and §H.
+- [m2] The arch.md index row.
+- [m3] §D's guarantee narrowed (an outside `agy -c` can pre-bind the exact key); realpath vs. `$PWD` keying added to WP3 3.4.
+- [m4] The minimum version caveat noted in §G; WP6 6.0 confirms `fullyIdle` / `ask_question` at 1.5.4 or raises it.
+
 ## Current Node
-- **Path:** Feature > review-quality
+- **Path:** Feature > finalize (refactor F40 complete: C1/M1/M2/m1–m5 addressed)
 - **Active scope:** review-quality (shipped; full suite reused from the last-phase codify run: `Test scope: full — last phase`, EXIT=0, no source change since)
 - **Blocked:** none
 - **Unvisited:** none (single phase)

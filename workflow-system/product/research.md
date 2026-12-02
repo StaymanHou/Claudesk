@@ -45,7 +45,7 @@ updated: 2026-12-01
 
 **Recommendation (HIGH):** add an **agent axis as a parameter**, not an impl:
 - an `Agent { Claude, Agy }` enum resolved in `SessionRegistry::spawn`;
-- a per-agent argv builder (`claude [--permission-mode …] [--model …] [--continue]` vs. `agy [--dangerously-skip-permissions] [--continue]`);
+- a per-agent argv builder (`claude [--permission-mode …] [--model …] [--continue]` vs. `agy [--dangerously-skip-permissions] [--continue]`; ⚠️ superseded: `agy` uses `--conversation=<id>`, see Q5);
 - a per-agent `exit_command` (`PtyCcSession` types it before the SIGHUP→SIGKILL teardown), not-found message (`CC_NOT_FOUND_MSG` / `classify_spawn_error`) and env-removal list.
 
 A second impl would duplicate the PTY/teardown machinery to vary three strings. The existing seam already says impl = *where*, parameters = *what*. Remote stays an impl and is out of scope for `agy`.
@@ -61,6 +61,8 @@ A second impl would duplicate the PTY/teardown machinery to vary three strings. 
 **Fact (HIGH):** `env_path::apply_login_path_to_process` sets the process-wide `PATH` from the login shell at `.setup()`. `agy` resolves on the login PATH here (`~/.local/bin/agy`), so no per-spawn PATH hack is needed. `CC_SPAWN_ENV_REMOVE` (`CLAUDE_CONFIG_DIR`, `CLAUDESK_DRIVE_MODE`) is harmless for `agy` and can be reused. ⚠️ This must still be smoke-tested from an installed `.app` launched from Finder (the standing `verify-self-tiers` rule).
 
 ### Q5. `--continue` → scoped per directory (confirmed); the transcript guard needs an `agy` variant
+
+> ⚠️ **REFUTED by M19 WP1 P3 (2026-12-01).** In a directory with **no** cache key, `agy -c` resumed the conversation of an **ancestor** directory (`$HOME`) and then wrote a key binding the project to it. The docs' "repository or subdirectory" scoping is an ancestor match, not an exact one. **As designed now:** `--conversation=<id>` from the EXACT key only, never `-c` → `arch/agent-clis.md` §D. The text below is kept as the pre-probe record.
 
 **Fact (official docs, `antigravity.google/docs/cli/conversations`, HIGH; confirmed locally):** `agy` scopes conversation history to the launch directory. `agy -c` resumes the most recent conversation **for the current directory**, from `~/.gemini/antigravity-cli/cache/last_conversations.json`, a map from absolute workspace path to conversation ID. The file on this machine is keyed exactly that way. A third-party guide claiming that `-c` is global contradicts the docs and the local file, so it was disregarded. `--conversation <id>` is not needed.
 

@@ -59,8 +59,8 @@ updated: 2026-12-01
 
 ### WP3: The `agy` session: parameterized spawn, teardown, and resume
 **Description:** `arch/agent-clis.md` §B + §D.
-- `build_cc_argv` → `build_agent_argv(agent, mode, model, resume)`. Agy: `[--dangerously-skip-permissions iff BypassPermissions] [--continue]`.
-- Per-agent `exit_command` (from P2), not-found message and env-removal list. The spawn env carries `CLAUDESK_AGY_SOCK` (from P1, or the fallback).
+- `build_cc_argv` → `build_agent_argv(agent, mode, model, resume: ResumeArg)`. Agy: `[--dangerously-skip-permissions iff BypassPermissions] [--conversation=<id>]`, **never `--continue`** (arch §B/§D).
+- Per-agent `exit_command` (`/exit` for both, WP1 P2), not-found message and env-removal list. The spawn env carries `CLAUDESK_AGY_SOCK` (env inheritance confirmed, WP1 P1).
 - `RegisteredSession.agent`.
 - Refuse the open on an unknown agent, a missing `agy` or a forbidden combination. Never fall back to `claude`.
 - The per-agent resume: ⚠️ for `agy`, `--conversation=<id>` from the **exact** canonical-path key in `last_conversations.json`, **never `-c`** (WP1 P3: `-c` falls back to an ancestor dir's conversation). `announce_actions` consults the caps.
@@ -71,7 +71,7 @@ updated: 2026-12-01
 - [ ] 3.1 A **characterization test first:** pin the Claude argv and env for every existing combination (each mode × model × resume × profile) **before** the refactor, so the refactor provably changes nothing for Claude.
 - [ ] 3.2 `build_agent_argv`, the per-agent constants, the `SessionRegistry::spawn` agent resolution (skip profile, model and drive-mode env for `agy`), and the refusal paths.
 - [ ] 3.3 The `agy` exact-key `--conversation=<id>` resume (tests: exact key → id; ancestor-only key → no flag; unreadable file → no flag), plus `announce_actions` for `agy` rows (the resume arm only). The unclean flag stays reused through `key_for()`.
-- [ ] 3.4 Live check on the dev build (scratch project with `agent: "agy"` hand-set in the **dev** `projects.json`): the open spawns `agy` in the project dir; close sends the exit command and leaves the flag clean; a killed session reopens with `--continue`.
+- [ ] 3.4 Live check on the dev build (scratch project with `agent: "agy"` hand-set in the **dev** `projects.json`): the open spawns `agy` in the project dir; close sends `/exit` and leaves the flag clean; a killed session reopens with `--conversation=<the exact-key id>` (read the spawned argv) and **never `--continue`**. Also check whether `agy` keys `last_conversations.json` by realpath or by `$PWD` (a symlinked scratch path), and that the guard matches it.
 
 **WP3 → WP4 rationale:** the session path is the kind's irreducible core (the amended prior). Prove it before building the surfaces that present it.
 
@@ -82,7 +82,7 @@ updated: 2026-12-01
 - `workspaceSurfaces(path, agent)` with an `AGY` frozen object (TS + the Rust mirror). The open workspace carries its agent.
 - `workflow_applicable` / `isWorkflowApplicable` take the agent as their fourth input.
 - The model line is hidden on `agy` rows.
-- The Prompt panel is IN or OUT per P2, and `cc_inject` refuses when the caps say no.
+- The Prompt panel is IN (WP1 P2: bracketed paste works); `cc_inject` refuses when the caps say no.
 - The picker agent line: a native `<select>`, shown only when `agy` is available, with availability resolved once at launch and delivered with the list payload.
 **Milestone:** M19
 **Dependencies:** WP2, WP3
@@ -91,7 +91,7 @@ updated: 2026-12-01
 - [ ] 4.1 `workspaceSurfaces` `AGY` + the Rust mirror; the funnel's fourth input in both mirrors; the model-line hide.
 - [ ] 4.2 The **`agentTierGuard`** (gate ON, `agy` row): no workflow surface, no model or drive-mode line, no skill row, Recycle or supervisor readout, and `supervisor` / `turnJump` false. Mutation-prove each subject alone. Assert that the **OFF-invariant stays 6 arms / 11 subjects** (M19 owns no arm).
 - [ ] 4.3 `agy` availability at launch (PATH + the minimum version from WP1) in the list payload; the picker agent `<select>`, with no per-row IPC (`driveModeIpc.test.ts` keeps holding).
-- [ ] 4.4 Prompt panel / `cc_inject` per the P2 outcome.
+- [ ] 4.4 The Prompt panel IN for `agy` (bracketed paste, per WP1 P2), with `cc_inject` gated by the caps.
 - [ ] 4.5 Live check: switch a scratch row to `agy` in the picker, then open it. The IDE half is present; every listed absent surface is absent (hidden, not greyed out); and a CC row next to it is unchanged.
 
 **WP4 → WP5 rationale:** after WP4, an `agy` workspace is usable end to end without a dot. Status is additive, so it comes last: if it slipped, the milestone would still deliver metric 8's open-and-type half.
@@ -125,11 +125,11 @@ updated: 2026-12-01
 **Dependencies:** WP1, WP5
 **Size:** M
 **Tasks:**
-- [ ] 6.0 **Probe (sandboxed `$HOME`):** does `agy` run hook commands through a shell? If so, use the `… || true` wrapper. Apply the R-9 decision rule (`arch/agent-clis.md` §C point 4): the `PreToolUse` path must fail OPEN for a missing or crashing script, or the `ask_question` entries are dropped.
+- [ ] 6.0 **Probe (sandboxed `$HOME`):** confirm `Stop.fullyIdle` and the `ask_question` name exist at the minimum version (or raise it). Does `agy` run hook commands through a shell? If so, use the `… || true` wrapper. Apply the R-9 decision rule (`arch/agent-clis.md` §C point 4): the `PreToolUse` path must fail OPEN for a missing or crashing script, or the `ask_question` entries are dropped.
 - [ ] 6.1 The script (`PreToolUse` prints `{"decision":"allow"}` FIRST; `{}` denies, per WP1), with tests driven by piping recorded P1 payloads into it at a test socket: the forward shape, the filter dropping a foreign session, the `Stop` stdout no-op, and the exit code on a dead socket.
 - [ ] 6.2 The installer's merge tests: absent file, a file with the user's own hooks (byte-preserved), a stale Claudesk entry (replaced), invalid JSON (refused, untouched), and a dev install that leaves the prod entry alone (and vice versa).
 - [ ] 6.3 Verify in a **sandboxed `$HOME`** (`docs/lessons/sandboxed-home-verification.md`); the real `~/.gemini/config/hooks.json` is touched only in 6.4.
-- [ ] 6.4 Live check on the dev build in a scratch project. The dot goes Running on a prompt, AwaitingInput on an `ask_question`, back to Running on the answer, and Idle on finish, plus BackgroundWork if P1 showed it clears. An Antigravity App or outside-terminal `agy` in another dir does not move it. The time-analytics DB gains no row.
+- [ ] 6.4 Live check on the dev build in a scratch project. The dot goes Running on a prompt, AwaitingInput on an `ask_question`, back to Running on the answer, and Idle on finish; plus BackgroundWork → a brief Running on wake → Idle (WP1 P1 confirmed it clears). An Antigravity App or outside-terminal `agy` in another dir does not move it. The time-analytics DB gains no row.
 
 **WP6 → WP7 rationale:** the exit criteria require an installed build, which needs a release containing the feature.
 

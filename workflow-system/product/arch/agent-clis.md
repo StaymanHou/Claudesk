@@ -20,9 +20,9 @@ updated: 2026-12-01  # M19 WP1 probe outcomes folded in (§B exit, §C output co
 **Decision (from research Q2):** the `CcSession` impls stay **"where the process runs"** (`PtyCcSession` local, `RemoteCcSession` ssh+tmux). **"What runs" is a parameter.** No `AgyCcSession`.
 
 - **`SessionRegistry::spawn`** reads the row's agent first. For `agy` it skips the profile, the model and the drive-mode env resolution. Those caps are false, so no flag or env can reach `agy` by accident. `SpawnTarget::Remote` with `agy` is unreachable by the invariant in §A, and is asserted.
-- **`build_cc_argv` becomes `build_agent_argv(agent, mode, model, resume)`.** `CC_CMD` is joined by `AGY_CMD = "agy"`.
+- **`build_cc_argv` becomes `build_agent_argv(agent, mode, model, resume: ResumeArg)`**, where `ResumeArg` is `None | Continue | Conversation(id)`. Claude uses `Continue`, `agy` uses `Conversation(id)` (§D), and the type makes `agy` + `Continue` unrepresentable at the call site. `CC_CMD` is joined by `AGY_CMD = "agy"`.
   - Claude: unchanged, `claude [--permission-mode <m>] [--model <m>] [--continue]`. A characterization test pins the Claude argv **byte-identical** before and after the refactor.
-  - Agy: `agy [--dangerously-skip-permissions] [--continue]`. The flag appears **iff** the app-global `CcPermissionMode` is `BypassPermissions` (the yolo default). Any other mode adds no flag, which leaves `agy`'s own default `--mode auto`. `model` is ignored by construction (`modelOverride` cap false).
+  - Agy: `agy [--dangerously-skip-permissions] [--conversation=<id>]`. ⚠️ **Never `--continue` / `-c`** (WP1 P3, §D). The flag appears **iff** the app-global `CcPermissionMode` is `BypassPermissions` (the yolo default). Any other mode adds no flag, which leaves `agy`'s own default `--mode auto`. `model` is ignored by construction (`modelOverride` cap false).
 - **Per-agent spawn constants:** the `exit_command` typed before the SIGHUP→SIGKILL teardown (Claude `/exit`; **`agy` `/exit` too**, ✅ WP1 P2: `/exit` + `\r` exits 0); the not-found message (`classify_spawn_error`); and the env-removal list (reuse `CC_SPAWN_ENV_REMOVE`).
 - **Spawn env for `agy`:** `color_tty_env()` plus the §C marker `CLAUDESK_AGY_SOCK=<this app's hook.sock>`. Never `CLAUDESK_DRIVE_MODE` (the workflow cap is false) and never `CLAUDE_CONFIG_DIR`.
 - **PATH:** nothing new. `env_path::apply_login_path_to_process` already puts `agy` on the process PATH. ⚠️ An installed-`.app` Finder-launch smoke test is mandatory (foundations: GUI-PATH).
@@ -83,9 +83,9 @@ updated: 2026-12-01  # M19 WP1 probe outcomes folded in (§B exit, §C output co
 - **The unclean-exit flag** (`session_state`, `key_for()`, `resolve_resume_arm`, `markSessionClean`) is agent-neutral and is **reused unchanged**. "Every read/write goes through `key_for()`" still holds.
 - **Resume for `agy` uses `--conversation=<id>`, never `-c`** (⚠️ **WP1 P3 REFUTED** research Q5's "`-c` is directory-scoped"). In a directory with **no** cache key, `agy -c` resumed the conversation of the **nearest ancestor directory that has one** (`$HOME` in the probe), and it then **wrote a cache key** binding the project to that unrelated conversation.
   - Claude: unchanged (`transcript::has_any_transcript` + `--continue`).
-  - Agy: read `~/.gemini/antigravity-cli/cache/last_conversations.json`. **Only an EXACT key equal to the project's canonical absolute path** counts: never an ancestor match, never a prefix. Its value becomes `--conversation=<id>`. No exact key, or an unreadable file, means **no resume flag**: a fresh session, never someone else's conversation.
+  - Agy: read `~/.gemini/antigravity-cli/cache/last_conversations.json`. **Only an EXACT key equal to the project's canonical absolute path** counts: never an ancestor match, never a prefix. Its value becomes `--conversation=<id>`. No exact key, or an unreadable file, means **no resume flag** (a fresh session). ⚠️ **What this does and does not guarantee:** Claudesk never *introduces* an ancestor's conversation. But an exact key written by an `agy -c` the operator ran **outside** Claudesk in the project dir may already be bound to an ancestor's conversation (P3 showed `-c` writes that key), and Claudesk trusts it. That is accepted as the operator's own action. **Unprobed, so WP3 checks it live:** whether `agy` keys the cache by realpath or by the spawn `$PWD` (a symlinked project path, `/tmp` → `/private/tmp`). The guard must canonicalize the same way `agy` does.
   - This makes the argv carry the id explicitly. There is no check-then-`-c` race, and `-c`'s ancestor fallback is unreachable from Claudesk.
-- **The second signal (`.session.md` → `/session-restore`) does not exist for `agy`** (cap `sessionRestoreSignal` false). `announce::announce_actions` consults the caps: an `agy` row announces only the `--continue` arm, or nothing.
+- **The second signal (`.session.md` → `/session-restore`) does not exist for `agy`** (cap `sessionRestoreSignal` false). `announce::announce_actions` consults the caps: an `agy` row announces only the resume arm (`--conversation=<id>`), or nothing.
 
 ## §E. Surfaces: `workspaceSurfaces` and the workflow funnel learn the agent
 
@@ -106,7 +106,7 @@ updated: 2026-12-01  # M19 WP1 probe outcomes folded in (§B exit, §C output co
 ## §G. The picker cell
 
 - **An agent line in `ProjectModelCell`** shows `agy` for `agy` rows. It is editable as a native `<select>` (closed set: claude / agy), shown **only when `agy` is available**.
-- **Availability** is resolved once at launch (`which agy` on the captured login PATH, plus **minimum `agy` 1.5.4**, ✅ WP1 R-7: the release that added `hookEventName` / `cwd` / `toolCall.id` to hook input) and delivered **with the project list payload**. ⚠️ Never a per-row IPC (pinned by `driveModeIpc.test.ts`).
+- **Availability** is resolved once at launch (`which agy` on the captured login PATH, plus **minimum `agy` 1.5.4**, ✅ WP1 R-7: the release that added `hookEventName` / `cwd` / `toolCall.id` to hook input. ⚠️ All live evidence is from **1.5.21**: whether `Stop.fullyIdle` and the `ask_question` tool name exist at 1.5.4 was not checked, so WP6 confirms against the changelog or raises the minimum) and delivered **with the project list payload**. ⚠️ Never a per-row IPC (pinned by `driveModeIpc.test.ts`).
 - A Claude row in a Claudesk without `agy` shows nothing new. An `agy` row whose `agy` disappeared still shows its agent line (read-only) so the refusal in §B is explainable.
 
 ## §H. Probes (first WP) and what each one gates
@@ -114,7 +114,7 @@ updated: 2026-12-01  # M19 WP1 probe outcomes folded in (§B exit, §C output co
 | Probe | Question | Gates |
 |---|---|---|
 | **P1** | Live hook capture on a scratch dir (`../claudesk-scratch/`), using a disposable named entry in `~/.gemini/config/hooks.json`, removed afterwards and the file restored byte-identical: event order across a turn, an `ask_question`, a background task and its completion; **env inheritance** into hook commands; the payload field names on 1.5.21 | §C ownership filter (or its fallback), R-2 behavior, minimum version |
-| **P2** | `agy`'s exit command; bracketed-paste acceptance | §B `exit_command`; Prompt panel IN or OUT (§E) |
+| **P2** | `agy`'s exit command; bracketed-paste acceptance | §B `exit_command` (✅ `/exit`); Prompt panel (✅ IN, §E) |
 | **P3** | `agy -c` in a directory with no cache entry | whether the §D guard is load-bearing |
 
 A probe that refutes a design line is a **P6 back-loop**: record it here and revise. It is never patched by scraping.
@@ -125,7 +125,7 @@ A probe that refutes a design line is a **P6 back-loop**: record it here and rev
 - P2 CONFIRMED: `/exit` and bracketed paste (Prompt panel IN).
 - P3 REFUTED: `-c` falls back to an ancestor's conversation → §D uses `--conversation=<id>` from the exact key.
 - R-7: minimum 1.5.4.
-- Revised in place by the probe WP (each a technical correction within the designed shape; no product decision changed). The R-9 keep-or-drop rule is put to the operator at WP1 verify-human.
+- Revised in place by the probe WP (each a technical correction within the designed shape; no product decision changed). The R-9 keep-or-drop rule was **ruled KEEP for now** at WP1 verify-human (§C point 4).
 - **Still open for WP6:** whether hook commands run through a shell (decides the `|| true` wrapper).
 
 ## Data flow (M19)
@@ -133,7 +133,7 @@ A probe that refutes a design line is a **P6 back-loop**: record it here and rev
 ```
 picker row (agent: agy) ──open──▶ SessionRegistry::spawn
    └─ agent_caps(agy): no profile/model/drive-mode env
-   └─ build_agent_argv → agy [--dangerously-skip-permissions] [--continue?]
+   └─ build_agent_argv → agy [--dangerously-skip-permissions] [--conversation=<exact-key id>?]
    └─ env + CLAUDESK_AGY_SOCK ──▶ PtyCcSession (PTY in project dir)
 agy ──hook (global ~/.gemini/config/hooks.json, entry "claudesk[-dev]")──▶ claudesk-agy-hook.pl
    └─ owner filter (spawn env == command env) ──▶ hook.sock {agent:"agy", raw event}
