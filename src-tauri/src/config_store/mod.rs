@@ -89,7 +89,7 @@ pub struct Project {
     ///
     /// This was Claudesk's **first** per-project setting with a live read/write path.
     /// Written by `set_default_model`, read at spawn time by `SessionRegistry::spawn` and
-    /// mapped to CC's `--model` by `build_cc_argv`.
+    /// mapped to CC's `--model` by `build_agent_argv`.
     ///
     /// ⚠️ [`Self::default_drive_mode`] below is **also live as of M12 WP4b** — this comment
     /// used to call it a never-read placeholder, which is no longer true. The two are
@@ -205,12 +205,7 @@ impl Project {
     /// anything else → [`ConfigError::UnknownAgent`] naming the value, so the open is refused
     /// rather than silently running a different agent than the row names.
     pub fn agent(&self) -> Result<Agent, ConfigError> {
-        match self.agent.as_deref() {
-            None => Ok(Agent::Claude),
-            Some(value) => {
-                Agent::from_wire(value).ok_or_else(|| ConfigError::UnknownAgent(value.to_string()))
-            }
-        }
+        Agent::from_stored(self.agent.as_deref()).map_err(|e| ConfigError::UnknownAgent(e.0))
     }
 }
 
@@ -836,7 +831,8 @@ pub fn read_project_agent(data_dir: &Path, project_path: &Path) -> Result<Agent,
         .find(|p| p.path == project_path)
     {
         Some(project) => project.agent(),
-        None => Ok(Agent::Claude),
+        // No record names an agent, so the absent-key rule applies.
+        None => Agent::from_stored(None).map_err(|e| ConfigError::UnknownAgent(e.0)),
     }
 }
 
@@ -861,10 +857,7 @@ pub fn set_project_agent(
                 ))
             })?;
         let mut candidate = target.clone();
-        candidate.agent = match agent {
-            Agent::Claude => None,
-            other => Some(other.as_wire().to_string()),
-        };
+        candidate.agent = agent.to_stored().map(str::to_string);
         check_agent_invariants(&candidate)?;
         *target = candidate;
         Ok(())
@@ -874,7 +867,7 @@ pub fn set_project_agent(
 /// Trim a model override, mapping blank to `None` (= inherit CC's default).
 ///
 /// Pure so the blank-is-unset rule is unit-testable on its own and is guaranteed to be
-/// the *same* rule the argv builder applies (`build_cc_argv` re-checks for defense in
+/// the *same* rule the argv builder applies (`build_agent_argv` re-checks for defense in
 /// depth against values written by an older build or hand-edited into the file).
 fn normalize_model(model: Option<String>) -> Option<String> {
     model

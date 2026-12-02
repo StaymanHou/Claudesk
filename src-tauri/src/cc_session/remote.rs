@@ -18,7 +18,8 @@ use base64::Engine as _;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::{
-    borrow_env, CcError, CcSession, ExitHook, PtyCcSession, CC_SPAWN_ENV_REMOVE, DRIVE_MODE_ENV,
+    borrow_env, CcError, CcSession, ExitHook, ExitSpec, PtyCcSession, CC_SPAWN_ENV_REMOVE,
+    DRIVE_MODE_ENV,
 };
 use crate::remote_link::{CloseExecError, ClosingGuard, LinkRegistry};
 use crate::remote_record::SessionRecordState;
@@ -421,6 +422,9 @@ struct AppPorts {
     /// The row's key and the app-data dir its record lives in (`None`: no record is written).
     key: String,
     data_dir: Option<PathBuf>,
+    /// M19 WP3 — the row's agent CLI (its exit command and not-found message). Always an agent
+    /// with the `remote` cap: `SessionRegistry::spawn` refuses any other before reaching here.
+    cli: &'static crate::agent::AgentCli,
 }
 
 impl RemotePorts for AppPorts {
@@ -445,7 +449,7 @@ impl RemotePorts for AppPorts {
             argv,
             &self.local_cwd,
             &borrow_env(&self.local_env),
-            "/exit",
+            ExitSpec::for_agent(self.cli),
             CC_SPAWN_ENV_REMOVE,
             ExitHook::Remote(Arc::clone(shared)),
         )?;
@@ -790,6 +794,7 @@ impl RemoteCcSession {
         id: String,
         cc_argv: &[String],
         env: &[(String, String)],
+        cli: &'static crate::agent::AgentCli,
         remote: RemoteSpawn,
     ) -> Result<Self, CcError> {
         let drive_mode = env
@@ -816,7 +821,7 @@ impl RemoteCcSession {
             .collect();
         // Phase 5 — the terminal is wrapped so a dropped link REATTACHES under the same session
         // id instead of ending the workspace.
-        Self::spawn(app, id, &argv, remote, local_env)
+        Self::spawn(app, id, &argv, remote, local_env, cli)
     }
 
     pub(super) fn spawn(
@@ -825,6 +830,7 @@ impl RemoteCcSession {
         argv: &[String],
         remote: RemoteSpawn,
         local_env: Vec<(String, String)>,
+        cli: &'static crate::agent::AgentCli,
     ) -> Result<Self, CcError> {
         let link_sink = crate::status_broadcaster::commands::link_edge_sink(
             app.clone(),
@@ -845,6 +851,7 @@ impl RemoteCcSession {
             local_cwd: remote.local_cwd,
             local_env,
             link_sink,
+            cli,
         };
         let shared = RemoteShared::new(
             Box::new(ports),
@@ -962,7 +969,7 @@ impl CcSession for RemoteCcSession {
 pub const MAX_REMOTE_SESSIONS_PER_HOST: usize = 8;
 
 /// The local argv of a remote CC terminal: `ssh -tt` over the master into
-/// `remote_cmd::tmux_new_command`. `cc_argv` is `build_cc_argv`'s output (its `claude` is
+/// `remote_cmd::tmux_new_command`. `cc_argv` is `build_agent_argv`'s output (its `claude` is
 /// replaced by the deployed launcher). Pure, so the whole string is pinned by a test.
 #[allow(clippy::too_many_arguments)]
 pub fn remote_terminal_argv(

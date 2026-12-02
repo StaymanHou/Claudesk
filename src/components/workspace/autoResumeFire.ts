@@ -12,7 +12,7 @@
 // stated before the click, and a second door opens without firing.
 //
 // ⚠️ ONLY THE INJECT ARM COMES THROUGH HERE. The `--continue` arm is spawn ARGV, resolved in
-// Rust (`Registry::spawn` → `build_cc_argv`) and never typed — it needs no delay and no
+// Rust (`Registry::spawn` → `build_agent_argv`) and never typed — it needs no delay and no
 // injection, which is why Phase 1's verdict called it the *safe* arm. If you are adding a
 // second injected command, this is the module; if you are adding a second FLAG, it is not.
 //

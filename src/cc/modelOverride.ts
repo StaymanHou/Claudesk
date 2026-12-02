@@ -76,7 +76,7 @@ export const MODEL_UNSET_LABEL = MODEL_UNSET_PLACEHOLDER.split(" (")[0];
  * become an argv token CC rejects, whereas `null` removes the key entirely.
  *
  * The Rust side applies the SAME rule twice more (`set_default_model` on write,
- * `build_cc_argv` on read) — deliberately redundant, so a hand-edited `projects.json` or
+ * `build_agent_argv` on read) — deliberately redundant, so a hand-edited `projects.json` or
  * a value written by an older build can never reach CC as `--model "   "`.
  */
 export function normalizeModelValue(raw: string): string | null {

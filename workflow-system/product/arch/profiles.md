@@ -50,7 +50,7 @@ nothing on screen to say so. So:
   `CLAUDESK_DRIVE_MODE`. That was a pre-existing leak into dev-inside-prod dogfooding, fixed here.
   `compose_command` makes the child env testable as a value.
 - **Argv**: ⚠️ **a non-default profile gets NO `--permission-mode`** (operator ruling, 2026-09-23;
-  `spawn_permission_mode` + `build_cc_argv`), so the profile's own `permissions.defaultMode` governs.
+  `spawn_permission_mode` + `build_agent_argv`), so the profile's own `permissions.defaultMode` governs.
   The app-global permission mode applies to the default profile only, and the Settings permission
   control says so. The model cell's "inherit" passes no `--model`, so CC resolves the profile's own
   default.

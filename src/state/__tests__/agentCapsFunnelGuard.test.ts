@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import * as ts from "typescript";
-import { AGENT_AGY } from "../agentCaps";
+import { AGENT_AGY, AGENT_CLAUDE } from "../agentCaps";
 
 // M19 WP2 — the CALLER guard for the agent caps funnel (`arch/agent-clis.md` §F).
 //
@@ -10,19 +10,37 @@ import { AGENT_AGY } from "../agentCaps";
 // WHAT IT ENFORCES: CONFINEMENT, NOT "NO COMPARISON"
 //
 // The funnel rule is "every call site asks `agentCaps` / `agent_caps`, never the agent value".
-// A guard that looks for COMPARISON forms can never be complete: `===`, `!==`, `switch`/`case`,
+// A guard that looks for COMPARISON forms is hopeless: `===`, `!==`, `switch`/`case`,
 // `includes`, `Set.has`, a lookup object keyed by the value; in Rust `==`, `matches!`, a match
 // arm, `if let`. Each missing form silently makes "0 findings" meaningless. So this guard bans
-// the VALUE itself outside the funnel modules, which is a complete predicate:
+// the agents' VALUES and NAMES themselves outside the funnel modules, for BOTH agents:
 //
 //   TS   (production `src/**/*.ts(x)`, except `src/state/agentCaps.ts`): no string literal,
-//        no-substitution template literal or JSX text equal to the non-Claude wire value, and
-//        no reference to the identifier `AGENT_AGY`. Found by the TypeScript PARSER, so a
-//        comment mentioning the agent never counts and a literal is never missed.
+//        no-substitution template literal or JSX text equal to either agent's wire value, and
+//        no reference to `AGENT_AGY` / `AGENT_CLAUDE`. Found by the TypeScript PARSER, so a
+//        comment mentioning an agent never counts and a literal is never missed.
 //   Rust (production `src-tauri/src/**/*.rs`, except `src-tauri/src/agent/`): no string
-//        literal equal to it (plain or raw), and no `Agy` / `AGENT_AGY` / `AGY_CAPS`
-//        identifier. Comments are stripped by a small lexer; `#[cfg(test)]` items are removed
-//        by brace-matching on a copy with string contents blanked.
+//        literal equal to the non-Claude wire value (plain or raw), and no `Agy` / `Claude` /
+//        `AGENT_AGY` / `AGENT_CLAUDE` / `AGY_CAPS` / `CLAUDE_CAPS` identifier (searched with
+//        literal contents blanked, so "Claude Code" in a message is not an identifier).
+//        Comments are stripped by a small lexer; `#[cfg(test)]` items are removed by
+//        brace-matching on a copy with string contents blanked.
+//
+// ⚠️ WHY BOTH SIDES (WP3 Phase 1; WP2 review MAJOR). WP2 banned only the non-Claude side and
+// called that complete. It was not: with two agents, `agent != Agent::Claude` means exactly
+// "is agy", and production already used that shape outside the funnel (`config_store`'s
+// absent-means-Claude read and write). That encoding moved into `Agent::from_stored` /
+// `Agent::to_stored`, and the Claude side is now banned too.
+//
+// ⚠️ NOT A COMPLETE PREDICATE, and it does not claim to be. What it still cannot see:
+//   - comparing two `Agent` values (`a == b`) where neither side is spelled out;
+//   - indexing `Agent::ALL` / `AGENTS` (`Agent::ALL[1]`) or iterating it to pick one;
+//   - the Rust `"claude"` LITERAL, deliberately unbanned: outside the funnel it has non-agent
+//     meanings (the adjudicator always runs `claude`; the remote preflight probes for it);
+//   - a value smuggled through another type (an `Agent` turned into a string by `as_wire()` and
+//     compared to a literal built some other way).
+// Each is a deliberate act rather than the natural "skip X unless Claude" a reviewer would
+// write, which is the shape this guard exists to stop.
 //
 // Consequence, on purpose: per-agent DATA that is not a capability (the binary name, the exit
 // command, a display label, the `<select>` options) lives in the funnel modules too, as an
@@ -57,6 +75,15 @@ function isTsTestFile(p: string): boolean {
   return p.includes(`${sep}__tests__${sep}`) || /\.test\.tsx?$/.test(p);
 }
 
+/**
+ * BOTH agents' wire values and consts are banned (WP3 Phase 1, closing the WP2 review MAJOR):
+ * with two agents, `agent !== "claude"` means exactly "is agy", so banning only the non-Claude
+ * side let the commonest ad-hoc check through. Today no production TS outside the funnel
+ * contains the `"claude"` literal at all, so the ban costs nothing.
+ */
+const TS_BANNED_VALUES: readonly string[] = [AGENT_AGY, AGENT_CLAUDE];
+const TS_BANNED_IDENTS: readonly string[] = ["AGENT_AGY", "AGENT_CLAUDE"];
+
 /** Every banned occurrence in one TS/TSX source, as `line: what`. */
 export function tsFindings(fileName: string, text: string): string[] {
   const sf = ts.createSourceFile(
@@ -72,13 +99,13 @@ export function tsFindings(fileName: string, text: string): string[] {
   const visit = (n: ts.Node): void => {
     if (
       (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) &&
-      n.text === AGENT_AGY
+      TS_BANNED_VALUES.includes(n.text)
     ) {
       found.push(`${at(n)}: literal ${JSON.stringify(n.text)}`);
-    } else if (ts.isJsxText(n) && n.text.trim() === AGENT_AGY) {
+    } else if (ts.isJsxText(n) && TS_BANNED_VALUES.includes(n.text.trim())) {
       found.push(`${at(n)}: JSX text ${JSON.stringify(n.text.trim())}`);
-    } else if (ts.isIdentifier(n) && n.text === "AGENT_AGY") {
-      found.push(`${at(n)}: identifier AGENT_AGY`);
+    } else if (ts.isIdentifier(n) && TS_BANNED_IDENTS.includes(n.text)) {
+      found.push(`${at(n)}: identifier ${n.text}`);
     }
     ts.forEachChild(n, visit);
   };
@@ -188,12 +215,29 @@ export function stripCfgTest(code: string, blank: string): string {
   return out.join("");
 }
 
-const RS_BANNED_IDENTS = ["Agy", "AGENT_AGY", "AGY_CAPS"];
+/**
+ * Both agents' variant and consts (WP3 Phase 1): `agent != Agent::Claude` / `matches!(a,
+ * Agent::Claude)` / a `Agent::Claude => …, _ => …` arm all mean "is the other agent". Matched
+ * on the copy with literal CONTENTS blanked, so "Claude Code" in a user-facing message is not an
+ * identifier. ⚠️ The Rust `"claude"` LITERAL is deliberately NOT banned: it has non-agent
+ * meanings outside the funnel (the adjudicator always runs `claude`, the remote preflight probes
+ * for it), so banning it would ban unrelated code.
+ */
+const RS_BANNED_IDENTS = [
+  "Agy",
+  "AGENT_AGY",
+  "AGY_CAPS",
+  "Claude",
+  "AGENT_CLAUDE",
+  "CLAUDE_CAPS",
+];
 
 /** Every banned occurrence in one production Rust source, as `line: what`. */
 export function rsFindings(text: string): string[] {
   const { code, blank } = lexRust(text);
   const prod = stripCfgTest(code, blank);
+  // Identifiers are searched with literal contents blanked too, so a message's words never count.
+  const prodIdents = stripCfgTest(blank, blank);
   const found: string[] = [];
   const lineOf = (idx: number) => prod.slice(0, idx).split("\n").length;
   const literal = new RegExp(
@@ -204,7 +248,7 @@ export function rsFindings(text: string): string[] {
     found.push(`${lineOf(m.index!)}: literal ${m[0]}`);
   }
   for (const id of RS_BANNED_IDENTS) {
-    for (const m of prod.matchAll(new RegExp(`\\b${id}\\b`, "g"))) {
+    for (const m of prodIdents.matchAll(new RegExp(`\\b${id}\\b`, "g"))) {
       found.push(`${lineOf(m.index!)}: identifier ${id}`);
     }
   }
@@ -244,7 +288,7 @@ describe("the agent caps funnel — caller guard over the real tree", () => {
     );
   });
 
-  it("no production TS file outside agentCaps.ts names the non-Claude agent", () => {
+  it("no production TS file outside agentCaps.ts names an agent", () => {
     const offenders = tsFiles
       .filter((p) => p !== TS_FUNNEL)
       .flatMap((p) =>
@@ -259,7 +303,7 @@ describe("the agent caps funnel — caller guard over the real tree", () => {
     ).toEqual([]);
   });
 
-  it("no production Rust file outside agent/ names the non-Claude agent", () => {
+  it("no production Rust file outside agent/ names an agent", () => {
     const offenders = rsFiles
       .filter((p) => !p.startsWith(RS_FUNNEL_DIR))
       .flatMap((p) =>
@@ -291,6 +335,17 @@ describe("the detector itself (mutation proof, per subject)", () => {
     [
       "the AGENT_AGY const",
       `import { AGENT_AGY } from "x"; if (a === AGENT_AGY) go();`,
+    ],
+    // WP3 Phase 1 — the Claude side, which WP2 let through.
+    ["!== the Claude literal", `if (agent !== "claude") go();`],
+    ["=== the Claude literal", `const isOther = agent === 'claude' ? 0 : 1;`],
+    [
+      "the AGENT_CLAUDE const",
+      `import { AGENT_CLAUDE } from "x"; if (a !== AGENT_CLAUDE) go();`,
+    ],
+    [
+      "switch case on Claude",
+      `switch (a) { case "claude": break; default: go(); }`,
     ],
   ])("TS: flags %s", (_, src) => {
     expect(tsFindings("plant.ts", src)).not.toEqual([]);
@@ -336,6 +391,29 @@ describe("the detector itself (mutation proof, per subject)", () => {
       `fn f(a: &str) -> bool { a == crate::agent::AGENT_AGY }`,
     ],
     ["the AGY_CAPS const", `fn f() -> AgentCaps { crate::agent::AGY_CAPS }`],
+    // WP3 Phase 1 — the Claude side, which WP2 let through.
+    ["!= Agent::Claude", `fn f(a: Agent) -> bool { a != Agent::Claude }`],
+    [
+      "matches! Agent::Claude",
+      `fn f(a: Agent) -> bool { !matches!(a, Agent::Claude) }`,
+    ],
+    [
+      "a Claude match arm with a wildcard",
+      `fn f(a: Agent) -> u8 { match a { Agent::Claude => 0, _ => 1 } }`,
+    ],
+    ["if let Agent::Claude", `fn f(a: Agent) { if let Agent::Claude = a { } }`],
+    [
+      "a glob-imported Claude variant",
+      `use Agent::*; fn f(a: Agent) -> bool { a != Claude }`,
+    ],
+    [
+      "the AGENT_CLAUDE const",
+      `fn f(a: &str) -> bool { a != crate::agent::AGENT_CLAUDE }`,
+    ],
+    [
+      "the CLAUDE_CAPS const",
+      `fn f() -> AgentCaps { crate::agent::CLAUDE_CAPS }`,
+    ],
   ])("Rust: flags %s", (_, src) => {
     expect(rsFindings(src)).not.toEqual([]);
   });
@@ -347,6 +425,28 @@ describe("the detector itself (mutation proof, per subject)", () => {
       ),
     ).toEqual([]);
     expect(rsFindings(`fn f() -> &'static str { "the ${V} row" }`)).toEqual([]);
+  });
+
+  it("Rust: a banned word inside a string literal is not an identifier", () => {
+    // "Claude Code" appears in many user-facing messages; only code identifiers count.
+    expect(
+      rsFindings(`fn f() -> &'static str { "Claude Code was not found" }`),
+    ).toEqual([]);
+    expect(
+      rsFindings(`fn f() -> &'static str { r#"Agy and Claude"# }`),
+    ).toEqual([]);
+    // ...while the same word as code right after such a string still counts.
+    expect(
+      rsFindings(
+        `fn f(a: Agent) -> bool { let _m = "Claude"; a != Agent::Claude }`,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("Rust: the Claude LITERAL is not banned (it has non-agent uses outside the funnel)", () => {
+    expect(rsFindings(`fn f() -> Command { Command::new("claude") }`)).toEqual(
+      [],
+    );
   });
 
   it("Rust: exempts #[cfg(test)] items but still sees code after them", () => {

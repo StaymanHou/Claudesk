@@ -2,8 +2,8 @@
 //
 // ⚠️ THE ONE FUNNEL for "does this agent get X". Every call site asks `agentCaps(agent)` and
 // never compares an agent value itself. `agentCapsFunnelGuard.test.ts` enforces it: no
-// production file outside this one may contain the non-Claude agent's wire literal (found by
-// the TypeScript parser, so comments never count). Per-agent DATA that is not a capability
+// production file outside this one may contain EITHER agent's wire literal or its `AGENT_*`
+// const (found by the TypeScript parser, so comments never count). Per-agent DATA that is not a capability
 // (a display label, the `<select>` option list) is exported from here too.
 //
 // Mirrors `src-tauri/src/agent/mod.rs` row for row. `agentCaps.test.ts` reads that file and
@@ -18,8 +18,19 @@ export const AGENT_AGY = "agy";
 /** Which agent CLI a row runs. Mirrors Rust `Agent { Claude, Agy }`. */
 export type Agent = typeof AGENT_CLAUDE | typeof AGENT_AGY;
 
+// ⚠️ `AGENTS` is DERIVED from this record, never hand-listed (WP2 review MINOR): `satisfies
+// Record<Agent, true>` makes a new `Agent` member a compile error here until it is listed, so it
+// cannot silently miss `AGENTS` and then read as "unknown" in `readAgent`. Insertion order is the
+// list order.
+const AGENT_SET = {
+  [AGENT_CLAUDE]: true,
+  [AGENT_AGY]: true,
+} as const satisfies Record<Agent, true>;
+
 /** Every agent, in the order a picker would list them (Claude first: CC-first). */
-export const AGENTS: readonly Agent[] = [AGENT_CLAUDE, AGENT_AGY];
+export const AGENTS: readonly Agent[] = Object.freeze(
+  Object.keys(AGENT_SET) as Agent[],
+);
 
 /** What an agent gets. Mirrors Rust `AgentCaps`. */
 export interface AgentCaps {

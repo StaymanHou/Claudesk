@@ -6,7 +6,8 @@
 //! repo is "a correct mechanism behind a caller that does not honor it", and one table is the
 //! structural fix. The confinement is enforced, not just documented:
 //! `src/state/__tests__/agentCapsFunnelGuard.test.ts` fails if any production Rust file outside
-//! this directory contains the non-Claude agent's wire literal or its variant identifier. So
+//! this directory names EITHER agent's variant or consts (or the non-Claude wire literal). Even
+//! "absent means Claude" is stated here ([`Agent::from_stored`] / [`Agent::to_stored`]). So
 //! **per-agent data** that is not a capability (the binary name, the exit command, WP3) also
 //! belongs here, as a method on [`Agent`], rather than as a constant at its call site.
 //!
@@ -17,6 +18,8 @@
 //!
 //! Scope (YAGNI): one extra agent. A third basic-tier CLI is one more variant, one more wire
 //! const and one more caps literal; nothing CC-specific is generalized here.
+
+use std::time::Duration;
 
 /// The wire value for Claude Code. Never written to `projects.json`: an absent `agent` key IS
 /// Claude, so every pre-M19 row stays byte-identical.
@@ -55,7 +58,142 @@ impl Agent {
             _ => None,
         }
     }
+
+    /// The `projects.json` read rule (`arch/agent-clis.md` §A): an ABSENT `agent` key is Claude,
+    /// a known wire value is that agent, and anything else is an [`UnknownAgentWire`] naming the
+    /// value, so the caller refuses the row instead of running a different agent than it names.
+    ///
+    /// ⚠️ This lives here, not in `config_store`, because "absent means Claude" is a statement
+    /// about the Claude agent, and the funnel guard bans naming that variant outside this module.
+    pub fn from_stored(stored: Option<&str>) -> Result<Agent, UnknownAgentWire> {
+        match stored {
+            None => Ok(Agent::default_agent()),
+            Some(value) => {
+                Agent::from_wire(value).ok_or_else(|| UnknownAgentWire(value.to_string()))
+            }
+        }
+    }
+
+    /// The inverse of [`Agent::from_stored`]: what to write to the row's `agent` key. The default
+    /// agent is written as an ABSENT key (`None`), so switching a row back restores its
+    /// byte-identical pre-M19 form; every other agent is written as its wire value.
+    pub fn to_stored(self) -> Option<&'static str> {
+        if self == Agent::default_agent() {
+            None
+        } else {
+            Some(self.as_wire())
+        }
+    }
+
+    /// The agent a row runs when it names none: Claude (CC-first). Private, so the only ways to
+    /// reach it from outside are [`Agent::from_stored`] / [`Agent::to_stored`].
+    const fn default_agent() -> Agent {
+        Agent::Claude
+    }
 }
+
+/// How an agent CLI takes a permission posture on its command line. A PROPERTY, so `cc_session`
+/// builds argv by reading it and never compares agents (the funnel rule).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PermissionFlag {
+    /// `--permission-mode <value>` for every mode (Claude Code; `None` at the call site, a listed
+    /// profile, omits it).
+    ModeValue,
+    /// This flag, present iff the app-global mode is `BypassPermissions`; any other mode adds
+    /// nothing and leaves the CLI's own default (`agy`: `--mode auto`).
+    BypassOnly(&'static str),
+}
+
+/// How an agent CLI resumes a conversation on its command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResumeFlag {
+    /// `--continue`: the CLI finds the directory's last conversation itself (Claude Code).
+    Continue,
+    /// `<flag_prefix><id>`: Claudesk names the conversation explicitly. ⚠️ `agy -c` falls back
+    /// to an ANCESTOR directory's conversation (WP1 P3), so the id comes from an EXACT-key lookup
+    /// in `cache_from_home` (a JSON object `{ "<absolute project path>": "<conversation id>" }`,
+    /// relative to `$HOME`), never from the CLI's own "continue".
+    ConversationId {
+        flag_prefix: &'static str,
+        cache_from_home: &'static str,
+    },
+}
+
+/// Everything `cc_session` needs to spawn and tear down one agent's CLI. Per-agent DATA, not a
+/// capability; lives here because the funnel guard confines both agents' names to this module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AgentCli {
+    /// `argv[0]`, resolved on the captured login PATH (`env_path`).
+    pub binary: &'static str,
+    /// Typed (plus CR) before the SIGHUP→SIGKILL teardown.
+    pub exit_command: &'static str,
+    /// How long the teardown waits for the process to exit after `exit_command`, before
+    /// SIGHUP. Sized to the agent's measured clean-shutdown time.
+    pub exit_window: Duration,
+    /// How long it waits after SIGHUP before SIGKILL. Sized to the agent's measured
+    /// shutdown-on-hangup time, so a busy session that ignored `exit_command` is not killed
+    /// halfway through its own hangup handler.
+    pub hup_grace: Duration,
+    /// Shown verbatim when the binary is not on PATH. Never a fallback to another agent.
+    pub not_found: &'static str,
+    pub permission: PermissionFlag,
+    pub resume: ResumeFlag,
+    /// The env var whose value is this app's hook socket, set on the spawn so the agent's hook
+    /// script can tell Claudesk's own sessions from others (`arch/agent-clis.md` §C). Claude Code
+    /// needs none: its hook reports `session_id` and Claudesk matches on that.
+    pub hook_socket_env: Option<&'static str>,
+}
+
+const CLAUDE_CLI: AgentCli = AgentCli {
+    binary: "claude",
+    exit_command: "/exit",
+    // Unchanged since M10.5 WP3 (`cc_session::DEFAULT_KILL_TIMING`; a test pins the equality).
+    exit_window: Duration::from_millis(500),
+    hup_grace: Duration::from_millis(300),
+    not_found: "Claude Code (`claude`) was not found on your PATH. \
+Install it and make sure `claude` runs in your shell, then click Retry. \
+Install docs: https://docs.claude.com/en/docs/claude-code/setup",
+    permission: PermissionFlag::ModeValue,
+    resume: ResumeFlag::Continue,
+    hook_socket_env: None,
+};
+
+const AGY_CLI: AgentCli = AgentCli {
+    binary: AGENT_AGY,
+    // ✅ WP1 P2: `/exit` + CR exits 0.
+    exit_command: "/exit",
+    // ⚠️ Measured live on agy 1.5.21 at WP3 Phase 2 verify-self (idle, no conversation): `/exit`
+    // → exit 0 in 303 / 380 / 589 ms standalone and up to 1112 ms inside Claudesk (397 / 1112 /
+    // 820 ms); SIGHUP → exit 0 in 352 / 563 ms. Claude's 500 ms / 300 ms cut both short (closes
+    // fell through to SIGHUP, and SIGKILL would land mid-hangup). Operator-accepted tradeoff: a
+    // BUSY agy close can take up to ~2.5 s before SIGKILL.
+    exit_window: Duration::from_millis(1500),
+    hup_grace: Duration::from_millis(1000),
+    not_found: "The Antigravity CLI (`agy`) was not found on your PATH. \
+Install it and make sure `agy` runs in your shell, then click Retry. \
+Claudesk never starts Claude Code in its place.",
+    permission: PermissionFlag::BypassOnly("--dangerously-skip-permissions"),
+    resume: ResumeFlag::ConversationId {
+        flag_prefix: "--conversation=",
+        cache_from_home: ".gemini/antigravity-cli/cache/last_conversations.json",
+    },
+    hook_socket_env: Some("CLAUDESK_AGY_SOCK"),
+};
+
+impl Agent {
+    /// This agent's CLI descriptor. See [`AgentCli`].
+    pub const fn cli(self) -> &'static AgentCli {
+        match self {
+            Agent::Claude => &CLAUDE_CLI,
+            Agent::Agy => &AGY_CLI,
+        }
+    }
+}
+
+/// A stored `agent` value this build does not know. Carries the value verbatim, so the refusal
+/// can say which value it was (`config_store::ConfigError::UnknownAgent`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownAgentWire(pub String);
 
 /// The known wire values as user-facing text (`"claude" or "agy"`), for a refusal that names
 /// what WOULD have worked. Lives here so no message elsewhere spells an agent out.
@@ -71,12 +209,9 @@ pub fn known_agents() -> String {
 /// `cc-first-other-agents-basic`). Field order and names are mirrored by `AgentCaps` in
 /// `src/state/agentCaps.ts` (camelCase there).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-// Only `remote` and `profiles` have a production reader at WP2 (the `config_store` invariants).
-// Planned readers: `workflow` → the `workflow_applicable` 4th input (WP4); `model_override` and
-// `session_restore_signal` → spawn / `announce` (WP3); `turn_markers` and `time_analytics` →
-// the status and `time_store` paths (WP5); `supervisor` → `workspace_surfaces` (WP4). ⚠️ No
-// `#[allow(dead_code)]` is needed or wanted: the derived `PartialEq` reads every field, so rustc
-// never reports one unread (`tests/stale_dead_code_allows.rs` proved an attribute here stale).
+// ⚠️ No `#[allow(dead_code)]` is needed or wanted, even for a field with no production reader yet:
+// the derived `PartialEq` reads every field, so rustc never reports one unread
+// (`tests/stale_dead_code_allows.rs` proved an attribute here stale).
 pub struct AgentCaps {
     pub workflow: bool,
     pub model_override: bool,
@@ -155,9 +290,64 @@ mod tests {
         assert_eq!(all(agent_caps(Agent::Agy)), [false; 8]);
     }
 
+    /// Ties [`Agent::ALL`] to the enum (WP2 review MINOR): a variant missing from `ALL` would
+    /// compile, pass the round trip (which iterates `ALL`), and then read as "unknown" at runtime.
+    /// No dependency gives an enum's variant count, so this counts the variants in the enum's own
+    /// source text and requires `ALL` to list exactly that many, each once.
+    #[test]
+    fn agent_all_lists_every_variant_exactly_once() {
+        let src = include_str!("mod.rs");
+        let body = src
+            .split("pub enum Agent {")
+            .nth(1)
+            .and_then(|rest| rest.split('}').next())
+            .expect("the Agent enum must exist");
+        let variants: Vec<&str> = body
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with("//") && !l.starts_with('#'))
+            .collect();
+        assert!(variants.len() >= 2, "non-vacuity: parsed {variants:?}");
+        assert_eq!(
+            Agent::ALL.len(),
+            variants.len(),
+            "Agent::ALL must list every variant of the enum ({variants:?})"
+        );
+        for (i, a) in Agent::ALL.iter().enumerate() {
+            assert!(
+                !Agent::ALL[..i].contains(a),
+                "{a:?} is listed twice in Agent::ALL"
+            );
+        }
+    }
+
+    #[test]
+    fn from_stored_absent_is_claude_and_unknown_is_refused_by_value() {
+        assert_eq!(Agent::from_stored(None), Ok(Agent::Claude));
+        for a in Agent::ALL {
+            assert_eq!(Agent::from_stored(Some(a.as_wire())), Ok(a));
+        }
+        for bad in ["", "Agy", " agy", "codex"] {
+            assert_eq!(
+                Agent::from_stored(Some(bad)),
+                Err(UnknownAgentWire(bad.to_string())),
+                "{bad:?} must be refused, naming the value"
+            );
+        }
+    }
+
+    #[test]
+    fn to_stored_writes_claude_as_absent_and_round_trips() {
+        assert_eq!(Agent::Claude.to_stored(), None);
+        assert_eq!(Agent::Agy.to_stored(), Some(AGENT_AGY));
+        for a in Agent::ALL {
+            assert_eq!(Agent::from_stored(a.to_stored()), Ok(a));
+        }
+    }
+
     #[test]
     fn agent_wire_round_trips_and_parses_exactly() {
-        for a in [Agent::Claude, Agent::Agy] {
+        for a in Agent::ALL {
             assert_eq!(Agent::from_wire(a.as_wire()), Some(a));
         }
         assert_eq!(AGENT_CLAUDE, "claude");
@@ -165,6 +355,48 @@ mod tests {
         for bad in ["", "Agy", " agy", "agy ", "CLAUDE", "codex"] {
             assert_eq!(Agent::from_wire(bad), None, "{bad:?} must be unknown");
         }
+    }
+
+    #[test]
+    fn cli_descriptors_match_the_design() {
+        let c = Agent::Claude.cli();
+        assert_eq!(c.binary, "claude");
+        assert_eq!(c.exit_command, "/exit");
+        assert_eq!(c.permission, PermissionFlag::ModeValue);
+        assert_eq!(c.resume, ResumeFlag::Continue);
+        assert_eq!(c.hook_socket_env, None);
+        assert!(c.not_found.contains("`claude`"));
+
+        let a = Agent::Agy.cli();
+        assert_eq!(a.binary, AGENT_AGY);
+        // WP1 P2: `/exit` + CR exits 0 on agy 1.5.21.
+        assert_eq!(a.exit_command, "/exit");
+        assert_eq!(
+            a.permission,
+            PermissionFlag::BypassOnly("--dangerously-skip-permissions")
+        );
+        // ⚠️ Never `-c`/`--continue` (WP1 P3: ancestor fallback).
+        assert_eq!(
+            a.resume,
+            ResumeFlag::ConversationId {
+                flag_prefix: "--conversation=",
+                cache_from_home: ".gemini/antigravity-cli/cache/last_conversations.json",
+            }
+        );
+        assert_eq!(a.hook_socket_env, Some("CLAUDESK_AGY_SOCK"));
+        // Above the slowest measured agy shutdowns: 1112 ms on `/exit` (in-app), 563 ms on SIGHUP.
+        assert!(
+            a.exit_window > Duration::from_millis(1112),
+            "{:?}",
+            a.exit_window
+        );
+        assert!(
+            a.hup_grace > Duration::from_millis(563),
+            "{:?}",
+            a.hup_grace
+        );
+        assert!(a.not_found.contains("`agy`"));
+        assert!(!a.not_found.contains("`claude`"));
     }
 
     #[test]

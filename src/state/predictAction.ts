@@ -260,7 +260,7 @@ export function actionFromAnnounced(
 //
 // It returned `["--continue"]` for the argv arm and claimed to be "the ONLY place the flag string
 // is produced". That claim became false once Phase 4 resolved the argv arm in the BACKEND: the
-// real and only producer is `CC_ARG_CONTINUE` (`cc_session/mod.rs:66`), pushed by `build_cc_argv`.
+// real and only producer is `CC_ARG_CONTINUE` (`cc_session/mod.rs`), pushed by `build_agent_argv`.
 // The frontend never composes argv at all — it sends an `intent` and Rust decides — so the TS
 // producer had zero production callers while carrying 4 green test references.
 //

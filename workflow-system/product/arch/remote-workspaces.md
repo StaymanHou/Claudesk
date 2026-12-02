@@ -98,7 +98,7 @@ workspace.
 `PtyCcSession` already owns everything a remote terminal needs: a PTY, `send_input`, and `resize`
 (SIGWINCH crosses ssh and tmux; probed 100×29 → 140×39). What differs is only *what the PTY runs*.
 
-- **`SpawnTarget::{Local { cwd }, Remote { target }}`.** `build_cc_argv` is unchanged and becomes the
+- **`SpawnTarget::{Local { cwd }, Remote { target }}`.** `build_agent_argv` is unchanged and becomes the
   **inner** argv.
   - **As built (paydown-2026-11-27 WP9):** `SessionRegistry::spawn` builds ONE `cc_argv` and dispatches
     on the target itself: `Local` → `PtyCcSession::spawn`, `Remote` → `RemoteCcSession::spawn_cc`. A remote
@@ -119,7 +119,7 @@ workspace.
       export CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.claudesk/cc-oauth-token)";   # auth (§C.1)
       export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1;                       # inline TUI (§I decision)
       unset TMUX;                                                          # truecolor (§C.1)
-      exec env CLAUDESK_DRIVE_MODE=<mode> claude <argv…>                   # build_cc_argv's argv
+      exec env CLAUDESK_DRIVE_MODE=<mode> claude <argv…>                   # build_agent_argv's argv
     ```
 
     The conf (`status off`, `mouse on`, RGB; §C.1) replaces the old `\; set status off` suffix. `claude`

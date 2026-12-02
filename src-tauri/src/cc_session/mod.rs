@@ -44,14 +44,14 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use thiserror::Error;
 
-/// The external CLI Claudesk drives.
-const CC_CMD: &str = "claude";
+use crate::agent::{agent_caps, Agent, AgentCli, PermissionFlag, ResumeFlag};
+
 /// CC's `--permission-mode` flag. A CC session's permission behavior is chosen once
-/// per process via this flag (see [`build_cc_argv`]); the value is one of
+/// per process via this flag (see [`build_agent_argv`]); the value is one of
 /// [`CcPermissionMode`]'s wire strings.
 const CC_ARG_PERMISSION_MODE: &str = "--permission-mode";
 /// CC's `--model` flag (M11.5 WP1). Passed ONLY when a project sets an override — see
-/// the asymmetry note on [`build_cc_argv`]. `claude --help`: *"Provide an alias for the
+/// the asymmetry note on [`build_agent_argv`]. `claude --help`: *"Provide an alias for the
 /// latest model (e.g. 'fable', 'opus', or 'sonnet') or a model's full name (e.g.
 /// 'claude-fable-5')."*
 const CC_ARG_MODEL: &str = "--model";
@@ -111,7 +111,7 @@ pub enum CcPermissionMode {
 
 impl CcPermissionMode {
     /// The wire string CC's `--permission-mode` flag expects (identical to the serde
-    /// rename). Kept as an explicit method so [`build_cc_argv`] doesn't round-trip through
+    /// rename). Kept as an explicit method so [`build_agent_argv`] doesn't round-trip through
     /// serde just to get the CLI token.
     pub fn as_flag_value(self) -> &'static str {
         match self {
@@ -205,6 +205,40 @@ fn hang_up_steps(timing: KillTiming) -> [KillStep; 3] {
     [hup, kill, reap]
 }
 
+/// How one spawned process is asked to exit, and how long each teardown step waits for it.
+/// M19 WP3: per agent ([`AgentCli`]), because shutdown times differ (an `agy` needs longer than
+/// Claude Code on both `/exit` and SIGHUP); the login shell keeps [`DEFAULT_KILL_TIMING`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ExitSpec {
+    /// Typed (plus CR) as the clean-exit attempt.
+    command: &'static str,
+    timing: KillTiming,
+    /// The message when the program is not on PATH ([`classify_spawn_error`]).
+    not_found: &'static str,
+}
+
+impl ExitSpec {
+    /// An agent's exit, from its CLI descriptor.
+    const fn for_agent(cli: &AgentCli) -> ExitSpec {
+        ExitSpec {
+            command: cli.exit_command,
+            timing: KillTiming {
+                exit_poll: cli.exit_window,
+                hup_grace: cli.hup_grace,
+            },
+            not_found: cli.not_found,
+        }
+    }
+}
+
+/// The login shell's exit: `exit` (a shell would print "command not found" for `/exit`) with the
+/// M10.5 timing, sized for zsh's ~20 ms history save.
+const SHELL_EXIT: ExitSpec = ExitSpec {
+    command: "exit",
+    timing: DEFAULT_KILL_TIMING,
+    not_found: SHELL_NOT_FOUND_MSG,
+};
+
 /// Send `sig` to the **process group** led by `pgid` (a `killpg`, i.e. `kill(-pgid, sig)`).
 /// `pgid` is the child's PID, which equals its PGID because portable-pty spawns the child
 /// as a `setsid` session/group leader — so this reaches CC/the shell AND every descendant
@@ -220,9 +254,11 @@ fn signal_group(pgid: libc::pid_t, sig: libc::c_int) {
 
 /// User-facing guidance shown when `claude` is not on `PATH`. The frontend overlay
 /// renders this verbatim, so it must read as actionable help, not an OS error code.
-const CC_NOT_FOUND_MSG: &str = "Claude Code (`claude`) was not found on your PATH. \
-Install it and make sure `claude` runs in your shell, then click Retry. \
-Install docs: https://docs.claude.com/en/docs/claude-code/setup";
+/// The not-found message for the right-panel login shell. Before M19 WP3 the shell reused Claude
+/// Code's message, which named the wrong program; the agent messages now live on
+/// [`AgentCli::not_found`], so the shell gets its own.
+const SHELL_NOT_FOUND_MSG: &str = "Your login shell ($SHELL) was not found. \
+Check that $SHELL points at an installed shell, then reopen the terminal.";
 
 /// Errors crossing the `cc_session` boundary. Tauri commands map these to `String`.
 #[derive(Debug, Error)]
@@ -254,6 +290,12 @@ pub enum CcError {
     /// the user-facing message verbatim.
     #[error("{0}")]
     Unsupported(String),
+    /// M19 WP3 — the row's agent cannot be started here: an agent value this build does not
+    /// know, or an agent the target does not support (a basic-tier agent on a remote host).
+    /// ⚠️ Refused BEFORE any PTY opens and before the unclean-exit flag is consumed; never
+    /// degraded to another agent. Carries the user-facing message verbatim.
+    #[error("{0}")]
+    Agent(String),
 }
 
 /// Map a raw spawn-failure string to the right [`CcError`].
@@ -264,7 +306,11 @@ pub enum CcError {
 /// classifier promotes the not-found case to [`CcError::CcNotFound`] with actionable
 /// guidance, and leaves every other spawn failure as [`CcError::Spawn`]. Pure (string
 /// in, error out) so it is unit-testable without spawning a real `claude`.
-fn classify_spawn_error(raw: &str) -> CcError {
+///
+/// `not_found` is the message for the program this spawn ran (M19 WP3: [`AgentCli::not_found`]
+/// for an agent, [`SHELL_NOT_FOUND_MSG`] for the login shell), so a missing `agy` never says
+/// "Claude Code was not found".
+fn classify_spawn_error(raw: &str, not_found: &str) -> CcError {
     let lower = raw.to_lowercase();
     // The to_lowercase() is what makes the lowercase literal markers below safe — they
     // match case-insensitively against the lowered string, not by coincidence of the
@@ -276,7 +322,7 @@ fn classify_spawn_error(raw: &str) -> CcError {
         || lower.contains("not found")
         || lower.contains("cannot find")
     {
-        CcError::CcNotFound(CC_NOT_FOUND_MSG.to_string())
+        CcError::CcNotFound(not_found.to_string())
     } else {
         CcError::Spawn(raw.to_string())
     }
@@ -347,7 +393,15 @@ pub fn resolve_shell_argv(env_shell: Option<String>) -> Vec<String> {
     vec![shell, "-l".to_string(), "-i".to_string()]
 }
 
-/// Build the argv for a CC spawn from the persisted permission mode + per-project model.
+/// Build the argv for an agent spawn from the persisted permission mode + per-project model.
+///
+/// ⚠️ **M19 WP3 — agent-parameterized, and it never compares agents.** It reads the agent's
+/// [`AgentCli`] descriptor (binary, how a permission and a resume are spelled) and its caps
+/// (`model_override`). Claude Code's argv is pinned byte-identical to the pre-M19 builder by
+/// `claude_spawn_golden`. For the basic tier (`arch/agent-clis.md` §B): the bypass flag iff the
+/// mode is `BypassPermissions`, no model ever, and a resume only as an explicit conversation id.
+/// Everything below about `--permission-mode` and `--model` is the Claude ([`PermissionFlag::
+/// ModeValue`]) arm.
 ///
 /// Every mode maps to an explicit `--permission-mode <value>` pair (including
 /// `Default` — passing `--permission-mode default` keeps the mapping uniform and makes
@@ -384,31 +438,145 @@ pub fn resolve_shell_argv(env_shell: Option<String>) -> Vec<String> {
 /// overrides the profile's own `settings.json` `permissions.defaultMode`, and choosing that
 /// posture is part of what a profile *is*. The "uniform" note above holds for the DEFAULT
 /// profile only. See [`spawn_permission_mode`].
-fn build_cc_argv(
+fn build_agent_argv(
+    agent: Agent,
     mode: Option<CcPermissionMode>,
     model: Option<&str>,
-    resume: ResumeArm,
+    resume: &ResumeArg,
 ) -> Vec<String> {
-    let mut argv = vec![CC_CMD.to_string()];
-    if let Some(mode) = mode {
-        argv.push(CC_ARG_PERMISSION_MODE.to_string());
-        argv.push(mode.as_flag_value().to_string());
+    let cli = agent.cli();
+    let mut argv = vec![cli.binary.to_string()];
+    match cli.permission {
+        PermissionFlag::ModeValue => {
+            if let Some(mode) = mode {
+                argv.push(CC_ARG_PERMISSION_MODE.to_string());
+                argv.push(mode.as_flag_value().to_string());
+            }
+        }
+        PermissionFlag::BypassOnly(flag) => {
+            if mode == Some(CcPermissionMode::BypassPermissions) {
+                argv.push(flag.to_string());
+            }
+        }
     }
-    if let Some(model) = model.map(str::trim).filter(|m| !m.is_empty()) {
-        argv.push(CC_ARG_MODEL.to_string());
-        argv.push(model.to_string());
+    // The cap decides, not the row: an agent without `model_override` never gets the flag, even
+    // if a stale or hand-edited row carries a model.
+    if agent_caps(agent).model_override {
+        if let Some(model) = model.map(str::trim).filter(|m| !m.is_empty()) {
+            argv.push(CC_ARG_MODEL.to_string());
+            argv.push(model.to_string());
+        }
     }
     // M12 WP3 Phase 4 — the auto-resume argv arm. Appended LAST so the flags that shape the
     // session (permission mode, model) are unaffected by whether this open resumes.
-    if resume == ResumeArm::Continue {
-        argv.push(CC_ARG_CONTINUE.to_string());
+    // ⚠️ M19: a resume the agent does not speak spawns FRESH. In particular `Continue` never
+    // reaches an agent whose resume is a conversation id (`agy -c` falls back to an ANCESTOR
+    // directory's conversation, WP1 P3).
+    match (cli.resume, resume) {
+        (ResumeFlag::Continue, ResumeArg::Continue) => argv.push(CC_ARG_CONTINUE.to_string()),
+        (ResumeFlag::ConversationId { flag_prefix, .. }, ResumeArg::Conversation(id))
+            if !id.is_empty() =>
+        {
+            argv.push(format!("{flag_prefix}{id}"));
+        }
+        _ => {}
     }
     argv
 }
 
+/// M19 WP3 — what the argv resumes, after the per-agent resolution. [`ResumeArm`] is the
+/// agent-neutral AUTHORIZATION (did this open earn a resume); this is what the agent's CLI is
+/// told. Claude maps `ResumeArm::Continue` → [`ResumeArg::Continue`] (`--continue`); a
+/// conversation-id agent maps it → [`ResumeArg::Conversation`] from the exact-key lookup
+/// ([`exact_conversation_id`]), or [`ResumeArg::Fresh`] when there is no exact key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResumeArg {
+    Fresh,
+    Continue,
+    Conversation(String),
+}
+
+/// M19 WP3 — the per-agent resume step, AFTER the agent-neutral [`resolve_resume_arm`]. Both
+/// lookups are closures so a test can prove each agent asks only its own: the `--continue`
+/// agent asks `has_transcript` (the F-b guard: `--continue` with nothing to continue exits CC);
+/// the conversation-id agent asks `conversation` and NEVER resumes without an exact key.
+/// Neither is asked when the open earned no resume.
+fn resolve_agent_resume(
+    resume: ResumeFlag,
+    arm: ResumeArm,
+    has_transcript: impl FnOnce() -> bool,
+    conversation: impl FnOnce() -> Option<String>,
+) -> ResumeArg {
+    match resume {
+        ResumeFlag::Continue => {
+            resume_arg_for(guard_continue_against_transcripts(arm, has_transcript))
+        }
+        ResumeFlag::ConversationId { .. } => match arm {
+            ResumeArm::Fresh => ResumeArg::Fresh,
+            ResumeArm::Continue => conversation()
+                .filter(|id| !id.is_empty())
+                .map_or(ResumeArg::Fresh, ResumeArg::Conversation),
+        },
+    }
+}
+
+/// M19 WP3 — the conversation id for `project_path` in a `{ "<path>": "<id>" }` JSON cache, by
+/// **EXACT key only** (`arch/agent-clis.md` §D): never an ancestor, never a prefix. `agy -c`'s
+/// ancestor fallback (WP1 P3) is the defect this exists to avoid.
+///
+/// Two keys name the project directory itself, and both are tried, the REAL path first:
+/// - the real path (`canonicalize`): what `agy` writes when its `$PWD` does not name its cwd,
+///   which is every Claudesk spawn (the spawn sets the cwd, never `PWD`, so the child inherits
+///   the app's own `$PWD`);
+/// - the row's path as written: what `agy` writes when `$PWD` DOES name its cwd through a
+///   symlink, e.g. the operator's own `cd <symlink> && agy`. `agy` is a Go binary, and Go's
+///   `os.Getwd` returns `$PWD` when it names the same directory.
+///
+/// ✅ Both measured live at WP3 Phase 3 (agy 1.5.21): a Claudesk spawn keyed the real path; a
+/// spawn with `PWD=<symlink to the dir>` keyed the symlink path.
+///
+/// Every degraded read (no file, unreadable, malformed JSON, not an object, a non-string or empty
+/// value) is `None`: a fresh session, the safe direction.
+fn exact_conversation_id(cache: &Path, project_path: &Path) -> Option<String> {
+    let real = std::fs::canonicalize(project_path).unwrap_or_else(|_| project_path.to_path_buf());
+    let text = std::fs::read_to_string(cache).ok()?;
+    let map: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let map = map.as_object()?;
+    let id = [real.as_path(), project_path]
+        .into_iter()
+        .filter_map(Path::to_str)
+        .find_map(|key| map.get(key)?.as_str().filter(|id| !id.is_empty()))
+        .map(str::to_string);
+    id
+}
+
+/// M19 WP3 — `agent`'s resumable conversation for `project_path` under `home`, or `None` for an
+/// agent that does not resume by conversation id (it has no cache to read). Shared by the spawn
+/// and the picker announcement, so the label and the argv read the same key.
+pub(crate) fn agent_conversation_id(
+    agent: Agent,
+    home: &Path,
+    project_path: &Path,
+) -> Option<String> {
+    match agent.cli().resume {
+        ResumeFlag::ConversationId {
+            cache_from_home, ..
+        } => exact_conversation_id(&home.join(cache_from_home), project_path),
+        ResumeFlag::Continue => None,
+    }
+}
+
+/// The `--continue` agent's mapping from the authorized arm to its argv resume.
+fn resume_arg_for(arm: ResumeArm) -> ResumeArg {
+    match arm {
+        ResumeArm::Continue => ResumeArg::Continue,
+        ResumeArm::Fresh => ResumeArg::Fresh,
+    }
+}
+
 /// Whether this spawn should continue the project's previous conversation.
 ///
-/// ⚠️ **A named type rather than a `bool` parameter, deliberately.** `build_cc_argv(mode,
+/// ⚠️ **A named type rather than a `bool` parameter, deliberately.** `build_agent_argv(mode,
 /// model, true)` at a call site says nothing about what is true, and this codebase has
 /// already paid for a silently-wrong argument once in this milestone (M12 WP3 Phase 3's
 /// `onOpen` arity: a dropped action that **type-checked cleanly**, because TS parameter counts
@@ -572,6 +740,45 @@ fn resolve_resume_arm(intent: OpenIntent, consume: impl FnOnce() -> bool) -> Res
     }
 }
 
+/// M19 WP3 — resolve the agent a spawn runs, from the outcome of reading the row's `agent`.
+///
+/// - no data dir, or an UNREADABLE / unparseable `projects.json` → the absent-key agent (Claude).
+///   Nothing names an agent we can see, and a broken list already shows an empty picker: the
+///   profile read's posture ([`resolve_spawn_profile`]).
+/// - a readable row naming an agent this build does not know → **refuse**, naming the value and
+///   the agents that would work. Never run a different agent than the row names.
+fn resolve_spawn_agent(
+    read: Option<Result<Agent, crate::config_store::ConfigError>>,
+) -> Result<Agent, CcError> {
+    use crate::config_store::ConfigError;
+    let absent = || {
+        Agent::from_stored(None).map_err(|e| CcError::Agent(format!("unknown agent \"{}\"", e.0)))
+    };
+    match read {
+        None => absent(),
+        Some(Ok(agent)) => Ok(agent),
+        Some(Err(ConfigError::UnknownAgent(value))) => Err(CcError::Agent(format!(
+            "This project is set to run the agent \"{value}\", which this version of Claudesk \
+             does not know (it knows {}). Nothing was started.",
+            crate::agent::known_agents()
+        ))),
+        Some(Err(_)) => absent(),
+    }
+}
+
+/// M19 WP3 — refuse an agent on a target it has no capability for. Only the remote case exists:
+/// the `remote` cap. The `config_store` invariants already keep such a row from being saved and
+/// the picker never offers it, so this is the spawn's own backstop, not the primary rule.
+fn check_agent_target(agent: Agent, remote: bool) -> Result<(), CcError> {
+    if remote && !agent_caps(agent).remote {
+        return Err(CcError::Agent(format!(
+            "The agent \"{}\" runs on this Mac only, not on a remote host. Nothing was started.",
+            agent.as_wire()
+        )));
+    }
+    Ok(())
+}
+
 /// F-b — the listed profile a CC spawn runs under (`None` at the call site = default).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SpawnProfile {
@@ -659,6 +866,41 @@ fn resolve_profile_spawn_env(
             crate::config_store::profiles::CONFIG_DIR_ENV.to_string(),
             p.dir.to_string_lossy().into_owned(),
         ));
+    }
+    resolved
+}
+
+/// M19 WP3 — the spawn env for `agent`: [`resolve_profile_spawn_env`] plus the agent's own
+/// additions, with the agent's caps applied HERE rather than at the call site.
+///
+/// - The gate and drive-mode reads are CLOSURES, called only when the agent has the `workflow`
+///   cap. Without it neither file is read; the missing gate read fails CLOSED
+///   ([`resolve_gate_enabled`]), so no `CLAUDESK_DRIVE_MODE` is set and the session reports no
+///   effective mode. A test passes closures that panic to prove they are never called.
+/// - [`AgentCli::hook_socket_env`] carries `hook_socket` (this app's socket) for an agent whose
+///   hook needs it (`agy`, `arch/agent-clis.md` §C). No socket → no var: it costs the status dot,
+///   never the session.
+///
+/// Claude's output is pinned byte-identical to the pre-M19 composition by `claude_spawn_golden`.
+fn resolve_agent_spawn_env(
+    agent: Agent,
+    gate_read: Option<impl FnOnce() -> Result<bool, crate::config_store::ConfigError>>,
+    mode_read: Option<
+        impl FnOnce()
+            -> Result<Option<crate::config_store::DriveMode>, crate::config_store::ConfigError>,
+    >,
+    profile: Option<&SpawnProfile>,
+    host: crate::config_store::profiles::HostInput<'_>,
+    hook_socket: Option<&Path>,
+) -> ResolvedCcSpawnEnv {
+    let workflow = agent_caps(agent).workflow;
+    let gate_read = gate_read.filter(|_| workflow).map(|read| read());
+    let mode_read = mode_read.filter(|_| workflow).map(|read| read());
+    let mut resolved = resolve_profile_spawn_env(gate_read, mode_read, profile, host);
+    if let (Some(var), Some(sock)) = (agent.cli().hook_socket_env, hook_socket) {
+        resolved
+            .env
+            .push((var.to_string(), sock.to_string_lossy().into_owned()));
     }
     resolved
 }
@@ -1052,8 +1294,15 @@ fn record_remote_spawn(
 /// the guarantee a property of *statement order* — invisible to tests, and exactly what
 /// [`spawn_failure_must_not_set_the_flag`](tests::spawn_failure_must_not_set_the_flag)
 /// mutation-proves.
-fn should_set_unclean_flag(spawn_ok: bool, data_dir: Option<&Path>) -> bool {
-    spawn_ok && data_dir.is_some()
+///
+/// M19 WP3 (operator ruling, Phase 2 verify-human) — `consumed`: this open SPENT a set flag
+/// (`resolve_resume_arm` called `consume_and_persist` and it returned true). If the spawn then
+/// fails (a missing binary, most likely for a basic-tier agent), the flag is RESTORED: it is the
+/// previous session's crash signal, and losing it would make the next, working open start fresh
+/// instead of resuming. That is not "a flag for a session that never existed" (the rule above),
+/// it is the old flag put back. A failed spawn that consumed nothing still sets nothing.
+fn should_set_unclean_flag(spawn_ok: bool, consumed: bool, data_dir: Option<&Path>) -> bool {
+    (spawn_ok || consumed) && data_dir.is_some()
 }
 
 /// Claudesk's seam for driving a Claude Code session. Never bypass this trait when
@@ -1187,6 +1436,9 @@ pub struct PtyCcSession {
     /// decision). An *idle* session exits on this; a busy one falls through to the
     /// SIGHUP-first group teardown fast (M10.5 WP3 shortened the poll from 3s → 500ms).
     exit_command: &'static str,
+    /// M19 WP3 — this process's teardown timing ([`ExitSpec::timing`]): per agent, so an agent
+    /// with a slower clean shutdown is not hung up (or killed) before it finishes.
+    kill_timing: KillTiming,
     /// Pre-subscription output backlog (see [`OutputBacklog`]). Shared with the reader
     /// thread; flushed + switched to live by [`Self::mark_ready`].
     backlog: OutputBacklog,
@@ -1203,7 +1455,7 @@ pub struct PtyCcSession {
 /// M17 WP3 — WHERE a CC session runs (arch §C: the seam is `SessionRegistry::spawn`'s target,
 /// below `CcSession`; `PtyCcSession` owns everything a remote terminal needs). The dispatch on it
 /// is in `SessionRegistry::spawn` itself: `Local` → [`PtyCcSession::spawn`], `Remote` →
-/// [`RemoteCcSession::spawn_cc`], both given the same `build_cc_argv` output.
+/// [`RemoteCcSession::spawn_cc`], both given the same `build_agent_argv` output.
 pub enum SpawnTarget {
     /// A local PTY running `claude` in the project folder. Unchanged from before M17.
     Local,
@@ -1292,7 +1544,7 @@ impl PtyCcSession {
     /// M17 WP5 (Detach) — end this terminal WITHOUT asking it to exit ([`hang_up_steps`]): for a
     /// remote terminal only the local `ssh` client ends, and the remote session keeps running.
     pub(crate) fn hang_up(&self) -> Result<(), CcError> {
-        self.run_teardown(&hang_up_steps(DEFAULT_KILL_TIMING))
+        self.run_teardown(&hang_up_steps(self.kill_timing))
     }
 
     /// Poll `child.try_wait()` for up to `window`, returning `Ok(true)` the moment the
@@ -1318,7 +1570,7 @@ impl PtyCcSession {
         }
     }
 
-    /// Spawn CC LOCALLY: `cc_argv` (built by [`build_cc_argv`] in `SessionRegistry::spawn`,
+    /// Spawn CC LOCALLY: `cc_argv` (built by [`build_agent_argv`] in `SessionRegistry::spawn`,
     /// which maps the permission mode to `--permission-mode`, an override to `--model` and the
     /// resume arm) with `cwd = project_path`, through the generic [`Self::spawn_argv`] core.
     /// A remote session never comes here: `SessionRegistry::spawn` dispatches on
@@ -1343,6 +1595,7 @@ impl PtyCcSession {
         project_path: &str,
         cc_argv: &[String],
         env: &[(String, String)],
+        cli: &'static AgentCli,
     ) -> Result<Self, CcError> {
         Self::spawn_argv(
             app,
@@ -1350,10 +1603,12 @@ impl PtyCcSession {
             cc_argv,
             project_path,
             &borrow_env(env),
-            "/exit",
+            // M19 WP3 — the agent's own exit command, teardown timing and not-found message.
+            ExitSpec::for_agent(cli),
             // F-b A.8 — a CC spawn never INHERITS a config dir or a drive mode. See
             // `CC_SPAWN_ENV_REMOVE`. Removal runs before `env` is applied, so Claudesk's own
-            // values (a profile's dir, the gated drive mode) win.
+            // values (a profile's dir, the gated drive mode) win. The same list for every agent:
+            // an `agy` spawn inheriting a parent CC's drive mode was seen live (WP1 P1).
             CC_SPAWN_ENV_REMOVE,
         )
     }
@@ -1383,7 +1638,7 @@ impl PtyCcSession {
             &argv,
             project_path,
             &shell_spawn_env(),
-            "exit",
+            SHELL_EXIT,
             SHELL_SPAWN_ENV_REMOVE,
         )
     }
@@ -1402,11 +1657,11 @@ impl PtyCcSession {
         argv: &[String],
         cwd: &str,
         env: &[(&str, &str)],
-        exit_command: &'static str,
+        exit: ExitSpec,
         env_remove: &[&str],
     ) -> Result<Self, CcError> {
         let on_exit = emit_exit_hook(&app, &id);
-        Self::spawn_argv_with_exit(app, id, argv, cwd, env, exit_command, env_remove, on_exit)
+        Self::spawn_argv_with_exit(app, id, argv, cwd, env, exit, env_remove, on_exit)
     }
 
     /// [`Self::spawn_argv`] with the reader thread's END-OF-OUTPUT action supplied by the caller.
@@ -1419,7 +1674,7 @@ impl PtyCcSession {
         argv: &[String],
         cwd: &str,
         env: &[(&str, &str)],
-        exit_command: &'static str,
+        exit: ExitSpec,
         env_remove: &[&str],
         on_exit: ExitHook,
     ) -> Result<Self, CcError> {
@@ -1444,7 +1699,7 @@ impl PtyCcSession {
             .spawn_command(cmd)
             // The "claude not on PATH" (or shell-not-found) case lands here — classify
             // so the user sees actionable guidance, not a bare `os error 2`.
-            .map_err(|e| classify_spawn_error(&e.to_string()))?;
+            .map_err(|e| classify_spawn_error(&e.to_string(), exit.not_found))?;
         // The child owns the slave end now; drop ours so EOF propagates on exit.
         drop(pair.slave);
 
@@ -1475,7 +1730,8 @@ impl PtyCcSession {
             master: pair.master,
             writer: Mutex::new(writer),
             child: Mutex::new(child),
-            exit_command,
+            exit_command: exit.command,
+            kill_timing: exit.timing,
             backlog,
             output_event,
             app,
@@ -1565,7 +1821,7 @@ impl CcSession for PtyCcSession {
     }
 
     fn kill(&self) -> Result<(), CcError> {
-        self.run_teardown(&kill_steps(DEFAULT_KILL_TIMING))
+        self.run_teardown(&kill_steps(self.kill_timing))
     }
 
     /// Frontend has attached its `cc-output-<id>` listener and is ready to receive.
@@ -1636,14 +1892,19 @@ pub enum SpawnPermission {
 
 /// M18 WP2 — the [`SpawnPermission`] a CC spawn records: what [`spawn_permission_mode`] chose for
 /// the argv, or [`SpawnPermission::NoStart`] for a remote reattach (which runs no `claude`).
+///
+/// M19 WP3: an agent whose CLI does not take `--permission-mode` (`PermissionFlag::BypassOnly`)
+/// is not Claude Code and cannot show CC's bypass warning, so it records `NoStart` too. That keeps
+/// [`crate::bypass_prompt`]'s CC-only reasoning from ever being applied to it.
 fn recorded_spawn_permission(
     argv_mode: Option<CcPermissionMode>,
     reattach: bool,
+    permission: PermissionFlag,
 ) -> SpawnPermission {
-    match (reattach, argv_mode) {
-        (true, _) => SpawnPermission::NoStart,
-        (false, Some(mode)) => SpawnPermission::Flag(mode),
-        (false, None) => SpawnPermission::Unflagged,
+    match (reattach, permission, argv_mode) {
+        (true, _, _) | (_, PermissionFlag::BypassOnly(_), _) => SpawnPermission::NoStart,
+        (false, PermissionFlag::ModeValue, Some(mode)) => SpawnPermission::Flag(mode),
+        (false, PermissionFlag::ModeValue, None) => SpawnPermission::Unflagged,
     }
 }
 
@@ -1764,6 +2025,19 @@ impl SessionRegistry {
         intent: OpenIntent,
         target: SpawnTarget,
     ) -> Result<String, CcError> {
+        // M19 WP3 — THE AGENT, resolved before anything else: an unknown agent, or an agent the
+        // target has no capability for, is refused before the remote cap is counted, the profile
+        // is resolved or the unclean flag is consumed, so a refused open spends nothing. Every
+        // later step asks `caps` / `cli`, never the agent value (the funnel rule).
+        let agent =
+            resolve_spawn_agent(
+                app.path().app_data_dir().ok().as_deref().map(|dir| {
+                    crate::config_store::read_project_agent(dir, Path::new(project_path))
+                }),
+            )?;
+        check_agent_target(agent, matches!(target, SpawnTarget::Remote(_)))?;
+        let caps = agent_caps(agent);
+        let cli = agent.cli();
         // M17 WP3 — a ninth remote session on one host is refused FIRST: before the profile is
         // resolved and before the unclean flag is consumed, so a refused open spends nothing.
         if let SpawnTarget::Remote(r) = &target {
@@ -1793,12 +2067,15 @@ impl SessionRegistry {
         // any PTY opens: a refused spawn (unlisted profile, dir gone, unreadable list) must leave
         // the crash signal exactly as it found it and start nothing. See `resolve_spawn_profile`
         // for why this degrades differently from the model read.
-        let profile = resolve_spawn_profile(data_dir.as_deref().map(|dir| {
-            (
-                crate::config_store::read_project_profile(dir, Path::new(project_path)),
-                move || crate::config_store::profiles::read_profiles(dir),
-            )
-        }))?;
+        // M19: an agent without the `profiles` cap reads no profile at all (its row cannot name
+        // one: the `config_store` invariant), so it can never be given a `CLAUDE_CONFIG_DIR`.
+        let profile =
+            resolve_spawn_profile(data_dir.as_deref().filter(|_| caps.profiles).map(|dir| {
+                (
+                    crate::config_store::read_project_profile(dir, Path::new(project_path)),
+                    move || crate::config_store::profiles::read_profiles(dir),
+                )
+            }))?;
         let mode = data_dir
             .as_deref()
             .and_then(|dir| crate::config_store::settings::read_cc_permission_mode(dir).ok())
@@ -1828,24 +2105,33 @@ impl SessionRegistry {
             None => crate::config_store::profiles::HostInput::Local,
             Some(s) => crate::config_store::profiles::HostInput::Remote(s),
         };
-        let resolved_env = resolve_profile_spawn_env(
-            data_dir
-                .as_deref()
-                .map(crate::config_store::settings::read_workflow_features_enabled),
+        // M19 WP3 — the agent's spawn env, composed by ONE resolver a test drives with the real
+        // agent (`resolve_agent_spawn_env`): it reads the gate and the mode only for an agent
+        // with the `workflow` cap, and adds the agent's hook-socket var.
+        let hook_socket = crate::hook_socket::commands::hook_socket_path(&app).ok();
+        let resolved_env = resolve_agent_spawn_env(
+            agent,
             data_dir.as_deref().map(|dir| {
-                crate::config_store::read_default_drive_mode(dir, Path::new(project_path))
+                move || crate::config_store::settings::read_workflow_features_enabled(dir)
+            }),
+            data_dir.as_deref().map(|dir| {
+                move || crate::config_store::read_default_drive_mode(dir, Path::new(project_path))
             }),
             profile.as_ref(),
             host,
+            hook_socket.as_deref(),
         );
         // M13.5 WP4 P1.2 — retain the EFFECTIVE mode this session is about to spawn under, so
         // a workspace-side readout can answer "stored ≠ running" truthfully. Read back via
         // `session_drive_mode`. See `ResolvedCcSpawnEnv` for why the value is post-gate.
         let spawned_drive_mode = running_drive_mode(remote_open, resolved_env.drive_mode);
         let cc_env = resolved_env.env;
+        // M19: an agent without the `model_override` cap reads no model (and `build_agent_argv`
+        // would drop one anyway).
         let model = resolve_spawn_model(
             data_dir
                 .as_deref()
+                .filter(|_| caps.model_override)
                 .map(|dir| crate::config_store::read_default_model(dir, Path::new(project_path))),
         );
         // M12 WP3 Phase 4 — THE AUTO-RESUME ARGV ARM. Resolved HERE, in the backend, and
@@ -1877,49 +2163,68 @@ impl SessionRegistry {
         // See that function's doc comment for why the extraction is load-bearing rather than
         // tidy: an inline version left a mutant that dropped the `TurnRespawn` arm green across
         // all 862 tests, because the predicates were proven and the CALLER was not.
+        // M19 WP3: remember whether this open spent a set flag, so a spawn that then fails can
+        // put it back (`should_set_unclean_flag`'s `consumed` term).
+        let consumed = std::cell::Cell::new(false);
         let resume = resolve_resume_arm(intent, || {
-            data_dir
+            let spent = data_dir
                 .as_deref()
-                .is_some_and(|dir| crate::session_state::consume_and_persist(dir, project_path))
+                .is_some_and(|dir| crate::session_state::consume_and_persist(dir, project_path));
+            consumed.set(spent);
+            spent
         });
         // F-b probe P1.1 (2): `--continue` with nothing to continue EXITS CC. Checked against the
         // profile's own config root — a profile's transcripts are not under `~/.claude`.
-        let resume = guard_continue_against_transcripts(resume, || {
-            // M17 WP3/WP4 — a REMOTE session's transcripts live on the remote, so the local
-            // disk is never asked: the answer came over the link (`RemoteSpawn::has_transcript`).
-            if let Some(has) = remote_transcript {
-                return has;
-            }
-            let root = match profile.as_ref() {
-                Some(p) => p.dir.clone(),
-                None => match app.path().home_dir() {
-                    Ok(home) => crate::transcript::default_config_root(&home),
-                    // No home → cannot look; keep the arm rather than second-guess it.
-                    Err(_) => return true,
-                },
-            };
-            crate::transcript::has_any_transcript(&crate::transcript::transcript_dir_for(
-                &root,
-                Path::new(project_path),
-            ))
-        });
+        // M19 WP3: this guard is the `--continue` (Claude) arm. A conversation-id agent never
+        // reaches it, and never gets `--continue` at all.
+        let home = app.path().home_dir().ok();
+        let resume = resolve_agent_resume(
+            cli.resume,
+            resume,
+            || {
+                // M17 WP3/WP4 — a REMOTE session's transcripts live on the remote, so the local
+                // disk is never asked: the answer came over the link (`RemoteSpawn::has_transcript`).
+                if let Some(has) = remote_transcript {
+                    return has;
+                }
+                let root = match profile.as_ref() {
+                    Some(p) => p.dir.clone(),
+                    None => match app.path().home_dir() {
+                        Ok(home) => crate::transcript::default_config_root(&home),
+                        // No home → cannot look; keep the arm rather than second-guess it.
+                        Err(_) => return true,
+                    },
+                };
+                crate::transcript::has_any_transcript(&crate::transcript::transcript_dir_for(
+                    &root,
+                    Path::new(project_path),
+                ))
+            },
+            // M19 WP3 — the conversation-id agent's EXACT-key lookup (never `-c`). No home → no
+            // lookup → fresh.
+            || {
+                home.as_deref()
+                    .and_then(|h| agent_conversation_id(agent, h, Path::new(project_path)))
+            },
+        );
 
         let id = self.mint_id();
         let argv_mode = spawn_permission_mode(mode, profile.as_ref().map(|p| p.dir.as_path()));
         let permission = recorded_spawn_permission(
             argv_mode,
             matches!(remote_open, Some(RemoteOpen::Attach(_))),
+            cli.permission,
         );
         // ONE argv for either target. The dispatch on WHERE the session runs lives here, beside
         // the `SpawnTarget` it reads (paydown-2026-11-27 WP9: it lived inside the PTY constructor).
-        let cc_argv = build_cc_argv(argv_mode, model.as_deref(), resume);
+        let cc_argv = build_agent_argv(agent, argv_mode, model.as_deref(), &resume);
         let spawned: Result<Box<dyn CcSession>, CcError> = match target {
             SpawnTarget::Local => {
-                PtyCcSession::spawn(app, id.clone(), project_path, &cc_argv, &cc_env)
+                PtyCcSession::spawn(app, id.clone(), project_path, &cc_argv, &cc_env, cli)
                     .map(|s| Box::new(s) as Box<dyn CcSession>)
             }
             SpawnTarget::Remote(r) => {
-                RemoteCcSession::spawn_cc(app, id.clone(), &cc_argv, &cc_env, *r)
+                RemoteCcSession::spawn_cc(app, id.clone(), &cc_argv, &cc_env, cli, *r)
                     .map(|s| Box::new(s) as Box<dyn CcSession>)
             }
         };
@@ -1940,7 +2245,7 @@ impl SessionRegistry {
         // degradation posture documented above: a workspace that opens without its flag
         // recorded costs one missed auto-resume, whereas a workspace that refuses to open
         // is a dead click. The failure direction is deliberately "no auto-fire".
-        if should_set_unclean_flag(spawned.is_ok(), data_dir.as_deref()) {
+        if should_set_unclean_flag(spawned.is_ok(), consumed.get(), data_dir.as_deref()) {
             if let Some(dir) = data_dir.as_deref() {
                 crate::session_state::set_and_persist(dir, project_path);
             }
@@ -2145,11 +2450,516 @@ impl Default for SessionRegistry {
 }
 
 #[cfg(test)]
+mod claude_spawn_golden;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::config_store::profiles::HostInput;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+
+    /// M19 WP3 — the pre-M19 `build_agent_argv(mode, model, resume)` shape, for the many tests
+    /// that pin Claude's argv: the new builder with the Claude agent.
+    fn claude_argv(
+        mode: Option<CcPermissionMode>,
+        model: Option<&str>,
+        resume: ResumeArm,
+    ) -> Vec<String> {
+        build_agent_argv(Agent::Claude, mode, model, &resume_arg_for(resume))
+    }
+
+    // --- M19 WP3 P2.2–P2.5: the basic-tier agent's spawn -----------------------------------
+
+    const ALL_MODES: [CcPermissionMode; 6] = [
+        CcPermissionMode::Default,
+        CcPermissionMode::Plan,
+        CcPermissionMode::AcceptEdits,
+        CcPermissionMode::Auto,
+        CcPermissionMode::DontAsk,
+        CcPermissionMode::BypassPermissions,
+    ];
+
+    #[test]
+    fn agy_argv_is_the_bypass_flag_iff_bypass_and_never_a_model_or_continue() {
+        for mode in ALL_MODES.map(Some).into_iter().chain([None]) {
+            for resume in [ResumeArg::Fresh, ResumeArg::Continue] {
+                for model in [None, Some("opus"), Some("  ")] {
+                    let argv = build_agent_argv(Agent::Agy, mode, model, &resume);
+                    let want: Vec<&str> = if mode == Some(CcPermissionMode::BypassPermissions) {
+                        vec!["agy", "--dangerously-skip-permissions"]
+                    } else {
+                        vec!["agy"]
+                    };
+                    assert_eq!(
+                        argv, want,
+                        "mode={mode:?} resume={resume:?} model={model:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn claude_argv_still_takes_continue_and_the_model() {
+        // The positive control for the test above: the same inputs DO move Claude's argv, so the
+        // agy assertions are not vacuous.
+        let argv = build_agent_argv(
+            Agent::Claude,
+            Some(CcPermissionMode::BypassPermissions),
+            Some("opus"),
+            &ResumeArg::Continue,
+        );
+        assert_eq!(
+            argv,
+            [
+                "claude",
+                "--permission-mode",
+                "bypassPermissions",
+                "--model",
+                "opus",
+                "--continue"
+            ]
+        );
+    }
+
+    #[test]
+    fn agy_spawn_env_reads_no_workflow_setting_and_carries_the_hook_socket() {
+        use crate::config_store::{profiles::CONFIG_DIR_ENV, ConfigError, DriveMode};
+        // ⚠️ Closures that PANIC: an agent without the `workflow` cap must not even read the
+        // gate or the mode.
+        let gate = Some(|| -> Result<bool, ConfigError> { panic!("gate read for agy") });
+        let mode = Some(|| -> Result<Option<DriveMode>, ConfigError> { panic!("mode read") });
+        let sock = Path::new("/app-data/hook.sock");
+        let r = resolve_agent_spawn_env(Agent::Agy, gate, mode, None, HostInput::Local, Some(sock));
+        let keys: Vec<&str> = r.env.iter().map(|(k, _)| k.as_str()).collect();
+        assert!(r
+            .env
+            .iter()
+            .any(|(k, v)| k == "CLAUDESK_AGY_SOCK" && v == "/app-data/hook.sock"));
+        assert!(!keys.contains(&DRIVE_MODE_ENV), "{keys:?}");
+        assert!(!keys.contains(&CONFIG_DIR_ENV), "{keys:?}");
+        assert!(
+            keys.contains(&"TERM") && keys.contains(&"LC_ALL"),
+            "{keys:?}"
+        );
+        assert_eq!(r.drive_mode, None);
+
+        // No socket resolved → no var (the dot is lost, the session is not).
+        let none = resolve_agent_spawn_env(
+            Agent::Agy,
+            None::<fn() -> Result<bool, ConfigError>>,
+            None::<fn() -> Result<Option<DriveMode>, ConfigError>>,
+            None,
+            HostInput::Local,
+            None,
+        );
+        assert!(!none.env.iter().any(|(k, _)| k == "CLAUDESK_AGY_SOCK"));
+
+        // Positive control: the SAME reads reach Claude (gate on + a mode → the var), and Claude
+        // never gets the agy socket var even when a socket is offered.
+        let claude = resolve_agent_spawn_env(
+            Agent::Claude,
+            Some(|| Ok(true)),
+            Some(|| Ok(Some(DriveMode::Autopilot))),
+            None,
+            HostInput::Local,
+            Some(sock),
+        );
+        assert!(claude
+            .env
+            .iter()
+            .any(|(k, v)| k == DRIVE_MODE_ENV && v == "autopilot"));
+        assert!(!claude.env.iter().any(|(k, _)| k == "CLAUDESK_AGY_SOCK"));
+        assert_eq!(claude.drive_mode, Some(DriveMode::Autopilot));
+    }
+
+    #[test]
+    fn spawn_agent_resolution_refuses_an_unknown_agent_and_degrades_an_unreadable_list() {
+        use crate::config_store::ConfigError;
+        assert_eq!(resolve_spawn_agent(None).unwrap(), Agent::Claude);
+        assert_eq!(
+            resolve_spawn_agent(Some(Ok(Agent::Agy))).unwrap(),
+            Agent::Agy
+        );
+        assert_eq!(
+            resolve_spawn_agent(Some(Ok(Agent::Claude))).unwrap(),
+            Agent::Claude
+        );
+        // (decision, Phase 2 alignment question) an unreadable list names no agent we can see.
+        let io = ConfigError::Io(std::io::Error::other("unreadable"));
+        assert_eq!(resolve_spawn_agent(Some(Err(io))).unwrap(), Agent::Claude);
+        // A readable row naming an unknown agent is refused, naming it and the known ones.
+        let err =
+            resolve_spawn_agent(Some(Err(ConfigError::UnknownAgent("codex".into())))).unwrap_err();
+        assert!(matches!(err, CcError::Agent(_)), "{err:?}");
+        let msg = err.to_string();
+        assert!(msg.contains("\"codex\""), "{msg}");
+        assert!(msg.contains(&crate::agent::known_agents()), "{msg}");
+        assert!(msg.contains("Nothing was started"), "{msg}");
+    }
+
+    #[test]
+    fn an_agent_without_the_remote_cap_is_refused_on_a_remote_target_only() {
+        let err = check_agent_target(Agent::Agy, true).unwrap_err();
+        assert!(matches!(err, CcError::Agent(_)));
+        // The message is the bare text (the CcNotFound precedent): the overlay shows it as is.
+        assert!(err
+            .to_string()
+            .starts_with("The agent \"agy\" runs on this Mac only"));
+        assert!(check_agent_target(Agent::Agy, false).is_ok());
+        assert!(check_agent_target(Agent::Claude, true).is_ok());
+        assert!(check_agent_target(Agent::Claude, false).is_ok());
+    }
+
+    #[test]
+    fn a_bypass_only_agent_records_no_cc_start_so_no_bypass_dialog_logic_applies() {
+        let agy = Agent::Agy.cli().permission;
+        for mode in ALL_MODES.map(Some).into_iter().chain([None]) {
+            for reattach in [false, true] {
+                assert_eq!(
+                    recorded_spawn_permission(mode, reattach, agy),
+                    SpawnPermission::NoStart
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_missing_agy_says_agy_never_claude() {
+        let err = classify_spawn_error(
+            "No such file or directory (os error 2)",
+            Agent::Agy.cli().not_found,
+        );
+        let msg = err.to_string();
+        assert!(matches!(err, CcError::CcNotFound(_)));
+        assert!(msg.contains("`agy`") && !msg.contains("`claude`"), "{msg}");
+        // And the shell's own message no longer blames Claude Code.
+        let shell = classify_spawn_error("os error 2", SHELL_NOT_FOUND_MSG).to_string();
+        assert!(!shell.contains("Claude"), "{shell}");
+    }
+
+    /// ⚠️ The CALLER guard (`[[extracted-machine-needs-a-live-caller-guard]]`): the tests above
+    /// prove the pure pieces; this proves `SessionRegistry::spawn` uses them, in the order that
+    /// makes a refused open spend nothing.
+    #[test]
+    fn registry_spawn_resolves_the_agent_first_and_routes_through_its_cli() {
+        let code = registry_spawn_code();
+        let at = |n: &str| code.find(n).unwrap_or_else(|| panic!("`{n}` not in spawn"));
+        assert!(at("resolve_spawn_agent(") < at("check_agent_target("));
+        assert!(at("check_agent_target(") < at("self.admit_remote("));
+        assert!(at("check_agent_target(") < at("resolve_spawn_profile("));
+        assert!(at("check_agent_target(") < at("consume_and_persist("));
+        let dense = crate::test_support::dense(&code);
+        assert!(
+            dense.contains("check_agent_target(agent,matches!(target,SpawnTarget::Remote(_)))?;")
+        );
+        // The env comes from the agent resolver, never the agent-blind one directly.
+        assert!(dense.contains("letresolved_env=resolve_agent_spawn_env(agent,"));
+        assert!(!code.contains("resolve_profile_spawn_env("), "{code}");
+        // The profile and model reads are gated on the caps.
+        assert!(dense.contains(".filter(|_|caps.profiles)"));
+        assert!(dense.contains(".filter(|_|caps.model_override)"));
+    }
+
+    // --- M19 WP3 Phase 3: the agy exact-key resume ------------------------------------------
+
+    fn write_cache(dir: &Path, json: &str) -> PathBuf {
+        let cache = dir.join("last_conversations.json");
+        std::fs::write(&cache, json).unwrap();
+        cache
+    }
+
+    #[test]
+    fn exact_conversation_id_matches_only_the_exact_real_path() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let project = root.join("work").join("proj");
+        std::fs::create_dir_all(&project).unwrap();
+        let p = project.to_str().unwrap();
+        let parent = root.join("work");
+        let parent = parent.to_str().unwrap();
+
+        // Exact key → its id.
+        let c = write_cache(
+            &root,
+            &format!(r#"{{"{p}": "conv-exact", "{parent}": "conv-parent"}}"#),
+        );
+        assert_eq!(
+            exact_conversation_id(&c, &project).as_deref(),
+            Some("conv-exact")
+        );
+        // ⚠️ Only an ANCESTOR has a key (the WP1 P3 trap `-c` falls into) → nothing.
+        let c = write_cache(&root, &format!(r#"{{"{parent}": "conv-parent"}}"#));
+        assert_eq!(exact_conversation_id(&c, &project), None);
+        // A key that is a string PREFIX of the path, and one the path is a prefix of → nothing.
+        let c = write_cache(
+            &root,
+            &format!(r#"{{"{p}x": "a", "{}": "b"}}"#, &p[..p.len() - 1]),
+        );
+        assert_eq!(exact_conversation_id(&c, &project), None);
+        // A trailing slash is a different key, not a match.
+        let c = write_cache(&root, &format!(r#"{{"{p}/": "slash"}}"#));
+        assert_eq!(exact_conversation_id(&c, &project), None);
+    }
+
+    #[test]
+    fn exact_conversation_id_keys_by_the_real_path_through_a_symlink() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let real = root.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let link = root.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let c = write_cache(
+            &root,
+            &format!(
+                r#"{{"{}": "via-real", "{}": "via-link"}}"#,
+                real.display(),
+                link.display()
+            ),
+        );
+        // Opened through the symlink, the REAL path wins when both keys exist (a Claudesk spawn
+        // writes the real path)...
+        assert_eq!(
+            exact_conversation_id(&c, &link).as_deref(),
+            Some("via-real")
+        );
+        // ...and the symlink form, written by `cd <symlink> && agy` (`$PWD` names the dir), is
+        // found when it is the only key.
+        let c = write_cache(&root, &format!(r#"{{"{}": "via-link"}}"#, link.display()));
+        assert_eq!(
+            exact_conversation_id(&c, &link).as_deref(),
+            Some("via-link")
+        );
+        // A symlink key does NOT satisfy a row whose path is the real one (a different string,
+        // and not an ancestor either).
+        assert_eq!(exact_conversation_id(&c, &real), None);
+    }
+
+    #[test]
+    fn exact_conversation_id_degrades_to_none_on_every_bad_read() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let p = root.to_str().unwrap();
+        assert_eq!(
+            exact_conversation_id(&root.join("missing.json"), &root),
+            None
+        );
+        for bad in [
+            "not json".to_string(),
+            "[]".to_string(),
+            format!(r#"{{"{p}": 42}}"#),
+            format!(r#"{{"{p}": ""}}"#),
+            format!(r#"{{"{p}": null}}"#),
+        ] {
+            let c = write_cache(&root, &bad);
+            assert_eq!(exact_conversation_id(&c, &root), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn agent_conversation_id_reads_only_a_conversation_id_agents_cache() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let home = std::fs::canonicalize(tmp.path()).unwrap();
+        let project = home.join("p");
+        std::fs::create_dir_all(&project).unwrap();
+        let ResumeFlag::ConversationId {
+            cache_from_home, ..
+        } = Agent::Agy.cli().resume
+        else {
+            panic!("agy resumes by conversation id");
+        };
+        let cache = home.join(cache_from_home);
+        std::fs::create_dir_all(cache.parent().unwrap()).unwrap();
+        std::fs::write(&cache, format!(r#"{{"{}": "conv-1"}}"#, project.display())).unwrap();
+        assert_eq!(
+            agent_conversation_id(Agent::Agy, &home, &project).as_deref(),
+            Some("conv-1")
+        );
+        // Claude resumes with `--continue`; it has no cache and reads none.
+        assert_eq!(agent_conversation_id(Agent::Claude, &home, &project), None);
+    }
+
+    #[test]
+    fn the_resume_step_asks_each_agent_only_its_own_lookup() {
+        let agy = Agent::Agy.cli().resume;
+        let claude = Agent::Claude.cli().resume;
+        let no_transcript = || -> bool { panic!("agy must never ask the transcript guard") };
+        let no_conversation = || -> Option<String> { panic!("claude must never read a cache") };
+        // agy: an earned resume + an exact key → that conversation; no key → fresh.
+        assert_eq!(
+            resolve_agent_resume(agy, ResumeArm::Continue, no_transcript, || Some("c".into())),
+            ResumeArg::Conversation("c".into())
+        );
+        assert_eq!(
+            resolve_agent_resume(agy, ResumeArm::Continue, no_transcript, || None),
+            ResumeArg::Fresh
+        );
+        // agy: no earned resume → fresh, and the cache is not even read.
+        assert_eq!(
+            resolve_agent_resume(
+                agy,
+                ResumeArm::Fresh,
+                no_transcript,
+                || -> Option<String> { panic!("no resume was earned; the cache must not be read") }
+            ),
+            ResumeArg::Fresh
+        );
+        // claude: unchanged — the transcript guard decides between `--continue` and fresh.
+        assert_eq!(
+            resolve_agent_resume(claude, ResumeArm::Continue, || true, no_conversation),
+            ResumeArg::Continue
+        );
+        assert_eq!(
+            resolve_agent_resume(claude, ResumeArm::Continue, || false, no_conversation),
+            ResumeArg::Fresh
+        );
+    }
+
+    #[test]
+    fn agy_never_gets_continue_and_gets_the_conversation_only_from_an_exact_key() {
+        let agy = Agent::Agy.cli().resume;
+        for arm in [ResumeArm::Fresh, ResumeArm::Continue] {
+            for key in [None, Some("conv-9".to_string())] {
+                for mode in ALL_MODES.map(Some).into_iter().chain([None]) {
+                    let resume =
+                        resolve_agent_resume(agy, arm, || panic!("no transcript"), || key.clone());
+                    let argv = build_agent_argv(Agent::Agy, mode, None, &resume);
+                    assert!(
+                        !argv.iter().any(|a| a == "-c" || a == "--continue"),
+                        "{argv:?}"
+                    );
+                    let want = (arm == ResumeArm::Continue && key.is_some())
+                        .then(|| "--conversation=conv-9".to_string());
+                    assert_eq!(
+                        argv.iter()
+                            .find(|a| a.starts_with("--conversation"))
+                            .cloned(),
+                        want,
+                        "arm={arm:?} key={key:?}"
+                    );
+                }
+            }
+        }
+        // An empty id is no id.
+        assert_eq!(
+            build_agent_argv(
+                Agent::Agy,
+                None,
+                None,
+                &ResumeArg::Conversation(String::new())
+            ),
+            ["agy"]
+        );
+        // And Claude never gets a conversation flag, even if handed one.
+        assert_eq!(
+            build_agent_argv(
+                Agent::Claude,
+                None,
+                None,
+                &ResumeArg::Conversation("x".into())
+            ),
+            ["claude"]
+        );
+    }
+
+    /// The CALLER guard: `SessionRegistry::spawn` routes the resume through
+    /// `resolve_agent_resume` with the exact-key lookup, never a bare `--continue` decision.
+    #[test]
+    fn registry_spawn_resolves_the_resume_per_agent() {
+        let dense = crate::test_support::dense(&registry_spawn_code());
+        assert!(
+            dense.contains("letresume=resolve_agent_resume(cli.resume,resume,"),
+            "{dense}"
+        );
+        assert!(dense.contains("agent_conversation_id(agent,h,Path::new(project_path))"));
+        assert!(dense.contains("build_agent_argv(agent,argv_mode,model.as_deref(),&resume)"));
+    }
+
+    // --- M19 WP3 P2.1: the Claude spawn characterization adapter ---------------------------
+
+    /// One input combination for `claude_spawn_golden`.
+    #[derive(Clone, Copy)]
+    pub(super) struct ClaudeSpawnCase {
+        pub mode: CcPermissionMode,
+        pub model: Option<&'static str>,
+        pub resume: ResumeArm,
+        /// A listed (non-default) profile.
+        pub profile: bool,
+        pub gate: GateRead,
+        pub drive: Option<crate::config_store::DriveMode>,
+        pub host: HostAxis,
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    pub(super) enum GateRead {
+        On,
+        Off,
+        Unreadable,
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    pub(super) enum HostAxis {
+        Local,
+        RemoteUnknown,
+    }
+
+    /// ⚠️ THE ADAPTER: the one place the characterization calls production functions. It may
+    /// change across the agent refactor (a renamed builder, a new argument); the golden file and
+    /// the `.txt` may not. Composes a Claude spawn exactly as `SessionRegistry::spawn` does from
+    /// already-read inputs.
+    pub(super) fn observe_claude_spawn(c: &ClaudeSpawnCase) -> String {
+        let profile = c.profile.then(|| SpawnProfile {
+            name: "work".to_string(),
+            dir: PathBuf::from("/profiles/work"),
+        });
+        let gate_read = Some(match c.gate {
+            GateRead::On => Ok(true),
+            GateRead::Off => Ok(false),
+            GateRead::Unreadable => Err(crate::config_store::ConfigError::Io(
+                std::io::Error::other("unreadable"),
+            )),
+        });
+        let unknown = crate::remote_substrate::HostSubstrate::Unknown;
+        let host = match c.host {
+            HostAxis::Local => HostInput::Local,
+            HostAxis::RemoteUnknown => HostInput::Remote(&unknown),
+        };
+        // M19 WP3: through the agent-parameterized resolver, with a hook socket offered, so the
+        // golden also proves Claude never picks up an agent-only env var.
+        let drive = c.drive;
+        let resolved = resolve_agent_spawn_env(
+            Agent::Claude,
+            gate_read.map(|r| move || r),
+            Some(move || Ok(drive)),
+            profile.as_ref(),
+            host,
+            Some(Path::new("/app-data/hook.sock")),
+        );
+        let argv_mode = spawn_permission_mode(c.mode, profile.as_ref().map(|p| p.dir.as_path()));
+        let argv = claude_argv(argv_mode, c.model, c.resume);
+        let env: Vec<String> = resolved
+            .env
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
+        format!(
+            "mode={:?} model={:?} resume={:?} profile={} gate={:?} drive={:?} host={:?} \
+             | argv={} | env={} | remove={} | effective={:?}",
+            c.mode,
+            c.model,
+            c.resume,
+            c.profile,
+            c.gate,
+            c.drive,
+            c.host,
+            argv.join(" "),
+            env.join(","),
+            CC_SPAWN_ENV_REMOVE.join(","),
+            resolved.drive_mode,
+        )
+    }
 
     // --- slash_command_bytes: the load-bearing CR-not-LF rule ---
 
@@ -2685,7 +3495,7 @@ mod tests {
         let production = crate::test_support::production_text(src);
         let flat = production.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(
-            flat.contains("&shell_spawn_env(), \"exit\""),
+            flat.contains("&shell_spawn_env(), SHELL_EXIT,"),
             "spawn_shell must pass shell_spawn_env() to spawn_argv — if this call site now \
              composes or forwards a different env, the value assertion above is proving a \
              property of an unused function"
@@ -2874,7 +3684,7 @@ mod tests {
             spawn_permission_mode(CcPermissionMode::BypassPermissions, Some(dir)),
             None
         );
-        let argv = build_cc_argv(
+        let argv = claude_argv(
             spawn_permission_mode(CcPermissionMode::BypassPermissions, Some(dir)),
             None,
             ResumeArm::Fresh,
@@ -2890,7 +3700,7 @@ mod tests {
             CcPermissionMode::BypassPermissions,
         ] {
             assert_eq!(spawn_permission_mode(mode, None), Some(mode));
-            let argv = build_cc_argv(spawn_permission_mode(mode, None), None, ResumeArm::Fresh);
+            let argv = claude_argv(spawn_permission_mode(mode, None), None, ResumeArm::Fresh);
             assert_eq!(
                 &argv[1..3],
                 &[
@@ -2932,12 +3742,14 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" ")
             .replace(", )", ")");
+        // M19 WP3: the exit command, timing and not-found message come from the agent's
+        // `AgentCli` (an `ExitSpec`); the shell's from `SHELL_EXIT`.
         assert!(
-            flat.contains("\"/exit\", // F-b A.8"),
+            flat.contains("ExitSpec::for_agent(cli), // F-b A.8"),
             "the CC spawn_argv call no longer carries its env_remove argument"
         );
         assert!(flat.contains("CC_SPAWN_ENV_REMOVE)"));
-        assert!(flat.contains("&shell_spawn_env(), \"exit\", SHELL_SPAWN_ENV_REMOVE)"));
+        assert!(flat.contains("&shell_spawn_env(), SHELL_EXIT, SHELL_SPAWN_ENV_REMOVE)"));
         // The removal loop itself is asserted as a VALUE in
         // `profile_compose_strips_an_inherited_config_dir_and_lets_a_profile_win`.
         assert!(flat
@@ -3032,13 +3844,16 @@ mod tests {
                 .unwrap_or_else(|| panic!("`{needle}` is not in SessionRegistry::spawn"))
         };
         assert!(at("resolve_spawn_profile(") < at("consume_and_persist("));
-        assert!(at("resolve_spawn_profile(") < at("build_cc_argv("));
-        assert!(at("resolve_resume_arm(") < at("guard_continue_against_transcripts("));
-        assert!(at("guard_continue_against_transcripts(") < at("build_cc_argv("));
+        assert!(at("resolve_spawn_profile(") < at("build_agent_argv("));
+        // M19 WP3: the per-agent resume step (`resolve_agent_resume`, which owns the transcript
+        // guard for the `--continue` agent) runs after the arm and before the argv.
+        assert!(at("resolve_resume_arm(") < at("resolve_agent_resume("));
+        assert!(at("resolve_agent_resume(") < at("build_agent_argv("));
         // F-b Phase 2: the env resolver receives the RESOLVED profile (so ruling 4 withholds the
         // drive mode), and the registered session records its name (what `cc_session_profile`
-        // reports to the workspace's workflow gate).
-        let env_call = &code[at("resolve_profile_spawn_env(")..];
+        // reports to the workspace's workflow gate). M19 WP3: the call is the agent-parameterized
+        // resolver, which hands the same profile and host to `resolve_profile_spawn_env`.
+        let env_call = &code[at("resolve_agent_spawn_env(")..];
         let env_call = &env_call[..env_call.find(");").unwrap()];
         assert!(env_call.contains("profile.as_ref()"), "{env_call}");
         // M18 WP4: and the host input, bound from the target's cached substrate.
@@ -3059,21 +3874,22 @@ mod tests {
         let dense = crate::test_support::dense(&code);
         assert!(
             dense.contains(
-                "letpermission=recorded_spawn_permission(argv_mode,matches!(remote_open,Some(RemoteOpen::Attach(_))),);"
+                "letpermission=recorded_spawn_permission(argv_mode,matches!(remote_open,Some(RemoteOpen::Attach(_))),cli.permission,);"
             ),
             "the recorded permission must come from the same argv mode"
         );
         // ONE argv, from that mode, feeds BOTH targets' spawns (paydown-2026-11-27 WP9).
         assert!(
-            dense.contains("letcc_argv=build_cc_argv(argv_mode,model.as_deref(),resume);"),
+            dense
+                .contains("letcc_argv=build_agent_argv(agent,argv_mode,model.as_deref(),&resume);"),
             "the spawn must pass the profile-aware permission mode: {code}"
         );
         assert!(
-            dense.contains("PtyCcSession::spawn(app,id.clone(),project_path,&cc_argv,&cc_env)"),
+            dense.contains("PtyCcSession::spawn(app,id.clone(),project_path,&cc_argv,&cc_env,cli)"),
             "{code}"
         );
         assert!(
-            dense.contains("RemoteCcSession::spawn_cc(app,id.clone(),&cc_argv,&cc_env,*r)"),
+            dense.contains("RemoteCcSession::spawn_cc(app,id.clone(),&cc_argv,&cc_env,cli,*r)"),
             "{code}"
         );
         // Anchored INSIDE the `RegisteredSession { … }` literal (not indentation-bound across the
@@ -3092,29 +3908,29 @@ mod tests {
     fn recorded_spawn_permission_follows_the_argv_and_a_reattach_starts_nothing() {
         use CcPermissionMode::*;
         assert_eq!(
-            recorded_spawn_permission(Some(BypassPermissions), false),
+            recorded_spawn_permission(Some(BypassPermissions), false, PermissionFlag::ModeValue),
             SpawnPermission::Flag(BypassPermissions)
         );
         assert_eq!(
-            recorded_spawn_permission(Some(Default), false),
+            recorded_spawn_permission(Some(Default), false, PermissionFlag::ModeValue),
             SpawnPermission::Flag(Default)
         );
         assert_eq!(
-            recorded_spawn_permission(None, false),
+            recorded_spawn_permission(None, false, PermissionFlag::ModeValue),
             SpawnPermission::Unflagged
         );
         // A reattach runs no `claude`, whatever the setting says.
         assert_eq!(
-            recorded_spawn_permission(Some(BypassPermissions), true),
+            recorded_spawn_permission(Some(BypassPermissions), true, PermissionFlag::ModeValue),
             SpawnPermission::NoStart
         );
         assert_eq!(
-            recorded_spawn_permission(None, true),
+            recorded_spawn_permission(None, true, PermissionFlag::ModeValue),
             SpawnPermission::NoStart
         );
     }
 
-    // --- build_cc_argv: permission-mode mapping (pure) ---
+    // --- build_agent_argv: permission-mode mapping (pure) ---
 
     #[test]
     fn cc_argv_passes_permission_mode_for_every_variant() {
@@ -3128,11 +3944,11 @@ mod tests {
             (CcPermissionMode::DontAsk, "dontAsk"),
             (CcPermissionMode::BypassPermissions, "bypassPermissions"),
         ] {
-            let argv = build_cc_argv(Some(mode), None, ResumeArm::Fresh);
+            let argv = claude_argv(Some(mode), None, ResumeArm::Fresh);
             assert_eq!(
                 argv,
                 vec![
-                    CC_CMD.to_string(),
+                    Agent::Claude.cli().binary.to_string(),
                     CC_ARG_PERMISSION_MODE.to_string(),
                     expected.to_string(),
                 ],
@@ -3141,15 +3957,15 @@ mod tests {
         }
     }
 
-    // --- build_cc_argv: per-project --model override (M11.5 WP1, pure) ---
+    // --- build_agent_argv: per-project --model override (M11.5 WP1, pure) ---
     //
     // The property under test is an ASYMMETRY, deliberately unlike --permission-mode:
     // unset must produce NO --model token at all, because "inherit CC's default" has no
-    // spellable flag value. See build_cc_argv's doc comment.
+    // spellable flag value. See build_agent_argv's doc comment.
 
     #[test]
     fn cc_argv_omits_model_entirely_when_unset() {
-        let argv = build_cc_argv(Some(CcPermissionMode::Default), None, ResumeArm::Fresh);
+        let argv = claude_argv(Some(CcPermissionMode::Default), None, ResumeArm::Fresh);
         assert!(
             !argv.iter().any(|a| a == CC_ARG_MODEL),
             "unset must emit no --model token (not `--model default`, not an empty value), got {argv:?}"
@@ -3161,11 +3977,11 @@ mod tests {
         // Guards the asymmetry from being "tidied up" in either direction: the model's
         // omit-when-unset rule must not be generalized onto --permission-mode, which is
         // uniform on purpose.
-        let argv = build_cc_argv(Some(CcPermissionMode::Default), None, ResumeArm::Fresh);
+        let argv = claude_argv(Some(CcPermissionMode::Default), None, ResumeArm::Fresh);
         assert_eq!(
             argv,
             vec![
-                CC_CMD.to_string(),
+                Agent::Claude.cli().binary.to_string(),
                 CC_ARG_PERMISSION_MODE.to_string(),
                 "default".to_string(),
             ],
@@ -3221,7 +4037,7 @@ mod tests {
 
     #[test]
     fn the_continue_flag_is_absent_on_a_fresh_spawn() {
-        let argv = build_cc_argv(Some(CcPermissionMode::Default), None, ResumeArm::Fresh);
+        let argv = claude_argv(Some(CcPermissionMode::Default), None, ResumeArm::Fresh);
         assert!(
             !argv.iter().any(|a| a == "--continue"),
             "a fresh spawn must not resume: {argv:?}"
@@ -3230,7 +4046,7 @@ mod tests {
 
     #[test]
     fn the_continue_flag_is_present_on_a_resuming_spawn() {
-        let argv = build_cc_argv(Some(CcPermissionMode::Default), None, ResumeArm::Continue);
+        let argv = claude_argv(Some(CcPermissionMode::Default), None, ResumeArm::Continue);
         assert!(
             argv.iter().any(|a| a == "--continue"),
             "the resume arm must pass --continue: {argv:?}"
@@ -3243,7 +4059,7 @@ mod tests {
         // session picker rather than resuming, and there is no `/continue` slash command at
         // all. This arm must stay a CLI flag. If someone "unifies" the two arms into one
         // injected string, this fails.
-        let argv = build_cc_argv(Some(CcPermissionMode::Default), None, ResumeArm::Continue);
+        let argv = claude_argv(Some(CcPermissionMode::Default), None, ResumeArm::Continue);
         for arg in &argv {
             assert!(
                 !arg.starts_with('/'),
@@ -3258,8 +4074,8 @@ mod tests {
         // The resume flag is appended LAST so permission mode + model are byte-identical
         // whether or not this open resumes. Without this, a regression that inserted the
         // flag mid-argv could shift `--model`'s value into the wrong position.
-        let fresh = build_cc_argv(Some(CcPermissionMode::Auto), Some("opus"), ResumeArm::Fresh);
-        let resuming = build_cc_argv(
+        let fresh = claude_argv(Some(CcPermissionMode::Auto), Some("opus"), ResumeArm::Fresh);
+        let resuming = claude_argv(
             Some(CcPermissionMode::Auto),
             Some("opus"),
             ResumeArm::Continue,
@@ -3712,7 +4528,7 @@ mod tests {
 
     #[test]
     fn cc_argv_passes_exactly_one_model_pair_when_set() {
-        let argv = build_cc_argv(
+        let argv = claude_argv(
             Some(CcPermissionMode::Default),
             Some("opus"),
             ResumeArm::Fresh,
@@ -3720,7 +4536,7 @@ mod tests {
         assert_eq!(
             argv,
             vec![
-                CC_CMD.to_string(),
+                Agent::Claude.cli().binary.to_string(),
                 CC_ARG_PERMISSION_MODE.to_string(),
                 "default".to_string(),
                 CC_ARG_MODEL.to_string(),
@@ -3738,7 +4554,7 @@ mod tests {
     fn cc_argv_accepts_an_alias_or_a_full_model_id_verbatim() {
         // The probe established an open value set; Claudesk forwards, CC adjudicates.
         for value in ["fable", "opus", "sonnet", "claude-fable-5"] {
-            let argv = build_cc_argv(Some(CcPermissionMode::Auto), Some(value), ResumeArm::Fresh);
+            let argv = claude_argv(Some(CcPermissionMode::Auto), Some(value), ResumeArm::Fresh);
             let idx = argv.iter().position(|a| a == CC_ARG_MODEL).unwrap();
             assert_eq!(argv[idx + 1], value, "value must be forwarded unaltered");
         }
@@ -3750,7 +4566,7 @@ mod tests {
         // hand-edited or older-build projects.json could still carry whitespace, and it
         // must never reach CC as an argv token.
         for blank in ["", "   ", "\t", "\n"] {
-            let argv = build_cc_argv(
+            let argv = claude_argv(
                 Some(CcPermissionMode::Default),
                 Some(blank),
                 ResumeArm::Fresh,
@@ -3764,7 +4580,7 @@ mod tests {
 
     #[test]
     fn cc_argv_trims_a_padded_model_value() {
-        let argv = build_cc_argv(
+        let argv = claude_argv(
             Some(CcPermissionMode::Default),
             Some("  opus  "),
             ResumeArm::Fresh,
@@ -3784,8 +4600,8 @@ mod tests {
             CcPermissionMode::DontAsk,
             CcPermissionMode::BypassPermissions,
         ] {
-            let argv = build_cc_argv(Some(mode), Some("opus"), ResumeArm::Fresh);
-            assert_eq!(argv[0], CC_CMD);
+            let argv = claude_argv(Some(mode), Some("opus"), ResumeArm::Fresh);
+            assert_eq!(argv[0], Agent::Claude.cli().binary);
             assert_eq!(argv[1], CC_ARG_PERMISSION_MODE);
             assert_eq!(argv[2], mode.as_flag_value());
             assert_eq!(argv[3], CC_ARG_MODEL);
@@ -3818,7 +4634,7 @@ mod tests {
     fn cc_argv_composes_the_exact_shapes_the_real_cli_accepted_at_verify_human() {
         // Arm 1 — alias override.
         assert_eq!(
-            build_cc_argv(
+            claude_argv(
                 Some(CcPermissionMode::Default),
                 Some("opus"),
                 ResumeArm::Fresh
@@ -3828,12 +4644,12 @@ mod tests {
         // Arm 2 — the inherit path. The load-bearing arm: proves omit-when-unset yields a
         // shape the CLI genuinely accepts, not merely one our tests agree on.
         assert_eq!(
-            build_cc_argv(Some(CcPermissionMode::Default), None, ResumeArm::Fresh),
+            claude_argv(Some(CcPermissionMode::Default), None, ResumeArm::Fresh),
             vec!["claude", "--permission-mode", "default"]
         );
         // Arm 3 — full model ID.
         assert_eq!(
-            build_cc_argv(
+            claude_argv(
                 Some(CcPermissionMode::Default),
                 Some("claude-fable-5"),
                 ResumeArm::Fresh
@@ -3910,7 +4726,7 @@ mod tests {
         // off the back of a dead click.
         let dir = std::path::PathBuf::from("/tmp/some-data-dir");
         assert!(
-            !should_set_unclean_flag(false, Some(&dir)),
+            !should_set_unclean_flag(false, false, Some(&dir)),
             "a FAILED spawn must never set the unclean flag, even with a resolvable data dir"
         );
     }
@@ -3919,7 +4735,7 @@ mod tests {
     fn spawn_success_sets_the_flag() {
         let dir = std::path::PathBuf::from("/tmp/some-data-dir");
         assert!(
-            should_set_unclean_flag(true, Some(&dir)),
+            should_set_unclean_flag(true, false, Some(&dir)),
             "a successful spawn is DEFAULT-UNCLEAN — that is the whole design: a crash runs \
              no code, so the flag must already be set before any work begins"
         );
@@ -3929,12 +4745,58 @@ mod tests {
     fn no_data_dir_means_no_flag_even_on_a_successful_spawn() {
         // Nowhere to write. Degrades to "no flag" (→ no auto-fire), the safe direction,
         // rather than blocking the spawn — same posture as the two config reads above.
-        assert!(!should_set_unclean_flag(true, None));
+        assert!(!should_set_unclean_flag(true, false, None));
     }
 
     #[test]
     fn a_failed_spawn_with_no_data_dir_sets_nothing() {
-        assert!(!should_set_unclean_flag(false, None));
+        assert!(!should_set_unclean_flag(false, false, None));
+        assert!(!should_set_unclean_flag(false, true, None));
+    }
+
+    /// M19 WP3 (operator ruling, Phase 2 verify-human) — a spawn that fails AFTER spending a set
+    /// flag puts it back; a successful one sets it as always; a failed one that spent nothing
+    /// still sets nothing.
+    #[test]
+    fn a_failed_spawn_restores_the_flag_it_consumed() {
+        let dir = std::path::PathBuf::from("/tmp/some-data-dir");
+        assert!(should_set_unclean_flag(false, true, Some(&dir)));
+        assert!(should_set_unclean_flag(true, true, Some(&dir)));
+        assert!(!should_set_unclean_flag(false, false, Some(&dir)));
+    }
+
+    /// The round trip on a real `session-state.json`: set → consumed by the fire → the spawn
+    /// fails → restored, so the next open still finds it.
+    #[test]
+    fn a_consumed_flag_survives_a_failed_spawn_on_disk() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = tmp.path();
+        let key = "/Users/me/p";
+        assert!(crate::session_state::set_and_persist(dir, key));
+        let spent = crate::session_state::consume_and_persist(dir, key);
+        assert!(spent);
+        assert!(!crate::session_state::is_unclean_keyed(
+            &crate::session_state::read(dir),
+            key
+        ));
+        if should_set_unclean_flag(false, spent, Some(dir)) {
+            crate::session_state::set_and_persist(dir, key);
+        }
+        assert!(crate::session_state::is_unclean_keyed(
+            &crate::session_state::read(dir),
+            key
+        ));
+    }
+
+    /// The CALLER guard: `SessionRegistry::spawn` records the consume and hands it to the
+    /// default-set, or the pure rule above is honored by nobody.
+    #[test]
+    fn registry_spawn_feeds_the_consume_into_the_default_set() {
+        let dense = crate::test_support::dense(&registry_spawn_code());
+        assert!(dense.contains("consumed.set(spent);"), "{dense}");
+        assert!(dense.contains(
+            "ifshould_set_unclean_flag(spawned.is_ok(),consumed.get(),data_dir.as_deref())"
+        ));
     }
 
     #[test]
@@ -4087,7 +4949,10 @@ mod tests {
     #[test]
     fn not_found_spawn_error_maps_to_cc_not_found() {
         // The exact shape portable-pty surfaces on macOS when `claude` is absent.
-        let err = classify_spawn_error("No such file or directory (os error 2)");
+        let err = classify_spawn_error(
+            "No such file or directory (os error 2)",
+            Agent::Claude.cli().not_found,
+        );
         assert!(matches!(err, CcError::CcNotFound(_)));
         // The message must name Claude Code and point at install guidance — NOT the
         // raw OS string the user can't act on.
@@ -4115,7 +4980,10 @@ mod tests {
             "cannot find the file specified",
         ] {
             assert!(
-                matches!(classify_spawn_error(raw), CcError::CcNotFound(_)),
+                matches!(
+                    classify_spawn_error(raw, Agent::Claude.cli().not_found),
+                    CcError::CcNotFound(_)
+                ),
                 "expected CcNotFound for {raw:?}"
             );
         }
@@ -4125,7 +4993,10 @@ mod tests {
     fn other_spawn_errors_stay_generic_spawn() {
         // A genuine, non-not-found failure keeps the raw detail under Spawn so we
         // don't mislabel (e.g.) a permission or pty-open failure as "not on PATH".
-        let err = classify_spawn_error("permission denied (os error 13)");
+        let err = classify_spawn_error(
+            "permission denied (os error 13)",
+            Agent::Claude.cli().not_found,
+        );
         assert!(matches!(err, CcError::Spawn(_)));
         assert!(err.to_string().contains("permission denied"));
     }
@@ -4138,11 +5009,13 @@ mod tests {
         // prefix (the `#[error("{0}")]` derive guarantees this today; a future
         // `#[error("cc error: {0}")]` slip would silently reintroduce noise in the
         // overlay — this test is the guard for that user-facing invariant).
-        let ipc_string = classify_spawn_error("os error 2").to_string();
-        assert_eq!(ipc_string, CC_NOT_FOUND_MSG);
+        let ipc_string =
+            classify_spawn_error("os error 2", Agent::Claude.cli().not_found).to_string();
+        assert_eq!(ipc_string, Agent::Claude.cli().not_found);
         // And the generic Spawn variant DOES carry its descriptive prefix (the two
         // variants are intentionally shaped differently for the overlay).
-        let spawn_string = classify_spawn_error("permission denied").to_string();
+        let spawn_string =
+            classify_spawn_error("permission denied", Agent::Claude.cli().not_found).to_string();
         assert!(spawn_string.starts_with("failed to spawn Claude Code:"));
     }
 
@@ -4229,12 +5102,45 @@ mod tests {
         let dense = crate::test_support::dense(crate::test_support::production_text(include_str!(
             "mod.rs"
         )));
+        // M19 WP3: each with the SESSION's timing (per agent), never the shared default.
         assert!(dense.contains(
-            "fnkill(&self)->Result<(),CcError>{self.run_teardown(&kill_steps(DEFAULT_KILL_TIMING))}"
+            "fnkill(&self)->Result<(),CcError>{self.run_teardown(&kill_steps(self.kill_timing))}"
         ));
         assert!(dense.contains(
-            "pub(crate)fnhang_up(&self)->Result<(),CcError>{self.run_teardown(&hang_up_steps(DEFAULT_KILL_TIMING))}"
+            "pub(crate)fnhang_up(&self)->Result<(),CcError>{self.run_teardown(&hang_up_steps(self.kill_timing))}"
         ));
+        assert!(dense.contains("kill_timing:exit.timing,"));
+    }
+
+    /// M19 WP3 (O7 back-loop) — the per-agent teardown timing. Claude Code's is the M10.5 timing
+    /// unchanged; `agy`'s windows outlast its measured shutdowns (`/exit` 303–589 ms, SIGHUP
+    /// 352–563 ms, agy 1.5.21), so a clean close is never cut short and a busy session is not
+    /// SIGKILLed mid-hangup.
+    #[test]
+    fn each_agent_gets_its_own_teardown_timing_and_claude_keeps_the_default() {
+        let claude = ExitSpec::for_agent(Agent::Claude.cli());
+        assert_eq!(claude.timing, DEFAULT_KILL_TIMING);
+        assert_eq!(claude.command, "/exit");
+        assert_eq!(SHELL_EXIT.timing, DEFAULT_KILL_TIMING);
+        assert_eq!(SHELL_EXIT.command, "exit");
+
+        let agy = ExitSpec::for_agent(Agent::Agy.cli());
+        assert_eq!(agy.command, "/exit");
+        // The slowest measured clean `/exit`: 1112 ms inside Claudesk (589 ms standalone).
+        assert!(
+            agy.timing.exit_poll > Duration::from_millis(1112),
+            "{agy:?}"
+        );
+        assert!(agy.timing.hup_grace > Duration::from_millis(563), "{agy:?}");
+        assert_eq!(
+            kill_steps(agy.timing),
+            [
+                KillStep::CleanExitAttempt(agy.timing.exit_poll),
+                KillStep::HupGroupThenGrace(agy.timing.hup_grace),
+                KillStep::KillGroup,
+                KillStep::ReapLeader,
+            ]
+        );
     }
 
     #[test]
@@ -4719,13 +5625,15 @@ mod tests {
         assert!(at("self.admit_remote(") < at("resolve_spawn_profile("));
         assert!(at("self.admit_remote(") < at("consume_and_persist("));
         // The transcript guard says "no" for a remote session BEFORE it looks at local disk.
-        let guard = &code[at("guard_continue_against_transcripts(")..];
+        // M19 WP3: the transcript closure is the first closure argument of `resolve_agent_resume`.
+        let guard = &code[at("resolve_agent_resume(")..];
         let early = guard
             .find("if let Some(has) = remote_transcript {")
             .expect("the remote early-out");
         assert!(early < guard.find("default_config_root").unwrap());
-        assert!(guard[early..]
-            .starts_with("if let Some(has) = remote_transcript {\n                return has;"));
+        assert!(guard[early..].starts_with(
+            "if let Some(has) = remote_transcript {\n                    return has;"
+        ));
         // The dispatch on the target lives HERE (paydown-2026-11-27 WP9): a remote target reaches
         // the remote constructor, a local one the PTY's.
         let dense = crate::test_support::dense(&code);
@@ -4771,7 +5679,7 @@ mod tests {
             "cd-12345678",
             "/Users/me/proj",
             Some("autopilot"),
-            &build_cc_argv(
+            &claude_argv(
                 Some(CcPermissionMode::BypassPermissions),
                 None,
                 ResumeArm::Fresh,
@@ -4977,7 +5885,7 @@ mod tests {
         let key = "ssh://me@mini-host/Users/me/p";
         let target = crate::remote_cmd::ValidTarget::new("me@mini-host", "/Users/me/p").unwrap();
         // The spawn's own writes.
-        assert!(should_set_unclean_flag(true, Some(dir)));
+        assert!(should_set_unclean_flag(true, false, Some(dir)));
         assert!(crate::session_state::set_and_persist(dir, key));
         assert!(record_remote_spawn(
             Some(dir),

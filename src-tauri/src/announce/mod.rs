@@ -255,6 +255,30 @@ pub fn announce_actions(
     gate_enabled: bool,
     host_substrate: &dyn Fn(&str) -> crate::remote_substrate::HostSubstrate,
 ) -> AnnounceMap {
+    // M19 WP3 — the conversation-id agent's continue arm needs its EXACT cache key
+    // (`cc_session::agent_conversation_id`), the same lookup its spawn makes, so the label never
+    // promises a resume the click would not perform. `$HOME` is the launchd-provided home.
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    announce_actions_with(data_dir, gate_enabled, host_substrate, &|agent, project| {
+        home.as_deref()
+            .and_then(|h| crate::cc_session::agent_conversation_id(agent, h, project))
+            .is_some()
+    })
+}
+
+/// [`announce_actions`] with the conversation-id lookup injected (`has_conversation`), so a test
+/// can drive a basic-tier row without the operator's real `$HOME`.
+///
+/// M19 WP3, per row: an UNKNOWN stored agent announces nothing (its open is refused); an agent
+/// without the `session_restore_signal` cap never reaches the restore arm (and its project dir is
+/// never stat'ed for it); a conversation-id agent's continue arm needs the unclean flag AND an
+/// exact cache key.
+pub fn announce_actions_with(
+    data_dir: &Path,
+    gate_enabled: bool,
+    host_substrate: &dyn Fn(&str) -> crate::remote_substrate::HostSubstrate,
+    has_conversation: &dyn Fn(crate::agent::Agent, &Path) -> bool,
+) -> AnnounceMap {
     // ⚠️ NO EARLY RETURN ON `!gate_enabled` — deliberately removed 2026-08-05, and this is
     // the single most likely thing here to be "fixed" back. The unclean-flag arm is
     // UNGATED (see [`arm_available`]), so returning early would suppress an arm that is
@@ -303,19 +327,34 @@ pub fn announce_actions(
             }
             continue;
         }
+        // M19 WP3 — an unknown stored agent announces nothing: the open itself is refused.
+        let Ok(agent) = project.agent() else {
+            continue;
+        };
         let path_str = project.path.to_string_lossy().to_string();
         // ⚠️ The flag lookup MUST go through the canonical key form. `session_state`'s
         // `is_unclean_on_disk` re-reads the file per call, so this uses the map-level
         // reader with the same `key_for` canonicalization applied inside.
-        let unclean = session_state::is_unclean_keyed(&flags, &path_str);
+        // M19 WP3: a conversation-id agent resumes only from an EXACT cache key (its spawn makes
+        // the same lookup), so its continue arm needs one too.
+        let unclean = session_state::is_unclean_keyed(&flags, &path_str)
+            && match agent.cli().resume {
+                crate::agent::ResumeFlag::Continue => true,
+                crate::agent::ResumeFlag::ConversationId { .. } => {
+                    has_conversation(agent, &project.path)
+                }
+            };
         // F-b ruling 4 — the gate is PER PROJECT. A row on a non-default profile has no workflow
         // layer, so the `/session-restore` arm is unavailable for it even with the gate ON; the
         // ungated `--continue` arm is unaffected. Read through the one predicate, never raw.
+        // M19 WP3: and only for an agent with the `session_restore_signal` cap. Folded into the ONE
+        // control (`project_gate` → `arm_available`), never a second check beside it: the
+        // redundant-controls masking the comment below describes.
         let project_gate = config_store::profiles::workflow_applicable(
             gate_enabled,
             project.profile.as_deref(),
             config_store::profiles::HostInput::Local,
-        );
+        ) && crate::agent::agent_caps(agent).session_restore_signal;
         // ⚠️ THE STAT IS SKIPPED AS A *CONSEQUENCE* OF THE ARM BEING UNAVAILABLE — not by a
         // second, independent gate check. That distinction was found by mutation testing
         // and it matters:
@@ -418,6 +457,86 @@ mod tests {
         fs::create_dir_all(f.parent().unwrap()).unwrap();
         fs::write(&f, "---\nworkflow: feature\n---\n").unwrap();
         d
+    }
+
+    // ── M19 WP3: the basic-tier agent's row ──────────────────────────────────────
+
+    fn set_agy(data: &Path, project: &Path) {
+        crate::config_store::set_project_agent(
+            data,
+            project,
+            crate::agent::Agent::from_wire(crate::agent::AGENT_AGY).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn an_agy_row_announces_continue_only_with_the_flag_and_an_exact_key() {
+        let proj = project_with_session_md();
+        let data = data_dir_with(&[proj.path()]);
+        let key = proj.path().to_string_lossy().to_string();
+        set_agy(data.path(), proj.path());
+        let with_key = |_: crate::agent::Agent, _: &Path| true;
+        let no_key = |_: crate::agent::Agent, _: &Path| false;
+        // No flag → nothing, even with a key and a `.session.md` and the gate ON (no restore arm).
+        assert!(announce_actions_with(data.path(), true, &no_host, &with_key).is_empty());
+        session_state::set_and_persist(data.path(), &key);
+        // Flag + exact key → continue.
+        assert_eq!(
+            announce_actions_with(data.path(), true, &no_host, &with_key)
+                .get(&key)
+                .map(String::as_str),
+            Some(ACTION_CONTINUE)
+        );
+        // Flag but no exact key → nothing: the spawn would open fresh, so the label must not
+        // promise a resume.
+        assert!(announce_actions_with(data.path(), true, &no_host, &no_key).is_empty());
+    }
+
+    #[test]
+    fn an_agy_row_never_reaches_the_restore_arm() {
+        // Positive control first: the SAME project as a Claude row, gate ON, announces restore.
+        let proj = project_with_session_md();
+        let data = data_dir_with(&[proj.path()]);
+        let key = proj.path().to_string_lossy().to_string();
+        let never = |_: crate::agent::Agent, _: &Path| -> bool { panic!("no flag, no lookup") };
+        assert_eq!(
+            announce_actions_with(data.path(), true, &no_host, &never)
+                .get(&key)
+                .map(String::as_str),
+            Some(ACTION_RESTORE)
+        );
+        set_agy(data.path(), proj.path());
+        assert!(announce_actions_with(data.path(), true, &no_host, &never).is_empty());
+    }
+
+    #[test]
+    fn a_claude_row_never_asks_the_conversation_lookup() {
+        let proj = TempDir::new().unwrap();
+        let data = data_dir_with(&[proj.path()]);
+        let key = proj.path().to_string_lossy().to_string();
+        session_state::set_and_persist(data.path(), &key);
+        let never = |_: crate::agent::Agent, _: &Path| -> bool { panic!("claude has no cache") };
+        assert_eq!(
+            announce_actions_with(data.path(), true, &no_host, &never)
+                .get(&key)
+                .map(String::as_str),
+            Some(ACTION_CONTINUE)
+        );
+    }
+
+    #[test]
+    fn an_unknown_agent_row_announces_nothing() {
+        let proj = TempDir::new().unwrap();
+        let data = data_dir_with(&[proj.path()]);
+        let key = proj.path().to_string_lossy().to_string();
+        session_state::set_and_persist(data.path(), &key);
+        let raw = fs::read_to_string(data.path().join("projects.json")).unwrap();
+        let mut rows: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        rows[0]["agent"] = serde_json::Value::String("codex".into());
+        fs::write(data.path().join("projects.json"), rows.to_string()).unwrap();
+        let never = |_: crate::agent::Agent, _: &Path| -> bool { panic!("never asked") };
+        assert!(announce_actions_with(data.path(), true, &no_host, &never).is_empty());
     }
 
     // ── The gate ─────────────────────────────────────────────────────────────────
@@ -600,9 +719,10 @@ mod tests {
         // injected filesystem trait — a larger change than this property warrants.
         let src = include_str!("mod.rs");
         let body = src
-            .split("pub fn announce_actions(")
+            // M19 WP3: the body moved to `announce_actions_with` (the lookup is injected there).
+            .split("pub fn announce_actions_with(")
             .nth(1)
-            .expect("announce_actions must exist");
+            .expect("announce_actions_with must exist");
         // Stop at the end of the function so the test module's own text cannot satisfy the
         // assertions on the production code's behalf — the comment-satisfies-the-guard hole
         // (`[[raw-guard-identifier-satisfied-by-own-comments]]`), which bit this very

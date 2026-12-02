@@ -31,7 +31,16 @@ real chronology.
 
 ## pnpm verify:auto
 
-- **Last:** 53s (2026-12-02, m19-wp2-agent-axis Phase 1 verify-codify (full), EXIT=0)
+- **Last:** 55s (2026-12-02, m19-wp3-agy-session Phase 3 verify-codify (full), EXIT=0)
+- **Prior:** 55s (2026-12-02, m19-wp3-agy-session Phase 3 verify-auto, EXIT=0)
+- **Prior:** 52s (2026-12-02, m19-wp3-agy-session Phase 2 verify-codify (full), EXIT=0)
+- **Prior:** 50s (2026-12-02, m19-wp3-agy-session Phase 2 verify-auto after the flag-restore back-loop, EXIT=0)
+- **Prior:** 60s (2026-12-02, m19-wp3-agy-session Phase 2 verify-auto after the O7 back-loop, EXIT=0)
+- **Prior:** 64s (2026-12-02, m19-wp3-agy-session Phase 2 verify-auto, EXIT=0)
+- **Prior:** 46s (2026-12-02, m19-wp3-agy-session Phase 1 verify-codify (full), EXIT=0)
+- **Prior:** 52s (2026-12-02, m19-wp3-agy-session Phase 1 verify-self re-run, EXIT=0)
+- **Prior:** 59s (2026-12-02, m19-wp3-agy-session Phase 1 verify-auto, EXIT=0)
+- **Prior:** 53s (2026-12-02, m19-wp2-agent-axis Phase 1 verify-codify (full), EXIT=0)
 - **Prior:** 61s (2026-12-02, m19-wp2-agent-axis Phase 1 verify-auto, EXIT=0)
 - **Prior:** 128s (2026-12-01, m19-wp1-agy-probe Phase 1 verify-codify (full; cold cargo rebuild), EXIT=0)
 - **Prior:** 73s (2026-11-27, paydown-2026-11-27 WP10 Phase 2 verify-codify (full), EXIT=0)

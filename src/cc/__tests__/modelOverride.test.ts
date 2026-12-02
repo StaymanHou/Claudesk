@@ -14,7 +14,7 @@ import {
 // than a present-but-empty override that would reach CC as `--model ""`.
 //
 // The Rust side pins the SAME rule at two more layers (`set_default_model` on write,
-// `build_cc_argv` on read — see `config_store::tests::set_default_model_normalizes_blank…`
+// `build_agent_argv` on read — see `config_store::tests::set_default_model_normalizes_blank…`
 // and `cc_session::tests::cc_argv_treats_blank_or_whitespace_model_as_unset`). The
 // redundancy is deliberate; this is the TS third of that end-to-end contract.
 

@@ -206,7 +206,7 @@ interface XtermPaneProps {
    *
    * ⚠️ **Only the INJECT arm is honored here.** The `--continue` arm is spawn ARGV, resolved
    * entirely in Rust (`Registry::spawn` consumes the unclean flag and passes `--continue` to
-   * `build_cc_argv`), so it never reaches the frontend's fire path — it needs no injection
+   * `build_agent_argv`), so it never reaches the frontend's fire path — it needs no injection
    * and no delay. Passing an argv action here is harmless and injects nothing; `shouldInject`
    * branches on the action's `kind`.
    *
