@@ -14,7 +14,7 @@ updated: 2026-12-01
 
 ---
 
-### WP1: Probe — `agy` 1.5.21 behavior the design depends on
+### WP1: Probe — `agy` 1.5.21 behavior the design depends on ✅ SHIPPED 2026-12-01 (commit d797cd7; review refactor a411e36)
 **Type:** probe
 **Milestone:** M19 (before every build WP)
 **Dependencies:** none
@@ -157,3 +157,6 @@ WP1 (probe) ──▶ WP2 (axis + caps) ──▶ WP3 (session) ──▶ WP4 (s
 - **Critical path:** WP1 → WP2 → WP3 → WP4 → WP7.
 - **Parallel track:** WP5 → WP6 can run beside WP3/WP4 once WP2 lands. In this single-operator flow they run sequentially in the listed order.
 - **No 3rd-party integration lacks a probe:** `agy`'s hooks, TUI and resume are all covered by WP1. No async or orchestration layer is added.
+
+## Session Handoff — 2026-12-01 20:26
+Handed off. See `workflow-system/state/.session.md` to restore.

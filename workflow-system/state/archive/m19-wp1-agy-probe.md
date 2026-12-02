@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: M19 WP1 — Probe: `agy` 1.5.21 behavior the design depends on
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** finalize (complete) — Completed 2026-12-01
 **Created:** 2026-12-01
 **Type:** probe (output is knowledge; **no app code changes**)
 **WBS:** `workflow-system/product/wbs.md` → WP1 · **Design under test:** `workflow-system/product/arch/agent-clis.md` §H (and the §B/§C/§D/§E lines each probe gates)
@@ -123,8 +123,17 @@ Reviewer: a fresh-context `code-quality-reviewer` on `d797cd7` (2026-12-01). **1
 - [m3] §D's guarantee narrowed (an outside `agy -c` can pre-bind the exact key); realpath vs. `$PWD` keying added to WP3 3.4.
 - [m4] The minimum version caveat noted in §G; WP6 6.0 confirms `fullyIdle` / `ask_question` at 1.5.4 or raises it.
 
+## Retrospect
+- **What changed in our understanding:** `agy`'s official hooks cover all four states (better than the "partial dot" the grilling braced for). But the hook channel has a fail-closed edge: a `PreToolUse` hook that errors, times out or prints `{}` denies the tool, machine-wide, because the hook file is global. And `agy -c` is not directory-scoped: it falls back to an ancestor directory's conversation and binds the project to it.
+- **Assumptions that held:** env inheritance into hook commands (the ownership filter needs no fallback); `ask_question` as the AwaitingInput signal; `Stop.fullyIdle` for BackgroundWork, which does clear; `/exit`; bracketed paste (the Prompt panel is IN); the parameterized-spawn seam was untouched by any finding.
+- **Assumptions that were wrong:** research Q5's HIGH-confidence "`-c` is directory-scoped (confirmed)". The "confirmation" was the cache file's per-path keying, which says nothing about the fallback when a key is missing. Also that `{}` is a safe no-op for every hook event.
+- **Approach delta:** the driver crashed on the first paste (zsh `echo` expanded `\n`), orphaning that `agy` session; `printf '%s\n'` fixed it. The probe hook's test modes applied to every session's *output*, not only to scratch-dir sessions; harmless only because hooks load at session start and the operator's one live session predated the file (now guarded by `cwd`). P3 opened an unrelated operator conversation for a few seconds (no prompt sent). The first ship missed propagating P3 upstream; the code-quality review caught it as a CRITICAL, fixed in refactor a411e36.
+
+**Communicate:** Requester = operator — closure notice for self-record.
+> **Feature complete:** M19 WP1 (the `agy` probe) has shipped. It settled every probe-dependent line of the agy design: two were refuted and corrected (`PreToolUse` fails closed → explicit `allow` plus the R-9 keep-or-drop rule; `-c` → `--conversation=<id>` from the exact key). See `arch/agent-clis.md` §H and this file's "Probe results"; WP2 (the agent axis) is next.
+
 ## Current Node
-- **Path:** Feature > finalize (refactor F40 complete: C1/M1/M2/m1–m5 addressed)
+- **Path:** Feature > complete (archived)
 - **Active scope:** review-quality (shipped; full suite reused from the last-phase codify run: `Test scope: full — last phase`, EXIT=0, no source change since)
 - **Blocked:** none
 - **Unvisited:** none (single phase)

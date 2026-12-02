@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-01
+
+- **Feature shipped:** M19 WP1 probe of Google's Antigravity CLI (`agy` 1.5.21) for basic-tier left-panel support: it confirmed hook env inheritance, the four-state hook mapping, background-work clearing, `/exit` and bracketed paste, and refuted two design lines (a `PreToolUse` hook fails closed and `{}` denies; `agy -c` resumes an ancestor directory's conversation), with the corrections folded into `arch/agent-clis.md` and a scrubbed payload fixture saved for WP5/WP6.
+- **Milestone:** WP1: Probe — `agy` 1.5.21 behavior the design depends on
+
 ## 2026-11-27
 
 - **Feature shipped:** Both workspace pickers now focus "Filter projects…" as they appear, so typing filters straight away instead of reaching the CC pane; dismissing the "+" overlay hands focus back to the pane, and the overlay card is a bounded flex column whose project list is its only scroller at any window size.
