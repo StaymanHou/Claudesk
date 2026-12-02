@@ -51,6 +51,8 @@ use std::sync::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::agent::{agent_caps, Agent};
+
 /// Basename of the persisted project list within the app-data directory.
 /// `pub(crate)` so the seed-once path resolution in [`commands`] uses this single
 /// definition rather than its own mirror copy (Theme A dedup).
@@ -180,6 +182,16 @@ pub struct Project {
     /// `CLAUDE_CONFIG_DIR`. Rejected on write by [`add_remote`] and [`set_project_profile`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote: Option<RemoteTarget>,
+    /// M19 — which agent CLI this row runs (`arch/agent-clis.md` §A). `None` = **Claude Code**,
+    /// and the key is omitted from disk, so every pre-M19 `projects.json` is byte-for-byte
+    /// unaffected. Only a non-Claude agent is ever written ([`set_project_agent`]).
+    ///
+    /// ⚠️ **An unvalidated string, like [`Self::profile`]**, NOT the closed `DriveMode` type. A
+    /// value this build does not know must refuse THIS row ([`Self::agent`] →
+    /// [`ConfigError::UnknownAgent`]); it must never fail serde and take the whole list down.
+    /// Never read the raw string: go through [`Self::agent`], then `agent_caps`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 impl Project {
@@ -188,6 +200,42 @@ impl Project {
     pub fn is_remote(&self) -> bool {
         self.remote.is_some()
     }
+
+    /// M19 — the read rule for [`Self::agent`]: absent → Claude; a known wire value → that agent;
+    /// anything else → [`ConfigError::UnknownAgent`] naming the value, so the open is refused
+    /// rather than silently running a different agent than the row names.
+    pub fn agent(&self) -> Result<Agent, ConfigError> {
+        match self.agent.as_deref() {
+            None => Ok(Agent::Claude),
+            Some(value) => {
+                Agent::from_wire(value).ok_or_else(|| ConfigError::UnknownAgent(value.to_string()))
+            }
+        }
+    }
+}
+
+/// M19 §A — the agent invariants, asked through the caps table (never a match on the agent):
+/// a remote row needs an agent with the `remote` cap, and a non-default profile needs one with
+/// the `profiles` cap (a profile is a `CLAUDE_CONFIG_DIR`, which only CC reads). An unknown agent
+/// fails here too: this build cannot vouch for a row it cannot read.
+fn check_agent_invariants(project: &Project) -> Result<(), ConfigError> {
+    let caps = agent_caps(project.agent()?);
+    if project.is_remote() && !caps.remote {
+        return Err(ConfigError::Invalid(
+            "this agent runs only in a local project, not on a remote host".into(),
+        ));
+    }
+    if !caps.profiles
+        && project
+            .profile
+            .as_deref()
+            .is_some_and(|p| p != profiles::DEFAULT_PROFILE)
+    {
+        return Err(ConfigError::Invalid(
+            "this agent cannot use a profile: profiles are Claude Code config dirs".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// M17 WP2 — where a remote row's CC session runs (`arch/remote-workspaces.md` §A).
@@ -299,6 +347,13 @@ pub enum ConfigError {
     /// whole user-facing text, so it carries no "config …" prefix.
     #[error("{0}")]
     Invalid(String),
+    /// M19 — a row names an agent this build does not know. The typed refusal the spawn (WP3)
+    /// matches on to refuse the open; the message names the value.
+    #[error(
+        "unknown agent \"{0}\" — this Claudesk runs {known}",
+        known = crate::agent::known_agents()
+    )]
+    UnknownAgent(String),
 }
 
 /// Read the project list, ordered most-recently-opened first.
@@ -440,6 +495,7 @@ pub fn add_or_touch(data_dir: &Path, path: PathBuf, now_ms: i64) -> Result<Proje
                 supervisor_enabled: supervisor_enabled_default(),
                 profile: None,
                 remote: None,
+                agent: None,
             };
             projects.push(project.clone());
             project
@@ -473,6 +529,7 @@ pub fn add_remote(
         supervisor_enabled: supervisor_enabled_default(),
         profile: None,
         remote: Some(target),
+        agent: None,
     };
     check_remote_invariants(&candidate)?;
     update_projects(data_dir, |projects| {
@@ -512,7 +569,7 @@ fn check_remote_invariants(project: &Project) -> Result<(), ConfigError> {
             "a remote project cannot use a profile: profiles are local config dirs".into(),
         ));
     }
-    Ok(())
+    check_agent_invariants(project)
 }
 
 /// M16.5 WP5 (5.7) — stamp `last_closed_at = now_ms` on every listed project, in ONE
@@ -758,7 +815,58 @@ pub fn set_project_profile(
                 "a remote project cannot use a profile: profiles are local config dirs".into(),
             ));
         }
+        // M19 §A — an agent without the `profiles` cap cannot take one. Clearing stays allowed.
+        if normalized.is_some() {
+            let mut candidate = target.clone();
+            candidate.profile = normalized.clone();
+            check_agent_invariants(&candidate)?;
+        }
         target.profile = normalized;
+        Ok(())
+    })
+}
+
+/// M19 — one project's agent, by the read rule ([`Project::agent`]): no record or no key →
+/// Claude; an unknown stored value → [`ConfigError::UnknownAgent`]. Paths compare verbatim, like
+/// every per-row read here. An unreadable list propagates, so the caller refuses rather than
+/// guessing an agent.
+pub fn read_project_agent(data_dir: &Path, project_path: &Path) -> Result<Agent, ConfigError> {
+    match read_projects(data_dir)?
+        .into_iter()
+        .find(|p| p.path == project_path)
+    {
+        Some(project) => project.agent(),
+        None => Ok(Agent::Claude),
+    }
+}
+
+/// M19 — set one project's agent. **Claude is stored as an ABSENT key**, so switching a row back
+/// restores its byte-identical pre-M19 form; only a non-Claude agent is written. The §A
+/// invariants are checked on the resulting row before it is written (an agent without the
+/// `remote` or `profiles` cap is refused on a remote or profile row), so a refused set leaves
+/// the file untouched. An unknown project path is an error (the [`set_default_model`] rule).
+pub fn set_project_agent(
+    data_dir: &Path,
+    project_path: &Path,
+    agent: Agent,
+) -> Result<(), ConfigError> {
+    update_projects(data_dir, |projects| {
+        let target = projects
+            .iter_mut()
+            .find(|p| p.path == project_path)
+            .ok_or_else(|| {
+                ConfigError::Io(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!("no project record for {}", project_path.display()),
+                ))
+            })?;
+        let mut candidate = target.clone();
+        candidate.agent = match agent {
+            Agent::Claude => None,
+            other => Some(other.as_wire().to_string()),
+        };
+        check_agent_invariants(&candidate)?;
+        *target = candidate;
         Ok(())
     })
 }
@@ -853,6 +961,7 @@ mod tests {
             supervisor_enabled: supervisor_enabled_default(),
             profile: None,
             remote: None,
+            agent: None,
         }
     }
 
@@ -1028,6 +1137,160 @@ mod tests {
         assert!(set_project_profile(dir.path(), Path::new("/nope"), Some("neo".into())).is_err());
     }
 
+    // ── M19 WP2: the agent field ────────────────────────────────────────────────────────────
+    // ⚠️ These tests build the non-Claude value through `Agent::from_wire(AGENT_AGY)` / the
+    // const, never a bare literal: the caller guard confines that literal to `agent/`, and test
+    // code is exempt only because it is test code, not because the habit is good.
+
+    fn agy() -> Agent {
+        Agent::from_wire(crate::agent::AGENT_AGY).unwrap()
+    }
+
+    #[test]
+    fn agent_absent_key_round_trips_byte_identical() {
+        // (a) A pre-M19 file: no `agent` key anywhere.
+        let dir = TempDir::new().unwrap();
+        let before = br#"[
+  {
+    "project_path": "/a",
+    "last_opened_at": 2,
+    "display_name": "a",
+    "supervisor_enabled": true
+  }
+]"#;
+        std::fs::write(dir.path().join(PROJECTS_FILE), before).unwrap();
+        let read = read_projects(dir.path()).unwrap();
+        assert_eq!(read[0].agent, None);
+        assert_eq!(read[0].agent().unwrap(), Agent::Claude);
+        write_projects(dir.path(), &read).unwrap();
+        assert_eq!(
+            std::fs::read(dir.path().join(PROJECTS_FILE)).unwrap(),
+            before.to_vec()
+        );
+    }
+
+    #[test]
+    fn agent_an_unknown_value_refuses_its_row_but_never_the_list() {
+        // (b) The blast-radius rule: the drive mode's closed type would fail serde here.
+        let dir = TempDir::new().unwrap();
+        std::fs::write(
+            dir.path().join(PROJECTS_FILE),
+            br#"[{"project_path":"/a","last_opened_at":1,"agent":"codex"},
+                 {"project_path":"/b","last_opened_at":2}]"#,
+        )
+        .unwrap();
+        assert_eq!(read_projects(dir.path()).unwrap().len(), 2);
+        let err = read_project_agent(dir.path(), Path::new("/a")).unwrap_err();
+        assert!(
+            matches!(&err, ConfigError::UnknownAgent(v) if v == "codex"),
+            "{err:?}"
+        );
+        assert!(err.to_string().contains("codex"), "{err}");
+        // (c) Absent key, and no record at all, both read as Claude.
+        assert_eq!(
+            read_project_agent(dir.path(), Path::new("/b")).unwrap(),
+            Agent::Claude
+        );
+        assert_eq!(
+            read_project_agent(dir.path(), Path::new("/nope")).unwrap(),
+            Agent::Claude
+        );
+    }
+
+    #[test]
+    fn agent_set_writes_only_a_non_claude_agent() {
+        // (d) Claude is the absent key: switching back restores the pre-M19 row byte for byte.
+        let dir = TempDir::new().unwrap();
+        write_projects(dir.path(), &[p("/a", 1)]).unwrap();
+        let pristine = std::fs::read(dir.path().join(PROJECTS_FILE)).unwrap();
+        set_project_agent(dir.path(), Path::new("/a"), agy()).unwrap();
+        assert_eq!(
+            read_project_agent(dir.path(), Path::new("/a")).unwrap(),
+            agy()
+        );
+        let raw =
+            String::from_utf8(std::fs::read(dir.path().join(PROJECTS_FILE)).unwrap()).unwrap();
+        assert!(
+            raw.contains(&format!("\"agent\": \"{}\"", crate::agent::AGENT_AGY)),
+            "{raw}"
+        );
+        set_project_agent(dir.path(), Path::new("/a"), Agent::Claude).unwrap();
+        assert_eq!(
+            std::fs::read(dir.path().join(PROJECTS_FILE)).unwrap(),
+            pristine
+        );
+        assert!(set_project_agent(dir.path(), Path::new("/nope"), agy()).is_err());
+    }
+
+    #[test]
+    fn agent_set_refuses_a_remote_row_and_a_profile_row_leaving_the_file_untouched() {
+        // (e) Both §A invariants, enforced in the setter before the write.
+        let dir = TempDir::new().unwrap();
+        let remote = add_remote(dir.path(), mini("/r"), 1).unwrap();
+        let mut profiled = p("/l", 2);
+        profiled.profile = Some("neo".into());
+        let mut rows = read_projects(dir.path()).unwrap();
+        rows.push(profiled);
+        write_projects(dir.path(), &rows).unwrap();
+        let before = std::fs::read(dir.path().join(PROJECTS_FILE)).unwrap();
+        for path in [remote.path.as_path(), Path::new("/l")] {
+            assert!(
+                matches!(
+                    set_project_agent(dir.path(), path, agy()),
+                    Err(ConfigError::Invalid(_))
+                ),
+                "{} must refuse the agent",
+                path.display()
+            );
+        }
+        assert_eq!(
+            std::fs::read(dir.path().join(PROJECTS_FILE)).unwrap(),
+            before,
+            "a refused set must not write"
+        );
+        // Positive control: Claude is still settable on both (it has every cap).
+        set_project_agent(dir.path(), &remote.path, Agent::Claude).unwrap();
+        set_project_agent(dir.path(), Path::new("/l"), Agent::Claude).unwrap();
+    }
+
+    #[test]
+    fn agent_row_refuses_a_profile_but_allows_clearing() {
+        // (f) The same invariant from the other setter.
+        let dir = TempDir::new().unwrap();
+        write_projects(dir.path(), &[p("/a", 1)]).unwrap();
+        set_project_agent(dir.path(), Path::new("/a"), agy()).unwrap();
+        assert!(matches!(
+            set_project_profile(dir.path(), Path::new("/a"), Some("neo".into())),
+            Err(ConfigError::Invalid(_))
+        ));
+        set_project_profile(dir.path(), Path::new("/a"), None).unwrap();
+        set_project_profile(dir.path(), Path::new("/a"), Some("default".into())).unwrap();
+        assert_eq!(read_projects(dir.path()).unwrap()[0].profile, None);
+        // Positive control: a Claude row takes the same profile.
+        set_project_agent(dir.path(), Path::new("/a"), Agent::Claude).unwrap();
+        set_project_profile(dir.path(), Path::new("/a"), Some("neo".into())).unwrap();
+    }
+
+    #[test]
+    fn remote_invariants_reject_a_capless_or_unknown_agent() {
+        // (g) A hand-edited remote row carrying an agent without the `remote` cap, or one this
+        // build cannot read, fails `check_remote_invariants` (so `add_remote` will not touch it).
+        let mut row = p("/whatever", 1);
+        row.path = PathBuf::from(mini("/r").key());
+        row.remote = Some(mini("/r"));
+        assert!(check_remote_invariants(&row).is_ok(), "positive control");
+        row.agent = Some(crate::agent::AGENT_AGY.into());
+        assert!(matches!(
+            check_remote_invariants(&row),
+            Err(ConfigError::Invalid(_))
+        ));
+        row.agent = Some("codex".into());
+        assert!(matches!(
+            check_remote_invariants(&row),
+            Err(ConfigError::UnknownAgent(_))
+        ));
+    }
+
     #[test]
     fn drive_mode_field_is_reserved_and_round_trips() {
         let dir = TempDir::new().unwrap();
@@ -1041,6 +1304,7 @@ mod tests {
             supervisor_enabled: supervisor_enabled_default(),
             profile: None,
             remote: None,
+            agent: None,
         }];
         write_projects(dir.path(), &with_mode).unwrap();
         let read = read_projects(dir.path()).unwrap();
@@ -2112,6 +2376,22 @@ mod tests {
             !unset.contains("default_drive_mode"),
             "an unset mode must omit the key from the wire; payload was:\n{unset}"
         );
+    }
+
+    /// M19 WP2 verify-codify — `list_projects` returns `Vec<Project>` verbatim, so this IS the
+    /// picker's payload. WP4's agent line seeds from it (never a per-row read, the drive-mode
+    /// rule), and a Claude row must send no `agent` key at all.
+    #[test]
+    fn the_agent_is_serialized_onto_the_list_projects_wire() {
+        let mut project = p("/a/one", 100);
+        project.agent = Some(crate::agent::AGENT_AGY.into());
+        let wire = serde_json::to_string(&vec![project]).unwrap();
+        assert!(
+            wire.contains(&format!(r#""agent":"{}""#, crate::agent::AGENT_AGY)),
+            "{wire}"
+        );
+        let claude = serde_json::to_string(&vec![p("/a/two", 100)]).unwrap();
+        assert!(!claude.contains("\"agent\""), "{claude}");
     }
 
     #[test]

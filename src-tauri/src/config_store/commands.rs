@@ -587,10 +587,73 @@ pub(crate) fn apply_project_profile(
     Ok(())
 }
 
+/// M19 — set the agent CLI a project runs (`arch/agent-clis.md` §A). `agent` is a wire string
+/// (`"claude"` / the basic-tier value, see `crate::agent`); anything else is refused with a
+/// message naming it. Takes effect on the project's **next** spawn.
+///
+/// ⚠️ No broadcast event yet: WP4's picker agent line is the one surface, and the event comes
+/// with a second one (the `project_set_supervisor_enabled` reasoning).
+#[tauri::command]
+pub fn project_set_agent(app: AppHandle, path: String, agent: String) -> Result<(), String> {
+    let dir = resolve_data_dir(&app)?;
+    apply_project_agent(&dir, &path, &agent)
+}
+
+/// The testable body of [`project_set_agent`].
+///
+/// ⚠️ **A CHANGE clears the row's unclean-exit flag** (through `session_state`'s `key_for`, the
+/// F-b A.11 profile rule). The flag records that the PREVIOUS agent's session died; left set, it
+/// would drive the new agent's first resume against a conversation store that agent does not
+/// own. Setting the same agent again leaves the flag alone. A previously UNKNOWN stored value
+/// counts as a change.
+pub(crate) fn apply_project_agent(data_dir: &Path, path: &str, agent: &str) -> Result<(), String> {
+    let next = crate::agent::Agent::from_wire(agent)
+        .ok_or_else(|| super::ConfigError::UnknownAgent(agent.to_string()).to_string())?;
+    let before = super::read_project_agent(data_dir, Path::new(path)).ok();
+    super::set_project_agent(data_dir, Path::new(path), next).map_err(|e| e.to_string())?;
+    if before != Some(next) {
+        crate::session_state::clear_and_persist(data_dir, path);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn agent_set_command_parses_the_wire_and_clears_the_flag_only_on_a_change() {
+        // (h) The F-b A.11 rule, for the agent.
+        let data = TempDir::new().unwrap();
+        super::super::add_or_touch(data.path(), PathBuf::from("/proj"), 1).unwrap();
+        let unclean = |d: &Path| {
+            crate::session_state::is_unclean_keyed(&crate::session_state::read(d), "/proj")
+        };
+
+        let err = apply_project_agent(data.path(), "/proj", "bogus").unwrap_err();
+        assert!(err.contains("bogus"), "{err}");
+
+        // A change (Claude → the basic-tier agent) clears the flag.
+        crate::session_state::set_and_persist(data.path(), "/proj");
+        apply_project_agent(data.path(), "/proj", crate::agent::AGENT_AGY).unwrap();
+        assert!(!unclean(data.path()));
+        // The same value again does not.
+        crate::session_state::set_and_persist(data.path(), "/proj");
+        apply_project_agent(data.path(), "/proj", crate::agent::AGENT_AGY).unwrap();
+        assert!(unclean(data.path()));
+        // Back to Claude is a change, and removes the key.
+        apply_project_agent(data.path(), "/proj", crate::agent::AGENT_CLAUDE).unwrap();
+        assert!(!unclean(data.path()));
+        assert_eq!(
+            super::super::read_projects(data.path()).unwrap()[0].agent,
+            None
+        );
+        // A refused set (an unknown path) leaves the flag alone.
+        crate::session_state::set_and_persist(data.path(), "/proj");
+        assert!(apply_project_agent(data.path(), "/nope", crate::agent::AGENT_AGY).is_err());
+        assert!(unclean(data.path()));
+    }
 
     #[test]
     fn removing_a_remote_row_forgets_its_session_record_and_only_its_own() {
@@ -698,6 +761,37 @@ mod tests {
             crate::config_store::profiles::read_profiles(data.path()).unwrap(),
             Vec::new()
         );
+    }
+
+    /// M19 WP2 verify-codify — the CONSUMING surface of the agent ∧ profile invariant: the
+    /// existing `set_project_profile` IPC body, not just the store fn. A LISTED profile (so the
+    /// command's own unlisted-name refusal cannot be what fires) on an agent without the
+    /// `profiles` cap is refused, the row keeps no profile, and the refusal happens BEFORE the
+    /// flag-clearing step, so a refused change leaves the unclean flag alone.
+    #[test]
+    fn profile_apply_refuses_a_listed_profile_on_a_capless_agent_row() {
+        let data = tempfile::TempDir::new().unwrap();
+        let cfg = tempfile::TempDir::new().unwrap();
+        let prof = cfg.path().join("claude-neo");
+        std::fs::create_dir(&prof).unwrap();
+        crate::config_store::profiles::adopt(data.path(), &prof, None).unwrap();
+        crate::config_store::add_or_touch(data.path(), PathBuf::from("/proj"), 1).unwrap();
+        apply_project_agent(data.path(), "/proj", crate::agent::AGENT_AGY).unwrap();
+        crate::session_state::set_and_persist(data.path(), "/proj");
+
+        let err = apply_project_profile(data.path(), "/proj", Some("neo".into())).unwrap_err();
+        assert!(err.contains("cannot use a profile"), "{err}");
+        assert_eq!(
+            crate::config_store::read_project_profile(data.path(), Path::new("/proj")).unwrap(),
+            None
+        );
+        assert!(crate::session_state::is_unclean_keyed(
+            &crate::session_state::read(data.path()),
+            "/proj"
+        ));
+        // Positive control: the same listed profile is accepted once the row is Claude again.
+        apply_project_agent(data.path(), "/proj", crate::agent::AGENT_CLAUDE).unwrap();
+        apply_project_profile(data.path(), "/proj", Some("neo".into())).unwrap();
     }
 
     #[test]

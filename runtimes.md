@@ -1,6 +1,6 @@
 ---
 shape: runtime-registry
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 # Runtime Registry
@@ -31,7 +31,9 @@ real chronology.
 
 ## pnpm verify:auto
 
-- **Last:** 128s (2026-12-01, m19-wp1-agy-probe Phase 1 verify-codify (full; cold cargo rebuild), EXIT=0)
+- **Last:** 53s (2026-12-02, m19-wp2-agent-axis Phase 1 verify-codify (full), EXIT=0)
+- **Prior:** 61s (2026-12-02, m19-wp2-agent-axis Phase 1 verify-auto, EXIT=0)
+- **Prior:** 128s (2026-12-01, m19-wp1-agy-probe Phase 1 verify-codify (full; cold cargo rebuild), EXIT=0)
 - **Prior:** 73s (2026-11-27, paydown-2026-11-27 WP10 Phase 2 verify-codify (full), EXIT=0)
 - **Prior:** 87s (2026-11-27, paydown-2026-11-27 WP10 Phase 2 verify-auto, EXIT=1: the appBoot PiP flake only; vitest + cargo steps re-run green)
 - **Prior:** 89s (2026-11-27, paydown-2026-11-27 WP10 Phase 1 verify-codify (full), EXIT=0)

@@ -114,6 +114,12 @@ export interface RecentProject {
    * NOT a local path (`config_store::remote_key`), so every path-keyed IPC works unchanged.
    */
   remote?: RemoteTarget | null;
+  /**
+   * M19 — which agent CLI this row runs, as the unvalidated stored string. Absent / `null` =
+   * Claude Code. ⚠️ Never read it raw: `readAgent(row.agent)` then `agentCaps`
+   * (`src/state/agentCaps.ts`), so an unknown value refuses the row instead of being guessed at.
+   */
+  agent?: string | null;
 }
 
 /** M17 WP2 — mirrors `config_store::RemoteTarget`: an ssh destination + an absolute remote path. */

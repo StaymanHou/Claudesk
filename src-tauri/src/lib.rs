@@ -2,6 +2,8 @@
 // predefined items (About/version, Edit, Window) wire to the native responder chain;
 // custom items emit a `menu` event the frontend bridge acts on (see app_menu).
 mod adjudicator;
+// M19: the agent axis — `Agent` and the `agent_caps` funnel every "does this agent get X" asks.
+mod agent;
 mod app_menu;
 // The one hop from an `async` command onto a blocking worker (`on_blocking_worker`).
 mod blocking;
@@ -564,6 +566,7 @@ pub fn run() {
             config_store::commands::profile_remove,
             config_store::commands::profile_adoption_suggestions,
             config_store::commands::set_project_profile,
+            config_store::commands::project_set_agent,
             config_store::commands::project_get_profile,
             // F-b Phase 5: the New-profile wizard + Delete-to-Trash.
             config_store::commands::profile_wizard_defaults,

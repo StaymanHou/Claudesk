@@ -49,9 +49,9 @@ updated: 2026-12-01
 **Dependencies:** WP1 (field names only if P1 changes them; otherwise independent)
 **Size:** S
 **Tasks:**
-- [ ] 2.1 The Rust enum, the field, the read rule, the invariants and the setter command, with unit tests including "a row with no `agent` round-trips byte-identical".
-- [ ] 2.2 The `agent_caps` / `agentCaps` tables, with TS↔Rust mirror tests.
-- [ ] 2.3 The **caller guard:** no source outside the caps modules compares an agent to the literal `"agy"`. Mutation-proven by planting one comparison.
+- [x] 2.1 The Rust enum, the field, the read rule, the invariants and the setter command, with unit tests including "a row with no `agent` round-trips byte-identical".
+- [x] 2.2 The `agent_caps` / `agentCaps` tables, with TS↔Rust mirror tests.
+- [x] 2.3 The **caller guard:** no source outside the caps modules compares an agent to the literal `"agy"`. Mutation-proven by planting one comparison.
 
 **WP2 → WP3 rationale:** every later WP reads the caps. Building the funnel first means no call site is ever written with an ad-hoc agent check (the "correct mechanism, caller doesn't honor it" defect shape).
 
@@ -157,6 +157,3 @@ WP1 (probe) ──▶ WP2 (axis + caps) ──▶ WP3 (session) ──▶ WP4 (s
 - **Critical path:** WP1 → WP2 → WP3 → WP4 → WP7.
 - **Parallel track:** WP5 → WP6 can run beside WP3/WP4 once WP2 lands. In this single-operator flow they run sequentially in the listed order.
 - **No 3rd-party integration lacks a probe:** `agy`'s hooks, TUI and resume are all covered by WP1. No async or orchestration layer is added.
-
-## Session Handoff — 2026-12-01 20:26
-Handed off. See `workflow-system/state/.session.md` to restore.
