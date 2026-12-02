@@ -21,3 +21,17 @@ metadata:
 - **The most effective move: have a fresh reviewer attack the predicate, not the numbers.** Every real defect here came from instructing a subagent to *refute* the measurement rather than reproduce it. The style-attribute hole was found that way; so was the `[[widened-selector-must-be-strict-superset]]` class in M11.5 WP4.
 
 Known residual on that predicate (accepted, COSMETIC): `img[srcset]` and `track[src]` to an external host survive and are unmodeled — outbound network/beacon references rather than script execution, and only reachable at all because [[app-ships-with-no-csp]].
+
+**Second instance — a ban on ONE value of a two-valued axis (M19 WP2, 2026-12-02).** The agent caller guard
+(`agentCapsFunnelGuard.test.ts`) confined the `agy` value to the caps modules and was described as "a complete
+predicate" in its header, in arch `agent-clis.md` §F, and in a verify-human option the operator then chose. It was not
+complete. With two agents, `agent != Agent::Claude` / `!== AGENT_CLAUDE` is the same test as "is agy", and the guard
+allows it. Production code already had that shape outside the funnel (`set_project_agent`'s `Agent::Claude => None,
+other => …`, and `Project::agent`'s absent-means-Claude arm). The fresh code-quality reviewer found it by attacking the
+predicate, the same as in the first instance.
+
+- **Rule:** for a closed set, confining one value is complete only if the complement test cannot be written either.
+  Ban BOTH values outside the funnel, or move every encoding of the default (here "absent means Claude") inside it.
+- **Before writing "complete" about any guard, ask what equivalent test passes it**, and never put an unchecked
+  completeness claim into an option the operator is asked to choose.
+- The fix is backlogged as `SURFACE-2026-12-02-QUALITY-AGENT-GUARD-BANS-ONLY-THE-NON-CLAUDE-SIDE` (before WP3).

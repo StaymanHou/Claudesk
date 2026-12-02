@@ -627,6 +627,15 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Status:** pending
 - **Pickup shape:** one cleanup task (the guard forms + the two doc fixes + the drain-loop handle).
 
+## Code-quality findings — m19-wp2-agent-axis (2026-12-02)
+
+- **Pointer:** **1 MAJOR + 2 MINOR** from the review of `ae37719` (0 CRITICAL). MAJOR: the agent caller guard bans only the `agy` side, so with two agents an `!= Claude` check slips past it, and its "complete predicate" claim is false. MINOR: `Agent::ALL` / `from_wire` are not tied to the enum; the `AgentCaps` comment carries a WP schedule.
+
+  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp2-agent-axis — 2026-12-02`.
+- **Priority:** medium (MAJOR: pick up before M19 WP3 writes agent-dependent call sites); low (the 2 MINOR)
+- **Status:** pending
+- **Pickup shape:** one small refactor before WP3: `Agent::from_stored`/`to_stored`, ban `Agent::Claude`/`AGENT_CLAUDE` outside the funnel (mutation-proven), fix the wording, plus the two MINOR in passing.
+
 ## SURFACE-2026-11-27-UNIDENTIFIED-RUST-LIB-TEST-FLAKE
 - **Source:** task:verify (hook-socket-closed-peer-test-flaky)
 - **Target level:** task

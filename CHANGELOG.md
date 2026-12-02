@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-02
+
+- **Feature shipped:** M19 WP2 gives every project row an agent axis: an optional `agent` field (absent = Claude Code, so existing rows stay byte-identical; an unknown value refuses only its own row), the "agy is local-only and profile-free" invariants enforced in the store and both setters, a `project_set_agent` command that clears the row's unclean-exit flag on a change, and one `agent_caps`/`agentCaps` capability funnel (Rust and TS, held in sync by a mirror test) guarded so the `agy` value appears nowhere else, with no UI or spawn change yet.
+- **Milestone:** WP2: The agent axis: row field, invariants, and the `agent_caps` funnel
+
 ## 2026-12-01
 
 - **Feature shipped:** M19 WP1 probe of Google's Antigravity CLI (`agy` 1.5.21) for basic-tier left-panel support: it confirmed hook env inheritance, the four-state hook mapping, background-work clearing, `/exit` and bracketed paste, and refuted two design lines (a `PreToolUse` hook fails closed and `{}` denies; `agy -c` resumes an ancestor directory's conversation), with the corrections folded into `arch/agent-clis.md` and a scrubbed payload fixture saved for WP5/WP6.

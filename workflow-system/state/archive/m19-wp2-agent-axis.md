@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: M19 WP2 — the agent axis (row field, invariants, `agent_caps` funnel)
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** Completed 2026-12-02 (finalize)
 **Created:** 2026-12-02
 **Source:** `workflow-system/product/wbs.md` → WP2; design `workflow-system/product/arch/agent-clis.md` §A + §F (caller guard). WP1 probe closed (`workflow-system/state/archive/m19-wp1-agy-probe.md`); WP2 touches no `agy` I/O, so no probe gap.
 
@@ -68,15 +68,51 @@ Every later M19 WP has to ask "does this row's agent get X?". If WP3–WP6 answe
     — evidence: `pnpm verify:auto` → EXIT=0, 53s; vitest `Tests 4261 passed (4261)`; cargo lib `1566 passed; 0 failed`; `stale_dead_code_allows -- --ignored` → `1 passed`.
 
 ## Current Node
-- **Path:** Feature > review-quality
-- **Active scope:** review-quality
+- **Path:** Feature > complete (archived)
+- **Active scope:** none
 - **Blocked:** none
-- **Unvisited:** review-quality → finalize
+- **Unvisited:** none
 - **Open discoveries:** none
 
 ## Build notes (Phase 1)
 - The caller guard caught a real violation on its first tree run: the `UnknownAgent` message in `config_store` named `AGENT_AGY`. The fix moved the text into `agent::known_agents()`.
 - Real-tree mutation proof, 2026-12-02 (restored by `cp` + `shasum`): M1 TS `===` plant, M2 TS template plant, M3 Rust literal plant (placed AFTER the file's test mod), M4 Rust `Agent::Agy =>` arm → each FAILED, naming its file:line (`Tests 1 failed | 24 passed (25)`). N1 TS comment, N2 Rust comment, N3 Rust `#[cfg(test)] mod` with a `"}"` string → PASS (`Tests 25 passed`). Mirror tripwire: flipping `AGY_CAPS.workflow` → 1 failed; changing `AGENT_AGY` → 2 failed.
+
+## Code-Quality Review
+
+*(feature-review-quality on ship commit `ae37719`, window `ae37719^..ae37719`; drive_mode=autopilot. 0 CRITICAL, 1 MAJOR, 2 MINOR — all auto-backlogged to `backlog-quality-findings.md` → `# m19-wp2-agent-axis — 2026-12-02`.)*
+
+### Strengths
+- Safe storage design. The unvalidated `Option<String>` plus `skip_serializing_if` keeps the key off disk for Claude rows. An unknown value refuses only its own row through the typed `UnknownAgent`. Byte-identical round-trip and switch-back are proven.
+- The invariants go through the caps on a cloned candidate before any write. They are checked in `check_remote_invariants` and in both setters, and an unknown agent on a remote row fails closed.
+- The caller guard bans the value, not comparison shapes. It uses the real TS parser and a Rust lexer (nested comments, raw strings, lifetimes), with in-file mutation proofs, negative controls and a positive control.
+- The mirror tripwire fails loudly on a reshape and checks the field names in both directions. The `..`-free destructure makes a ninth field a compile error.
+- The consuming-surface test drives the existing `set_project_profile` body with a LISTED profile. The arch §B reversal landed in the same commit that forced it.
+
+### Issues
+**CRITICAL**
+- (none)
+
+**MAJOR**
+- [`agentCapsFunnelGuard.test.ts` header; arch `agent-clis.md` §F] **The "complete predicate" claim is false with two agents.** `agent != Agent::Claude` / `agent !== AGENT_CLAUDE` means the same as "is agy", and the guard does not ban it. Production already uses that shape outside the funnel: `set_project_agent`'s `Agent::Claude => None, other => …` and `Project::agent`'s absent-means-Claude arm. WP3–WP5 are where such call sites get written, and a "skip X unless Claude" check passes green. Fix: move the absent-means-Claude storage encoding into `agent/` (`Agent::from_stored` / `to_stored`), then ban `Agent::Claude` / `AGENT_CLAUDE` comparisons outside the funnel too. At minimum, correct the "complete" wording.
+
+**MINOR**
+- [`agent::Agent::ALL`, `Agent::from_wire`] Nothing ties `ALL` or `from_wire`'s arms to the enum, and the round-trip test loops over a hand-written list (the TS `AGENTS` has the same gap). A third agent that forgets either compiles green and reads as unknown. One exhaustive-`match` helper asserted against `ALL.len()` would close it.
+- [`agent::AgentCaps` comment] The per-field "read by WP3/WP4/WP5" schedule in the comment will go stale; keep only the durable `PartialEq` / no-`dead_code` reason.
+
+### Assessment
+The implementation is well built and moves the codebase forward. It is one small module with an obvious funnel, storage that follows the `profile` precedent, invariants checked before any write, and tests on the cases that matter. The real debt is the guard's one-sided ban, which should be closed (or stated honestly) before WP3 writes agent-dependent call sites. Otherwise a green guard claims more coverage than it gives, in exactly the WPs it was built for.
+
+### If you disagree
+Dismiss any finding by editing this section and marking the line `[DISMISSED]` before `feature-finalize` archives the WIP.
+
+## Retrospect
+- **What changed in our understanding:** A derived `PartialEq` reads every field, so rustc never reports an unread `AgentCaps` field. The planned per-field `#[allow(dead_code)]` ledger was unnecessary, and `stale_dead_code_allows` proved the one I wrote stale on its first run. Also, "ban the non-Claude value" is not a complete funnel guard with two agents: `!= Claude` is the same test (review MAJOR, backlogged before WP3).
+- **Assumptions that held:** The `profile` storage precedent transferred exactly (unvalidated string, absent = default, refuse per row). The caps-table funnel was cheap to build first. The F-b "a change clears the unclean flag" rule transferred, and the operator kept it. The live IPC check found nothing the unit tests missed.
+- **Assumptions that were wrong:** That the guard's predicate was complete: I said so in the guard header, in arch §F, and in the verify-human option the operator chose. That `AgentCaps` would need a dead-code allow until WP5.
+- **Approach delta:** The guard caught a real violation on its first tree run (the `UnknownAgent` message named `AGENT_AGY` in `config_store`), which moved the text into `agent::known_agents()`. The dead-code ledger (plan decision 8) was dropped at verify-auto. Codify added one consuming-surface test (the existing `set_project_profile` body with a listed profile on an `agy` row) and one wire test. Otherwise as planned: one phase, no back-loops.
+
+**Closure:** Requester = operator — closure notice for self-record. **Feature complete:** M19 WP2 (the agent axis) has shipped. Every project row can now name its agent CLI (`claude` by default, or `agy`), with the remote/profile invariants enforced and one `agent_caps`/`agentCaps` funnel that every later M19 WP asks. No UI yet: it is reachable through the `project_set_agent` IPC and visible on `list_projects` (WP4 adds the picker line).
 
 ## Discoveries
 <!-- Format: [SURFACED-<date>] <target node> — <summary>

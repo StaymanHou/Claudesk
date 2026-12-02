@@ -277,3 +277,32 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Suggested action:** Move it below the `use` block.
 - **Priority:** low
 - **Status:** pending
+
+# m19-wp2-agent-axis — 2026-12-02
+
+*(feature-review-quality on ship commit `ae37719`, window `ae37719^..ae37719`; drive_mode=autopilot. 0 CRITICAL, 1 MAJOR, 2 MINOR, all auto-backlogged.)*
+
+## SURFACE-2026-12-02-QUALITY-AGENT-GUARD-BANS-ONLY-THE-NON-CLAUDE-SIDE
+- **Source:** feature-review-quality (M19 WP2, MAJOR)
+- **Type:** tech-debt (guard completeness + a false doc claim)
+- **Summary:** `agentCapsFunnelGuard.test.ts`'s header and arch `agent-clis.md` §F call "ban the `agy` value outside the funnel" a complete predicate. With two agents, `agent != Agent::Claude` / `!== AGENT_CLAUDE` means the same as "is agy", and the guard allows it. Production already uses that shape outside `agent/`: `config_store::set_project_agent` (`Agent::Claude => None, other => …`) and `Project::agent` (absent → Claude).
+- **Context:** WP3 (spawn), WP4 (surfaces) and WP5 (status) are where ad-hoc agent checks would be written; "skip X unless Claude" reads naturally and passes green. ⚠️ The operator ruled "keep confinement" at WP2 verify-human on an option text that called it "a complete predicate", so the claim fed a decision.
+- **Suggested action:** Before WP3 builds: move the absent-means-Claude storage encoding into `agent/` (`Agent::from_stored(Option<&str>)`, `Agent::to_stored() -> Option<&'static str>`), use it from `Project::agent` / `set_project_agent`, then add `Agent::Claude` (Rust) and `AGENT_CLAUDE` (TS) to the banned set outside the funnel, with a mutation proof for each. At minimum, correct the "complete" wording in the guard header and arch §F.
+- **Priority:** medium (pick up before WP3)
+- **Status:** pending
+
+## SURFACE-2026-12-02-QUALITY-AGENT-ALL-NOT-TIED-TO-THE-ENUM
+- **Source:** feature-review-quality (M19 WP2, MINOR)
+- **Type:** tech-debt (test completeness)
+- **Summary:** Nothing checks `Agent::ALL` or `Agent::from_wire`'s arms against the enum. The round-trip test loops over a hand-written list, and TS `AGENTS` vs `type Agent` has the same gap. A third agent that forgets `ALL` or its `from_wire` arm compiles and passes the tests, then reads as unknown and gets refused.
+- **Suggested action:** Add one exhaustive-`match` helper (no `_` arm), asserted against `ALL.len()`, and iterate `ALL` in the round-trip test. TS: a `satisfies Record<Agent, …>` over `AGENTS`.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-02-QUALITY-AGENTCAPS-COMMENT-CARRIES-A-WP-SCHEDULE
+- **Source:** feature-review-quality (M19 WP2, MINOR)
+- **Type:** tech-debt (stale-prone comment)
+- **Summary:** The comment above `agent::AgentCaps` lists which future WP reads each field (WP3/WP4/WP5). That is a work schedule in code, and it goes stale as each WP lands.
+- **Suggested action:** Keep only the durable reason: no `#[allow(dead_code)]` is needed because the derived `PartialEq` reads every field.
+- **Priority:** low
+- **Status:** pending

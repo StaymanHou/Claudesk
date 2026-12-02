@@ -30,7 +30,7 @@
 - [?raw anchor uniqueness](raw-guard-substring-must-be-unique-to-its-site.md) — Anchor on a substring unique to its site; `grep -c` it first.
 - [Invalid probe vs hole](invalid-probe-and-real-hole-look-identical.md) — Verify the probe's premises before weakening a guard.
 - [Spread bindings](source-guard-blind-to-spread-bindings.md) — A regex can't see `...searchKeymap`; resolve the spread.
-- [Guard predicate completeness](guard-predicate-completeness-vs-mutation-landing.md) — Incomplete predicate makes "0 findings" meaningless; mutate each option alone.
+- [Guard predicate completeness](guard-predicate-completeness-vs-mutation-landing.md) — Incomplete predicate makes "0 findings" meaningless; mutate each option alone; banning one value of a 2-valued axis misses `!= other`.
 - [?raw satisfied by comments](raw-guard-identifier-satisfied-by-own-comments.md) — Strip comments, assert `fn(`.
 - [Extract, don't regex](extract-for-import-when-a-raw-guard-cant-express-the-property.md) — For behavior, extract so a test drives the real code.
 - [?raw over JSX prose](raw-guard-jsx-prose-needs-flattened-haystack.md) — Flatten whitespace first (Prettier wraps); the meta-guard reads RAW.

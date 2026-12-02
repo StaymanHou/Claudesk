@@ -1,7 +1,7 @@
 ---
 stage: wbs
 state: complete
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 # WBS — Milestone 19: a second agent CLI, basic tier (`agy`)
@@ -37,7 +37,7 @@ updated: 2026-12-01
 
 ---
 
-### WP2: The agent axis: row field, invariants, and the `agent_caps` funnel
+### WP2: The agent axis: row field, invariants, and the `agent_caps` funnel ✅ SHIPPED 2026-12-02 (commit ae37719)
 **Description:** `arch/agent-clis.md` §A, with no UI and no spawn change.
 - `Agent { Claude, Agy }` in Rust and TS.
 - `Project.agent?: String` (unvalidated storage string, with `serde(default, skip_serializing_if)`). The read rule: absent → Claude; unknown → a typed "unknown agent" refusal value.
@@ -59,6 +59,7 @@ updated: 2026-12-01
 
 ### WP3: The `agy` session: parameterized spawn, teardown, and resume
 **Description:** `arch/agent-clis.md` §B + §D.
+- ⚠️ **First, from WP2's review (MAJOR, backlog `SURFACE-2026-12-02-QUALITY-AGENT-GUARD-BANS-ONLY-THE-NON-CLAUDE-SIDE`):** the caller guard bans only the `agy` side, so `!= Agent::Claude` slips past it. Before writing spawn call sites, move the absent-means-Claude encoding into `agent/` (`Agent::from_stored` / `to_stored`) and ban `Agent::Claude` / `AGENT_CLAUDE` comparisons outside the funnel (mutation-proven). Per-agent spawn data (binary name, exit command) are `Agent` methods (WP2 ruling: confinement).
 - `build_cc_argv` → `build_agent_argv(agent, mode, model, resume: ResumeArg)`. Agy: `[--dangerously-skip-permissions iff BypassPermissions] [--conversation=<id>]`, **never `--continue`** (arch §B/§D).
 - Per-agent `exit_command` (`/exit` for both, WP1 P2), not-found message and env-removal list. The spawn env carries `CLAUDESK_AGY_SOCK` (env inheritance confirmed, WP1 P1).
 - `RegisteredSession.agent`.
@@ -84,6 +85,7 @@ updated: 2026-12-01
 - The model line is hidden on `agy` rows.
 - The Prompt panel is IN (WP1 P2: bracketed paste works); `cc_inject` refuses when the caps say no.
 - The picker agent line: a native `<select>`, shown only when `agy` is available, with availability resolved once at launch and delivered with the list payload.
+- Operator note (WP2 verify-human, 2026-12-02): *"I don't expect myself to change the agent mid project."* The agent is effectively chosen when the project is added, so the edit affordance can stay low-prominence. `project_set_agent` already exists; WP4 adds its first `invoke` (then `invokedCommandsAreRegistered.test.ts` covers its registration).
 **Milestone:** M19
 **Dependencies:** WP2, WP3
 **Size:** M
