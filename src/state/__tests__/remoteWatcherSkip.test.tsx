@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { AGENT_CLAUDE } from "../agentCaps";
+import { AGENT_AGY, AGENT_CLAUDE, type Agent } from "../agentCaps";
 import { afterEach, describe, expect, it } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -15,7 +15,7 @@ import type { Workspace } from "../workspace";
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const ws = (id: string, project_path: string) =>
+const ws = (id: string, project_path: string, agent: Agent = AGENT_CLAUDE) =>
   ({
     id,
     project_path,
@@ -23,7 +23,7 @@ const ws = (id: string, project_path: string) =>
     display_name: id,
     pending_action: null,
     open_intent: null,
-    agent: AGENT_CLAUDE,
+    agent,
   }) as unknown as Workspace;
 
 function Host({ list }: { list: Workspace[] }) {
@@ -44,6 +44,43 @@ afterEach(async () => {
 });
 
 describe("useWorkspaceStatus × workspace kind", () => {
+  // M19 WP5 — the backend routes a hook event only to a workspace registered with the event's own
+  // agent, so registration must carry EACH workspace's agent (not a default). Two workspaces with
+  // different agents, so a constant or a swapped value fails.
+  it("registers each workspace with its own agent", async () => {
+    const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+    mockWindows("main");
+    mockIPC(
+      (cmd, args) => {
+        calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+        return null;
+      },
+      { shouldMockEvents: true },
+    );
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () =>
+      root!.render(
+        <Host
+          list={[
+            ws("ws-agy", "/Users/me/a", AGENT_AGY),
+            ws("ws-cc", "/Users/me/b", AGENT_CLAUDE),
+          ]}
+        />,
+      ),
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    const agentOf = Object.fromEntries(
+      calls
+        .filter((c) => c.cmd === "workspace_register")
+        .map((c) => [c.args.workspaceId, c.args.agent]),
+    );
+    expect(agentOf).toEqual({ "ws-agy": AGENT_AGY, "ws-cc": AGENT_CLAUDE });
+  });
+
   it("starts the watcher for the local workspace only, registers both", async () => {
     const calls: { cmd: string; args: Record<string, unknown> }[] = [];
     mockWindows("main");

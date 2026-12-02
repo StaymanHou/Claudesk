@@ -199,7 +199,10 @@ pub fn workspace_register(
     registry: State<'_, SharedRegistry>,
     project_path: String,
     workspace_id: String,
+    agent: String,
 ) -> Result<(), String> {
+    // M19 WP5: parse BEFORE touching the registry, so a refused value registers nothing.
+    let agent = register_agent(&agent)?;
     // M6 WP1: log the canonical registry key on register so a later Stop's
     // resolved/missed cwd can be compared against the key actually stored — the
     // canonicalization seam is the cwd-match-miss prime suspect.
@@ -208,7 +211,7 @@ pub fn workspace_register(
         let mut reg = registry
             .lock()
             .map_err(|_| "workspace registry lock poisoned".to_string())?;
-        reg.register(Path::new(&project_path), workspace_id);
+        reg.register(Path::new(&project_path), workspace_id, agent);
         reg.len()
     }; // drop the registry lock before the AppKit reconcile (don't hold it across a window op).
        // M6 WP9 Phase 2: a workspace just opened — reconcile the `On`-mode PiP visibility against
@@ -216,6 +219,19 @@ pub fn workspace_register(
        // This command body runs on the main thread, so the AppKit show inside is safe.
     crate::pip::commands::reconcile_pip_for_workspace_count(&app, open_count);
     Ok(())
+}
+
+/// M19 WP5 — `workspace_register`'s `agent` argument, parsed STRICTLY (`Agent::from_wire`): the
+/// frontend sends `Workspace.agent`, which the row's read rule already made a known agent, so an
+/// unknown value is a caller bug and is refused by name rather than read as Claude Code (which
+/// would route CC events to a workspace running something else).
+fn register_agent(value: &str) -> Result<crate::agent::Agent, String> {
+    crate::agent::Agent::from_wire(value).ok_or_else(|| {
+        format!(
+            "workspace_register: unknown agent {value:?} (expected {})",
+            crate::agent::known_agents()
+        )
+    })
 }
 
 /// Deregister a closed workspace by its project path (M3 WP6, workspace-close). A
@@ -332,6 +348,20 @@ fn log_registry_mutation(app: &AppHandle, op: &str, workspace_id: Option<&str>, 
 #[cfg(test)]
 mod tests {
 
+    /// M19 WP5: `workspace_register`'s agent is parsed STRICTLY. A known wire value is that agent;
+    /// anything else is refused with an error that names the value (never read as Claude Code).
+    #[test]
+    fn register_agent_parses_strictly_and_names_a_refused_value() {
+        for a in crate::agent::Agent::ALL {
+            assert_eq!(super::register_agent(a.as_wire()), Ok(a));
+        }
+        for bad in ["codex", "", "Agy", " claude"] {
+            let err = super::register_agent(bad).unwrap_err();
+            assert!(err.contains(&format!("{bad:?}")), "{err}");
+            assert!(err.contains(&crate::agent::known_agents()), "{err}");
+        }
+    }
+
     /// paydown-2026-11-27 WP10: [`emit_raw`] is THE `STATUS_EVENT` emit, and every use of it sits
     /// inside an `emit_settled(` or `apply_link_edge(` call (both settle), so no path can put a
     /// superseded update last on the wire. A bare `app.emit(STATUS_EVENT, …)` anywhere else in the
@@ -430,7 +460,11 @@ mod tests {
         // succeeds on both register and resolve sides).
         let ws_dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(ws_dir.path(), "ws-1".to_string());
+        reg.register(
+            ws_dir.path(),
+            "ws-1".to_string(),
+            crate::agent::Agent::Claude,
+        );
         let ws_cwd = ws_dir.path().to_string_lossy().to_string();
 
         // Write three lines through the real socket: a registered-cwd
@@ -524,7 +558,11 @@ mod tests {
 
         let ws_dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(ws_dir.path(), "ws-1".to_string());
+        reg.register(
+            ws_dir.path(),
+            "ws-1".to_string(),
+            crate::agent::Agent::Claude,
+        );
         let ws_cwd = ws_dir.path().to_string_lossy().to_string();
 
         // The verify-self sequence, verbatim in shape: establish Idle, then deliver the
@@ -635,7 +673,11 @@ mod tests {
 
         let ws_dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(ws_dir.path(), "ws-1".to_string());
+        reg.register(
+            ws_dir.path(),
+            "ws-1".to_string(),
+            crate::agent::Agent::Claude,
+        );
         let ws_cwd = ws_dir.path().to_string_lossy().to_string();
 
         // The verify-self sequence verbatim: a turn ends with work outstanding (purple),
@@ -699,7 +741,11 @@ mod tests {
 
         let ws_dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(ws_dir.path(), "ws-1".to_string());
+        reg.register(
+            ws_dir.path(),
+            "ws-1".to_string(),
+            crate::agent::Agent::Claude,
+        );
         let ws_cwd = ws_dir.path().to_string_lossy().to_string();
 
         let mut client = UnixStream::connect(&sock).unwrap();
@@ -765,7 +811,11 @@ mod tests {
 
         let ws_dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(ws_dir.path(), "ws-1".to_string());
+        reg.register(
+            ws_dir.path(),
+            "ws-1".to_string(),
+            crate::agent::Agent::Claude,
+        );
         let ws_cwd = ws_dir.path().to_string_lossy().to_string();
 
         // One turn: a prompt, three tool calls, then a clean end.
@@ -851,11 +901,18 @@ mod tests {
         // Register (the workspace_register command body).
         {
             let mut reg = shared.lock().unwrap();
-            reg.register(Path::new(&cwd), "ws-1".to_string());
+            reg.register(
+                Path::new(&cwd),
+                "ws-1".to_string(),
+                crate::agent::Agent::Claude,
+            );
         }
         // A hook event from that cwd now resolves to the workspace.
         assert_eq!(
-            shared.lock().unwrap().resolve(None, &cwd),
+            shared
+                .lock()
+                .unwrap()
+                .resolve(None, &cwd, crate::agent::Agent::Claude),
             Some("ws-1".to_string())
         );
 
@@ -865,7 +922,13 @@ mod tests {
             reg.deregister(Path::new(&cwd));
         }
         // Now it misses — the event would be dropped (status stays Unknown).
-        assert_eq!(shared.lock().unwrap().resolve(None, &cwd), None);
+        assert_eq!(
+            shared
+                .lock()
+                .unwrap()
+                .resolve(None, &cwd, crate::agent::Agent::Claude),
+            None
+        );
     }
 
     #[test]
@@ -883,14 +946,15 @@ mod tests {
         let shared = init_registry();
         {
             let mut reg = shared.lock().unwrap();
-            reg.register(dir.path(), "ws-1".to_string());
+            reg.register(dir.path(), "ws-1".to_string(), crate::agent::Agent::Claude);
         }
         // A Stop fired with the subdir as cwd resolves to ws-1 (was None before WP2).
         assert_eq!(
-            shared
-                .lock()
-                .unwrap()
-                .resolve(None, &subdir.to_string_lossy()),
+            shared.lock().unwrap().resolve(
+                None,
+                &subdir.to_string_lossy(),
+                crate::agent::Agent::Claude
+            ),
             Some("ws-1".to_string()),
             "a hook event from a workspace subdir must resolve to that workspace"
         );

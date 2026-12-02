@@ -23,6 +23,8 @@ fn hook(name: &str, sid: &str, cwd: &str, ts: i64, tuid: Option<&str>) -> HookEv
         background_task_count: None,
         background_task_types: None,
         origin: None,
+        agent: None,
+        fully_idle: None,
     }
 }
 

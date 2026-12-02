@@ -212,6 +212,91 @@ impl Agent {
     }
 }
 
+/// M19 WP5 — which agent wrote a hook line, from its `agent` tag (`HookEvent::agent`,
+/// `arch/agent-clis.md` §C). Absent → the default agent (Claude Code: every CC hook line carries no
+/// tag). A known wire value → that agent. ⚠️ An UNKNOWN value → `None`, and the caller DROPS the
+/// line: no state, no route, no turn marker, no time row.
+///
+/// ⚠️ Deliberately NOT [`Agent::from_stored`]'s rule (unknown → Claude). A row's unknown value
+/// comes from a hand edit and running Claude Code is the operator's ruling (WP4); a hook line's
+/// unknown tag comes from another CLI's script, and reading it as Claude Code would push a foreign
+/// vocabulary into CC's arms (the `Notification` fallback would light a dot blue).
+pub fn event_agent(tag: Option<&str>) -> Option<Agent> {
+    match tag {
+        None => Some(Agent::default_agent()),
+        Some(value) => Agent::from_wire(value),
+    }
+}
+
+/// M19 WP5 — what one hook event means to the status machine, before the machine turns it into a
+/// state. Kept free of `status_broadcaster` types so this module depends on nothing downstream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookSignal {
+    /// The agent is working.
+    Running,
+    /// The agent is waiting on the operator.
+    AwaitingInput,
+    /// The turn ended. Idle, or BackgroundWork when the line says work is still outstanding
+    /// (`agy`: `fully_idle: false`); an absent flag reads as Idle.
+    TurnStop,
+}
+
+/// One row of a foreign hook vocabulary: the raw event name, the tool it must name (or any tool,
+/// for `None`), and its signal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HookRow {
+    pub event: &'static str,
+    pub tool: Option<&'static str>,
+    pub signal: HookSignal,
+}
+
+/// M19 WP5 — how an agent's hook lines map to the status machine (`arch/agent-clis.md` §C).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookVocabulary {
+    /// The status machine's own arms: Claude Code's hook events, unchanged since M3.
+    Native,
+    /// A foreign vocabulary: EXACTLY these rows. ⚠️ An event no row matches is no update, and it
+    /// never falls through to the native arms (CC's "unlisted `Notification` → AwaitingInput" is
+    /// the wrong default for another CLI's events).
+    Table(&'static [HookRow]),
+}
+
+/// `agy`'s hook rows (§C's table; WP1 P1 captured every name on 1.5.21). `PostInvocation`,
+/// `SessionStart` and every other tool's Pre/Post are deliberately absent: no update.
+const AGY_HOOK_ROWS: &[HookRow] = &[
+    HookRow {
+        event: "PreInvocation",
+        tool: None,
+        signal: HookSignal::Running,
+    },
+    HookRow {
+        event: "PreToolUse",
+        tool: Some("ask_question"),
+        signal: HookSignal::AwaitingInput,
+    },
+    // The answer-resume signal: the question was answered and the agent carries on.
+    HookRow {
+        event: "PostToolUse",
+        tool: Some("ask_question"),
+        signal: HookSignal::Running,
+    },
+    HookRow {
+        event: "Stop",
+        tool: None,
+        signal: HookSignal::TurnStop,
+    },
+];
+
+impl Agent {
+    /// This agent's hook vocabulary. See [`HookVocabulary`].
+    pub const fn hook_vocabulary(self) -> HookVocabulary {
+        match self {
+            Agent::Claude => HookVocabulary::Native,
+            Agent::Agy => HookVocabulary::Table(AGY_HOOK_ROWS),
+        }
+    }
+}
+
 /// The known wire values as user-facing text (`"claude" or "agy"`), for a refusal that names
 /// what WOULD have worked. Lives here so no message elsewhere spells an agent out.
 pub fn known_agents() -> String {
@@ -424,5 +509,42 @@ mod tests {
     #[test]
     fn agent_wire_values_are_distinct() {
         assert_ne!(AGENT_CLAUDE, AGENT_AGY);
+    }
+
+    #[test]
+    fn event_agent_absent_is_claude_known_is_itself_unknown_is_dropped() {
+        assert_eq!(event_agent(None), Some(Agent::Claude));
+        for a in Agent::ALL {
+            assert_eq!(event_agent(Some(a.as_wire())), Some(a));
+        }
+        // ⚠️ Unlike `from_stored`: an unknown tag is NOT Claude. (`""` never reaches here: the
+        // `HookEvent` deserializer reads it as absent, the `origin` rule.)
+        for bad in ["Agy", " agy", "codex", "CLAUDE"] {
+            assert_eq!(event_agent(Some(bad)), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn hook_vocabularies_match_the_design() {
+        assert_eq!(Agent::Claude.hook_vocabulary(), HookVocabulary::Native);
+        let HookVocabulary::Table(rows) = Agent::Agy.hook_vocabulary() else {
+            panic!("agy must have a table vocabulary");
+        };
+        // arch/agent-clis.md §C, row for row.
+        let got: Vec<(&str, Option<&str>, HookSignal)> =
+            rows.iter().map(|r| (r.event, r.tool, r.signal)).collect();
+        assert_eq!(
+            got,
+            vec![
+                ("PreInvocation", None, HookSignal::Running),
+                (
+                    "PreToolUse",
+                    Some("ask_question"),
+                    HookSignal::AwaitingInput
+                ),
+                ("PostToolUse", Some("ask_question"), HookSignal::Running),
+                ("Stop", None, HookSignal::TurnStop),
+            ]
+        );
     }
 }

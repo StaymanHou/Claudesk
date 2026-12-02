@@ -31,7 +31,13 @@ real chronology.
 
 ## pnpm verify:auto
 
-- **Last:** 57s (2026-12-02, m19-wp4-agy-surfaces-picker Phase 3 verify-codify (full, last phase), EXIT=0)
+- **Last:** 60s (2026-12-02, m19-wp5-agy-status-backend Phase 3 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 61s (2026-12-02, m19-wp5-agy-status-backend Phase 3 verify-auto (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 60s (2026-12-02, m19-wp5-agy-status-backend Phase 2 verify-codify (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 57s (2026-12-02, m19-wp5-agy-status-backend Phase 2 verify-auto (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 57s (2026-12-02, m19-wp5-agy-status-backend Phase 1 verify-codify (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 58s (2026-12-02, m19-wp5-agy-status-backend Phase 1 verify-auto (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 57s (2026-12-02, m19-wp4-agy-surfaces-picker Phase 3 verify-codify (full, last phase), EXIT=0)
 - **Prior:** 59s (2026-12-02, m19-wp4-agy-surfaces-picker Phase 3 build-end gate, EXIT=0)
 - **Prior:** 46s (2026-12-02, m19-wp4-agy-surfaces-picker Phase 2 verify-codify (full), EXIT=0)
 - **Prior:** 52s (2026-12-02, m19-wp4-agy-surfaces-picker Phase 2 re-verify #2 gate, EXIT=0)

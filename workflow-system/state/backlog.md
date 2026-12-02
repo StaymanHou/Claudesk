@@ -675,3 +675,13 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Priority:** low
 - **Status:** pending
 
+
+## SURFACE-2026-12-02-STATUS-LOG-AGY-STOP-SHOWS-CC-BG-COUNT
+- **Source:** feature:verify-self (M19 WP5 Phase 2)
+- **Target level:** product:wbs
+- **Type:** tech-debt (telemetry)
+- **Summary:** The dev `status-channel.log` line for an `agy` `Stop` reads `mapped=background_work … bg=0 bg_types=-`. `bg=` / `bg_types=` are CC's `background_task_count` / `background_task_types`, which an `agy` line never carries. The state comes from `fully_idle`, which the line does not print, and nor does it print the event's agent.
+- **Context:** `status-channel.log` is THE instrument for reconstructing a dot timeline (it found the 2026-11-27 prod listener stall). A future `agy` dot investigation would read `bg=0` next to `background_work` as a contradiction. Seen live at WP5 Phase 2 verify-self (2026-12-02).
+- **Suggested action:** In the `STATUS` line formatter (`status_log` + its caller in `status_broadcaster::commands`), add `agent=<tag>` for a tagged line and print `fully_idle=` instead of `bg=`/`bg_types=` when the event is tagged; keep the untagged CC line byte-identical (a test pins it).
+- **Priority:** low
+- **Status:** pending

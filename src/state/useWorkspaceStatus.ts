@@ -108,6 +108,8 @@ export function useWorkspaceStatus(
         void invoke("workspace_register", {
           projectPath: ws.project_path,
           workspaceId: ws.id,
+          // M19 WP5 — required: the backend routes only this agent's hook events to it.
+          agent: ws.agent,
         }).catch((err) => {
           console.error(`workspace_register failed for ${ws.id}:`, err);
         });

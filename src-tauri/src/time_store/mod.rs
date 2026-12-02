@@ -374,6 +374,8 @@ mod tests {
             background_task_count: None,
             background_task_types: None,
             origin: None,
+            agent: None,
+            fully_idle: None,
         }
     }
 

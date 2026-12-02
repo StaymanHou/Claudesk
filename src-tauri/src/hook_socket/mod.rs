@@ -182,6 +182,18 @@ pub struct HookEvent {
     /// (the same rule `session_id` follows downstream): an empty origin names no host.
     #[serde(default, deserialize_with = "empty_as_none")]
     pub origin: Option<String>,
+
+    /// M19 WP5: which agent CLI's hook wrote this line (`arch/agent-clis.md` §C). Absent (or
+    /// `""`, the `origin` rule) means Claude Code, so every CC hook line is unchanged. Read ONLY
+    /// through `agent::event_agent`, which also decides that an unknown value drops the line
+    /// everywhere; never compared here (the funnel guard).
+    #[serde(default, deserialize_with = "empty_as_none")]
+    pub agent: Option<String>,
+    /// M19 WP5: `agy`'s `Stop.fullyIdle`. `false` means the turn ended with background work
+    /// outstanding (BackgroundWork); `true` or absent means Idle (the CC `background_task_count`
+    /// degrade rule). Absent on every CC line.
+    #[serde(default)]
+    pub fully_idle: Option<bool>,
 }
 
 /// `""` → `None` (M17 WP4). Absent is handled by `#[serde(default)]`; this sees present values.

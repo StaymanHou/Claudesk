@@ -81,6 +81,15 @@ impl TimeStore {
         if event.origin.is_some() {
             return Ok(());
         }
+        // ⚠️ M19 WP5 (R-6, `arch/agent-clis.md` §F): only an agent with the `time_analytics` cap is
+        // recorded. An `agy` turn is never written as a CC session, and a line tagged with an agent
+        // this build does not know (`event_agent` → `None`) is refused too. Asked through the caps,
+        // never by comparing the agent (the funnel rule). An untagged line is Claude Code: unchanged.
+        if !crate::agent::event_agent(event.agent.as_deref())
+            .is_some_and(|a| crate::agent::agent_caps(a).time_analytics)
+        {
+            return Ok(());
+        }
         let Some(row) = event_to_row(event) else {
             return Ok(()); // unmappable (empty event name) — not an error.
         };
@@ -924,6 +933,8 @@ mod tests {
             background_task_count: None,
             background_task_types: None,
             origin: None,
+            agent: None,
+            fully_idle: None,
         }
     }
 
@@ -1064,6 +1075,44 @@ mod tests {
         assert_eq!(count(&store), 0, "no remote event reaches the store");
         store.write_gated(&base_event("Stop"), true).unwrap();
         assert_eq!(count(&store), 1, "control: the local event is recorded");
+    }
+
+    /// M19 WP5 (R-6): an `agy` line, and a line tagged with an unknown agent, are refused at
+    /// ingestion with the gate ON, for every event name (including `Stop`/`UserPromptSubmit`, which
+    /// CC's mapping would record). The same lines untagged are the positive control.
+    #[test]
+    fn an_agent_without_time_analytics_is_refused_at_ingestion() {
+        let store = mem_store();
+        for tag in [crate::agent::AGENT_AGY, "codex"] {
+            for name in ["UserPromptSubmit", "Stop", "PreToolUse", "PreInvocation"] {
+                let tagged = HookEvent {
+                    agent: Some(tag.to_string()),
+                    ..base_event(name)
+                };
+                store.write_gated(&tagged, true).unwrap();
+            }
+        }
+        assert_eq!(
+            count(&store),
+            0,
+            "no agy / unknown-agent line reaches the store"
+        );
+        store.write_gated(&base_event("Stop"), true).unwrap();
+        assert_eq!(
+            count(&store),
+            1,
+            "control: the untagged CC line is recorded"
+        );
+        let claude = HookEvent {
+            agent: Some(crate::agent::AGENT_CLAUDE.to_string()),
+            ..base_event("Stop")
+        };
+        store.write_gated(&claude, true).unwrap();
+        assert_eq!(
+            count(&store),
+            2,
+            "control: an explicit claude tag is recorded too"
+        );
     }
 
     #[test]
@@ -1765,6 +1814,75 @@ mod tests {
         let meta = meta.unwrap();
         assert!(meta.contains("prompt_length_chars"));
         assert!(!meta.contains("go"), "prompt text must not reach the row");
+    }
+
+    /// M19 WP5: the same real socket stream, now carrying an `agy` line. The time-store drain
+    /// (gate ON) writes ONLY the untagged CC line; the status drain routes the `agy` line to an
+    /// `agy` workspace as Idle with no turn end, and drops the CC line at that workspace's path.
+    /// Both consumers see the SAME stream (the fan-out is agent-blind; each drain decides).
+    #[test]
+    fn an_agy_line_on_the_socket_reaches_status_but_never_the_time_store() {
+        use crate::agent::Agent;
+        use crate::hook_socket::{bind_listener, spawn_listener_fanout};
+        use crate::status_broadcaster::{drain_step, WorkspaceRegistry, WorkspaceState};
+        use std::io::Write;
+        use std::os::unix::net::UnixStream;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let ws_dir = tempfile::TempDir::new().unwrap();
+        let cwd = ws_dir.path().to_string_lossy().to_string();
+        let sock = dir.path().join("hook.sock");
+        let listener = bind_listener(&sock).unwrap();
+        let (status_tx, status_rx) = mpsc::channel::<HookEvent>();
+        let (time_tx, time_rx) = mpsc::channel::<HookEvent>();
+        let _handle = spawn_listener_fanout(listener, vec![status_tx, time_tx], None);
+
+        let agy_stop = serde_json::json!({
+            "agent": crate::agent::AGENT_AGY, "hook_event_name": "Stop",
+            "session_id": "c1", "cwd": cwd, "fully_idle": true,
+        });
+        let cc_stop = serde_json::json!({
+            "hook_event_name": "Stop", "session_id": "s1", "cwd": cwd,
+        });
+        let mut client = UnixStream::connect(&sock).unwrap();
+        client
+            .write_all(format!("{agy_stop}\n{cc_stop}\n").as_bytes())
+            .unwrap();
+        client.shutdown(std::net::Shutdown::Both).unwrap();
+
+        // Time-store drain (gate ON): exactly drain_loop's body over both lines.
+        let store = mem_store();
+        for _ in 0..2 {
+            let ev = time_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            store.write_gated(&ev, true).unwrap();
+        }
+        assert_eq!(count(&store), 1, "only the untagged CC line is recorded");
+        let sid: String = store
+            .conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT session_id FROM events", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(sid, "s1");
+
+        // Status drain: an `agy` workspace at that cwd.
+        let mut reg = WorkspaceRegistry::new();
+        reg.register(ws_dir.path(), "ws-agy".to_string(), Agent::Agy);
+        let first = status_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let (_, _, update) = drain_step(&mut reg, &first);
+        let u = update.expect("the agy Stop reaches its agy workspace");
+        assert_eq!(u.state, WorkspaceState::Idle);
+        assert_eq!(u.is_turn_end, Some(false), "never a CC turn end");
+        let second = status_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(second.agent, None);
+        let (_, resolved, update) = drain_step(&mut reg, &second);
+        assert_eq!(
+            (resolved, update),
+            (None, None),
+            "a CC line never moves an agy dot"
+        );
     }
 
     #[test]

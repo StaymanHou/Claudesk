@@ -14,6 +14,8 @@
 - ⚠️ **Mount scope must match data scope** — a component mounted wider than its data window reads stale.
 - **`time_tracking_enabled` (default OFF) is the write gate** — and it is the template M10.9's feature gate was modeled on.
 
-## M19 — `agy` events are excluded (designed 2026-12-01, not built)
+## M19 — `agy` events are excluded (designed 2026-12-01; built at M19 WP5, 2026-12-02)
 
-`time_store` ingest **drops every hook line that carries an `agent` field**: `agy` turns must never be recorded as CC sessions (the capture is machine-global). A test feeds an `agy` line and asserts no row is written. → [agent-clis](agent-clis.md) §F.
+`time_store` ingest **drops every hook line that carries an `agent` field** (⚠️ design wording; as built it drops a line whose agent lacks the `time_analytics` cap, see below): `agy` turns must never be recorded as CC sessions (the capture is machine-global). A test feeds an `agy` line and asserts no row is written. → [agent-clis](agent-clis.md) §F.
+
+⚙️ **As built (WP5):** the rule is "refuse unless the line's agent has the `time_analytics` cap", asked through `agent::event_agent` + `agent_caps`. An `agy` line and a line tagged with an unknown agent are refused; an untagged CC line, or one tagged `claude` explicitly, is recorded as before. The check sits in `write_gated` right after the remote-`origin` refusal.
