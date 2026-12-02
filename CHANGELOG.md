@@ -13,6 +13,8 @@
 - **Backlog resolved:** SURFACE-2026-12-02-QUALITY-FROM-STORED-NONE-DEAD-ERROR-PATHS — `Agent::from_stored` became infallible (an unknown value reads as Claude Code) and `Agent::for_absent_key()` replaced the dead error mappings.
 - **Backlog resolved:** SURFACE-2026-12-02-QUALITY-ARCH-RESUMEFLAG-AND-RENAME-DRIFT — arch `agent-clis.md` §B now names `ResumeFlag::ConversationId { flag_prefix, cache_from_home }` and `remote-workspaces.md` no longer claims a renamed builder was unchanged.
 - **Milestone:** WP4: Surfaces and the picker: `AGY` surfaces, the fourth funnel input, the agent line
+- **Feature shipped:** M19 WP5 gives `agy` the backend half of a status dot: an `agy`-tagged hook line maps through its own vocabulary (`PreInvocation` → running, an `ask_question` → awaiting input and back, `Stop` → idle or background work by `fully_idle`; anything else, or an unknown agent tag, is no update and never reaches Claude Code's rules), reaches only a workspace running the same agent, and never writes a time-analytics row or reads as a turn end to the supervisor.
+- **Milestone:** WP5: Status, backend half: the `agy` event arm, agent-matched routing, and the exclusions
 
 ## 2026-12-01
 

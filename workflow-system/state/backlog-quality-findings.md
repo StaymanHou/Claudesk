@@ -368,3 +368,54 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Priority:** low
 - **Status:** pending
 
+
+# m19-wp5-agy-status-backend — 2026-12-02
+
+## SURFACE-2026-12-02-QUALITY-AGENT-TAG-VALIDATED-PER-CONSUMER
+- **Source:** feature-review-quality (M19 WP5, MAJOR)
+- **Type:** tech-debt (structural)
+- **Summary:** `HookEvent.agent` stays a raw `Option<String>`, and "an unknown tag is dropped everywhere" is re-enforced at four consumers: `event_to_state` (the `?`), `status_broadcaster::resolve_event`, `has_turn_markers`, and `TimeStore::write_gated`. A doc comment ("read ONLY through `agent::event_agent`") is the only link between them, so a fifth `HookEvent` consumer gets the unvalidated string and must remember the check.
+- **Context:** The exact "correct mechanism behind a caller that does not honor it" shape the `agent/` module header names as this repo's recurring defect. Behaviour today is correct and tested per consumer (mutation-proven each); this is future-reader cost.
+- **Suggested action:** parse the tag once at the wire boundary (a typed tri-state, e.g. `HookAgent::{Known(Agent), Unknown}` via a custom deserializer, or a single `HookEvent::agent()` accessor with the field private), so a forgotten check is a type error. Keep the four existing tests as the regression net.
+- **Priority:** medium
+- **Status:** pending
+
+## SURFACE-2026-12-02-QUALITY-WP5-TEST-CALLSITE-CHURN
+- **Source:** feature-review-quality (M19 WP5, MINOR)
+- **Type:** tech-debt (readability)
+- **Summary:** 84 test call sites in `status_broadcaster/mod.rs` spell `crate::agent::Agent::Claude` though `Agent` is in scope via `use super::*` (newer tests write `Agent::Agy`); rustfmt turned many one-line `register`/`resolve` calls into 4–5-line blocks, ~800 lines of churn.
+- **Suggested action:** shorten to `Agent::Claude` (a mechanical `perl -pi` in the test module only), or add a `register_cc(reg, path, id)` test helper; prove the rewrite by re-running `cargo test` and a token diff.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-02-QUALITY-REGISTRY-LOG-LACKS-AGENT
+- **Source:** feature-review-quality (M19 WP5, MINOR)
+- **Type:** tech-debt (telemetry)
+- **Summary:** `log_registry_mutation` does not record the registered agent. With agent-matched routing, `STATUS … resolved=none` now has a third cause (an agent mismatch) beside a cwd miss and no workspace, and the `REGISTRY` line cannot tell them apart.
+- **Suggested action:** fold into `SURFACE-2026-12-02-STATUS-LOG-AGY-STOP-SHOWS-CC-BG-COUNT`: add `agent=` to the `REGISTRY` register line as well as the `STATUS` line.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-02-QUALITY-AGY-FIXTURE-MAPPING-IS-A-TEST-COPY
+- **Source:** feature-review-quality (M19 WP5, MINOR)
+- **Type:** gap (test fidelity)
+- **Summary:** `agy_fixture_line` (status_broadcaster tests) is a test-only copy of WP6's hook-script field mapping (`hookEventName`→`hook_event_name`, `conversationId`→`session_id`, `toolCall.name`→`tool_name`, `fullyIdle`→`fully_idle`); nothing yet ties it to the real script.
+- **Suggested action:** at WP6, repoint `agy_fixture_replays_give_the_designed_dot_sequences` at the real bundled `claudesk-agy-hook.pl` (the `real_hook_line` pattern CC's tests use), and delete the copy.
+- **Priority:** low (WP6 owns it)
+- **Status:** pending
+
+## SURFACE-2026-12-02-QUALITY-IS-NONE-OR-RAISES-MSRV
+- **Source:** feature-review-quality (M19 WP5, MINOR)
+- **Type:** tech-debt (toolchain)
+- **Summary:** `table_event_to_state` uses `Option::is_none_or` (stable since Rust 1.82); CLAUDE.md's prerequisite says "Rust (stable, ≥1.77)" and `Cargo.toml` declares no `rust-version`. (It replaced `map_or(true, …)` because clippy's `unnecessary_map_or` fails `-D warnings` on the current toolchain.)
+- **Suggested action:** raise the documented prerequisite to ≥1.82 (and optionally set `rust-version`), rather than reverting to the form clippy rejects.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-02-QUALITY-ARCH-SUPERSEDED-LINE-KEPT
+- **Source:** feature-review-quality (M19 WP5, MINOR)
+- **Type:** tech-debt (docs)
+- **Summary:** `arch/time-analytics.md` (M19 section) and `arch/agent-clis.md` §F keep the superseded design sentence ("drops every hook line that carries an `agent` field") with an inline "superseded" note, rather than rewriting it; a grep for the rule finds the wrong statement first in the as-built authority.
+- **Suggested action:** rewrite both sentences to the as-built cap rule ("refuses a line whose agent lacks `time_analytics`; an explicit `claude` tag is recorded"), at the next `/product-finalize` resync at the latest.
+- **Priority:** low
+- **Status:** pending

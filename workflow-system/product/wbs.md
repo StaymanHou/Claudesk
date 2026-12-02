@@ -101,7 +101,7 @@ updated: 2026-12-02
 
 ---
 
-### WP5: Status, backend half: the `agy` event arm, agent-matched routing, and the exclusions
+### WP5: Status, backend half: the `agy` event arm, agent-matched routing, and the exclusions ✅ SHIPPED 2026-12-02 (commit 8ab2cb9)
 **Description:** `arch/agent-clis.md` §C (backend) + §F (time analytics, supervisor). It is driven by **synthetic socket lines**, so it does not depend on WP6's installer.
 - `HookEvent.agent` / `fully_idle`.
 - `event_to_state`'s **agy arm FIRST** (`PreInvocation`→Running; `ask_question` Pre/Post→AwaitingInput/Running; `Stop` `fully_idle`→Idle/BackgroundWork; anything else → no update). An `agy` line must never reach the CC arms.
@@ -112,9 +112,9 @@ updated: 2026-12-02
 **Dependencies:** WP1 (payload field names), WP2
 **Size:** M
 **Tasks:**
-- [ ] 5.1 The agy arm with a table test per row, plus "an unlisted `agy` event gives no update" (mutation: make it fall through to the CC arms, and the test must fail).
-- [ ] 5.2 Agent-matched routing: a CC line at an `agy` workspace's `cwd` does not move its dot, and vice versa. Both directions are mutation-proven.
-- [ ] 5.3 The `time_store` exclusion (an `agy` line writes no row) and the turn-marker and supervisor closures.
+- [x] 5.1 The agy arm with a table test per row, plus "an unlisted `agy` event gives no update" (mutation: make it fall through to the CC arms, and the test must fail).
+- [x] 5.2 Agent-matched routing: a CC line at an `agy` workspace's `cwd` does not move its dot, and vice versa. Both directions are mutation-proven.
+- [x] 5.3 The `time_store` exclusion (an `agy` line writes no row) and the turn-marker and supervisor closures.
 
 **WP5 → WP6 rationale:** the synchronous, testable half (classification + routing) comes before the half that touches another tool's global config, so WP6's live check has a proven receiver.
 

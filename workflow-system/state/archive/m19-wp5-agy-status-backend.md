@@ -5,7 +5,8 @@ drive_mode: autopilot
 # Feature: M19 WP5: `agy` status, backend half
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** finalize (complete)
+**Completed:** 2026-12-02 (shipped `8ab2cb9`)
 **Created:** 2026-12-02
 
 ## Problem Statement
@@ -159,7 +160,7 @@ WP5 builds this backend half against **synthetic socket lines** in the shape `ar
     - evidence: `pnpm verify:auto` → EXIT=0 (60s); vitest 340 files / 4387 pass; cargo lib 1622 pass / 0 fail, 11 test binaries ok; fmt + clippy clean.
 
 ## Current Node
-- **Path:** Feature > review-quality
+- **Path:** Feature > done (finalized 2026-12-02; archived)
 - **Active scope:** review-quality (ship complete; full suite reused from the P3 codify run: `Test scope: full — last phase`, EXIT=0, 4387 vitest / 1622 cargo lib)
 - **Blocked:** none
 - **Unvisited:** none (Phase 3 is the last)
@@ -171,6 +172,57 @@ WP5 builds this backend half against **synthetic socket lines** in the shape `ar
 - [PLAN-AMEND-2026-12-02] P1 verify-self — integration-boundary rule: `event_to_state` is consumed by the hook drain thread, and no outcome named it. Added a consuming-surface outcome (`drain_step` + real-CC-hook-script tests, CC unchanged); the `agy`-through-consumer check stays Phase 2's live socket outcome.
 - [SURFACED-2026-12-02] P2.verify-self — the dev `status-channel.log` `STATUS` line for an `agy` `Stop` prints CC's `bg=0 bg_types=-` beside `mapped=background_work` (the state came from `fully_idle`, which is not printed) → backlog `SURFACE-2026-12-02-STATUS-LOG-AGY-STOP-SHOWS-CC-BG-COUNT`.
 - [DEVIATION-2026-12-02] P2.verify-self — the live check used scratch-c (no profile) as the agy row instead of the planned scratch-b (profile `test-test`), so the WP4 profile reset did not add a second state change.
+
+## Retrospect
+- **What changed in our understanding:**
+  - The funnel guard turns arch §C's "agy arm keyed on `agent == \"agy\"`, checked FIRST" into a per-agent DATA vocabulary (`HookVocabulary::Table`). That reads better than a literal arm: fall-through is impossible by construction, and the CC arms moved byte for byte.
+  - "Unknown agent" needs two different rules in this codebase: a stored row's unknown value runs Claude Code (WP4 ruling), while a hook line's unknown tag is dropped everywhere (P1 ruling). The review then showed that the second rule lives at four consumers, not one type.
+  - The live time-analytics check confirmed capture is truly machine-global: this CC session's own hooks wrote rows into the DEV DB the moment tracking was on. That made the CC positive control free, but it also means a live check has to clean up rows it never sent.
+- **Assumptions that held:**
+  - WP1's payload names and fixtures were enough to build the whole backend without WP6's installer. Synthetic socket lines drove every live check.
+  - The registry could take the agent as one more filter before the rank.
+  - The caps table already had `turn_markers` and `time_analytics`, so both exclusions were one cap check each.
+- **Assumptions that were wrong:**
+  - The plan's live check named `scratch-b` for the `agy` row. Its profile meant WP4's profile reset would have been a second state change, so `scratch-c` was used.
+  - Switching a row's agent also clears its unclean flag behind a confirm dialog (WP4), which the plan did not foresee. The dev `session-state.json` backup covered it.
+  - Phase 1's outcomes did not name the hook drain as the consuming surface; it was added at verify-self.
+- **Approach delta:**
+  - `register`/`resolve` take a REQUIRED agent instead of defaulting to Claude, so ~94 test call sites changed mechanically (the review's churn MINOR).
+  - `is_none_or` replaced `map_or(true, …)` for clippy.
+  - Codify added three consumer-level tests beyond the plan: drain drops, the two-agent drain sequence, and the socket-to-both-drains `agy` test.
+  - Otherwise the build matched the plan: 3 phases, each mutation-proven (9 + 6 + 6 mutants).
+- **Closure:** **Feature complete:** M19 WP5 (`agy` status, backend half) has shipped. Claudesk's backend now maps `agy` hook lines to a dot state, routes them only to `agy` workspaces, and keeps them out of time analytics and the supervisor. Proven with synthetic socket lines on the dev build; the dot goes live once WP6 installs the hook script. Requester = operator: closure notice for self-record.
+
+## Code-Quality Review
+
+Review of `8ab2cb9` (code-quality-reviewer, 2026-12-02): **0 CRITICAL, 1 MAJOR, 5 MINOR**, all auto-backlogged per drive_mode=autopilot → `backlog-quality-findings.md` `# m19-wp5-agy-status-backend — 2026-12-02` + one pointer in `backlog.md`.
+
+### Strengths
+- The `agy` vocabulary is data (`HookVocabulary::Table(AGY_HOOK_ROWS)`) inside the funnel: the funnel guard holds with no exemption, `status_broadcaster` asks the vocabulary, and a table miss is `None` by construction (no fall-through to CC's `Notification` arm).
+- `event_agent`'s unknown → `None` is deliberate and documented against `from_stored`'s unknown → Claude; `workspace_register` parses strictly before touching the registry.
+- The agent filter runs before the longest-prefix rank, pinned by the nested-workspace test.
+- Tests: positive controls beside every negative, the fall-through test asserts its own premise, fixture replays use the WP1 captures, a real-socket fan-out test exercises both drains.
+- The time-store exclusion asks the caps, so an explicit `claude` tag is still recorded; arch as-built notes updated in the same commit.
+
+### Issues
+**CRITICAL**
+- (none)
+
+**MAJOR**
+- [`hook_socket::HookEvent.agent`] The unknown-tag drop is enforced separately at four consumers (`event_to_state`, `resolve_event`, `has_turn_markers`, `write_gated`), linked only by a doc comment; parse the tag once at the wire boundary so a forgotten check is a type error. → `SURFACE-2026-12-02-QUALITY-AGENT-TAG-VALIDATED-PER-CONSUMER`
+
+**MINOR**
+- [`status_broadcaster` tests] 84 call sites spell `crate::agent::Agent::Claude` (~800 lines of churn). → `…-WP5-TEST-CALLSITE-CHURN`
+- [`log_registry_mutation`] the `REGISTRY` line lacks the agent; a mismatch drop is indistinguishable from a cwd miss. → `…-REGISTRY-LOG-LACKS-AGENT`
+- [`agy_fixture_line`] a test copy of WP6's script mapping. → `…-AGY-FIXTURE-MAPPING-IS-A-TEST-COPY`
+- [`table_event_to_state`] `is_none_or` needs Rust 1.82; CLAUDE.md says ≥1.77. → `…-IS-NONE-OR-RAISES-MSRV`
+- [`arch/time-analytics.md`, `arch/agent-clis.md` §F] superseded design sentence kept with a note instead of rewritten. → `…-ARCH-SUPERSEDED-LINE-KEPT`
+
+### Assessment
+Well-built; leaves the codebase better than it found it. The per-agent vocabulary keeps the CC arms byte-identical and makes fall-through structurally impossible; routing, turn markers and the time-store exclusion each go through the caps or the funnel, and the tests are among the strongest in the repo. The one real debt is the unknown-tag drop being a convention at four consumers rather than a type at parse time.
+
+### If you disagree
+Edit this section and mark a finding `[DISMISSED]` before `feature-finalize` archives the WIP.
 
 ## Test Triage — the_drain_routes_a_two_agent_sequence_like_the_live_check (P2 verify-codify)
 Classification: Code defect in the newly written test itself (a clippy `type_complexity` lint under `-D warnings`, not a behaviour failure; no existing test involved)

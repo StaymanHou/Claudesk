@@ -685,3 +685,12 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Suggested action:** In the `STATUS` line formatter (`status_log` + its caller in `status_broadcaster::commands`), add `agent=<tag>` for a tagged line and print `fully_idle=` instead of `bg=`/`bg_types=` when the event is tagged; keep the untagged CC line byte-identical (a test pins it).
 - **Priority:** low
 - **Status:** pending
+
+## Code-quality findings — m19-wp5-agy-status-backend (2026-12-02)
+
+- **Pointer:** **1 MAJOR + 5 MINOR** from the review of `8ab2cb9` (0 CRITICAL). MAJOR: the "unknown agent tag is dropped" rule is re-enforced at four `HookEvent` consumers instead of being parsed once at the wire boundary, so a fifth consumer could forget it. MINOR: 84 test call sites spell `crate::agent::Agent::Claude` (churn); the `REGISTRY` log line lacks the agent; the agy fixture mapping is a test copy until WP6; `is_none_or` needs Rust ≥1.82 (CLAUDE.md says ≥1.77); two arch lines keep a superseded design sentence.
+
+  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp5-agy-status-backend — 2026-12-02`.
+- **Priority:** medium (the MAJOR); low (the 5 MINOR)
+- **Status:** pending
+- **Pickup shape:** the MAJOR fits a small paydown task (typed agent tag at `HookEvent` parse, the four consumers switched to it, existing tests as the net); the fixture-copy MINOR belongs to WP6; the rest are one-line polish.
