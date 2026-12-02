@@ -61,10 +61,10 @@ describe("cellLines — the resting-label table, as one value", () => {
   it("gate OFF → ONE line (no drive-mode line); the model line is prefixed (F-b)", () => {
     // The operator's decision (2026-08-10): with workflow features off, this cell must be
     // what it always was — not a reserved empty second line, not a disabled mode line.
-    expect(cellLines(null, null, false, LABEL)).toEqual([
+    expect(cellLines(null, null, false, LABEL, true)).toEqual([
       { kind: "model", text: "Model: Default", isUnset: true },
     ]);
-    expect(cellLines("opus", null, false, LABEL)).toEqual([
+    expect(cellLines("opus", null, false, LABEL, true)).toEqual([
       { kind: "model", text: "Model: opus", isUnset: false },
     ]);
   });
@@ -72,14 +72,14 @@ describe("cellLines — the resting-label table, as one value", () => {
   it("gate OFF drops the mode line even when a mode IS persisted", () => {
     // The value survives on disk (so re-enabling restores it) but must not be rendered —
     // the seam contract is "must not exist when off", not "must be empty when off".
-    const lines = cellLines("opus", "autopilot", false, LABEL);
+    const lines = cellLines("opus", "autopilot", false, LABEL, true);
     expect(lines).toHaveLength(1);
     expect(lines.map((l) => l.kind)).not.toContain("driveMode");
     expect(JSON.stringify(lines)).not.toContain("autopilot");
   });
 
   it("gate ON, neither set → both lines LABELLED", () => {
-    expect(cellLines(null, null, true, LABEL)).toEqual([
+    expect(cellLines(null, null, true, LABEL, true)).toEqual([
       { kind: "model", text: "Model: Default", isUnset: true },
       { kind: "driveMode", text: "Drive Mode: None", isUnset: true },
     ]);
@@ -88,18 +88,18 @@ describe("cellLines — the resting-label table, as one value", () => {
   it("gate ON, both set → the model line prefixed, the drive-mode line bare", () => {
     // F-b (operator 2026-09-24): the model line is ALWAYS prefixed now that a Profile: line
     // sits above it; the drive-mode line keeps its label-only-when-unset rule.
-    expect(cellLines("opus", "autopilot", true, LABEL)).toEqual([
+    expect(cellLines("opus", "autopilot", true, LABEL, true)).toEqual([
       { kind: "model", text: "Model: opus", isUnset: false },
       { kind: "driveMode", text: "autopilot", isUnset: false },
     ]);
   });
 
   it("gate ON, mixed → labels the unset line only (mixed rows are legitimate)", () => {
-    expect(cellLines("opus", null, true, LABEL)).toEqual([
+    expect(cellLines("opus", null, true, LABEL, true)).toEqual([
       { kind: "model", text: "Model: opus", isUnset: false },
       { kind: "driveMode", text: "Drive Mode: None", isUnset: true },
     ]);
-    expect(cellLines(null, "fsd", true, LABEL)).toEqual([
+    expect(cellLines(null, "fsd", true, LABEL, true)).toEqual([
       { kind: "model", text: "Model: Default", isUnset: true },
       { kind: "driveMode", text: "fsd", isUnset: false },
     ]);
@@ -109,7 +109,7 @@ describe("cellLines — the resting-label table, as one value", () => {
     // Guards against a display-name mapping creeping in: the row shows the wire value, which
     // is also the word the operator types at the workflow prompt.
     for (const mode of DRIVE_MODES) {
-      const [, modeLine] = cellLines("opus", mode, true, LABEL);
+      const [, modeLine] = cellLines("opus", mode, true, LABEL, true);
       expect(modeLine.text).toBe(mode);
       expect(modeLine.isUnset).toBe(false);
     }
@@ -118,16 +118,15 @@ describe("cellLines — the resting-label table, as one value", () => {
   it("keeps the model line first — the order Verdict (f) chose", () => {
     // Option 2 stacks model OVER drive mode inside the existing column. Order is asserted as
     // a value so a reorder is a deliberate edit here, not a silent UI change.
-    expect(cellLines(null, null, true, LABEL).map((l) => l.kind)).toEqual([
-      "model",
-      "driveMode",
-    ]);
+    expect(cellLines(null, null, true, LABEL, true).map((l) => l.kind)).toEqual(
+      ["model", "driveMode"],
+    );
   });
 
   it("uses the prefixes from ONE place, not inlined per render site", () => {
     // Ties the rendered text to the exported constants. If someone inlines "Model: " at a
     // render site and later edits the constant, this catches the divergence.
-    const [modelLine, modeLine] = cellLines(null, null, true, LABEL);
+    const [modelLine, modeLine] = cellLines(null, null, true, LABEL, true);
     expect(modelLine.text.startsWith(MODEL_LINE_PREFIX)).toBe(true);
     expect(modeLine.text.startsWith(DRIVE_MODE_LINE_PREFIX)).toBe(true);
   });
@@ -135,8 +134,20 @@ describe("cellLines — the resting-label table, as one value", () => {
   it("takes the model's unset label as a PARAMETER, not by importing it", () => {
     // Keeps the two features decoupled — this module must not import `modelOverride.ts` to
     // read one constant. Proven by passing a value the real constant never has.
-    const [modelLine] = cellLines(null, null, true, "SENTINEL");
+    const [modelLine] = cellLines(null, null, true, "SENTINEL", true);
     expect(modelLine.text).toBe("Model: SENTINEL");
+  });
+
+  // M19 WP4 — an agent without the `modelOverride` cap (`agy`, or an unknown agent) has NO model
+  // line, gate ON or OFF; the drive-mode line still follows the gate alone.
+  it("modelOverride false drops the model line and nothing else", () => {
+    expect(cellLines("opus", null, false, LABEL, false)).toEqual([]);
+    expect(cellLines("opus", "fsd", true, LABEL, false)).toEqual([
+      { kind: "driveMode", text: "fsd", isUnset: false },
+    ]);
+    expect(
+      cellLines(null, null, true, LABEL, false).map((l) => l.kind),
+    ).toEqual(["driveMode"]);
   });
 });
 

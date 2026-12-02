@@ -1,7 +1,7 @@
 ---
 stage: roadmap
 state: complete
-updated: 2026-12-01  # M19 (basic-tier agy) added after the /product-vision revisit; was: M18 closed
+updated: 2026-12-02  # M20 (new-project settings at first open) added, next after M19; was: M19 added
 ---
 
 # Roadmap
@@ -123,6 +123,18 @@ Each ruling is one line here. Its full text is in the archive, under the heading
 
 **Out of scope (vision → Future Possibilities):** `agy` on a remote host, generalizing any CC feature, and a third agent CLI.
 
+### Milestone 20: Choose a new project's settings when it is first opened
+
+⏭ **Scheduled immediately after M19** (operator, 2026-12-02: "the immediate next thing after agy support is implemented"). Not yet scoped: per the standing convention, a `/util-grill-me` pass is its entry step.
+
+**Goal:** opening a NEW folder (Open Folder…) lets the operator choose its **agent, profile, model and drive mode** before the first spawn, instead of the project starting on the defaults and being corrected on the picker row afterwards.
+
+**Shape to grill (not decided):**
+- Ordered by the priors: the **agent first**, and it decides which of the other choices exist (`[PRIOR: a-choice-that-decides-relevance-leads-and-resets-its-dependents]`; an `agy` project has no profile, model or drive-mode choice). The choices are spawn-time settings, so they belong to the open itself (`[PRIOR: set-a-spawn-time-choice-where-the-spawn-is-chosen]`).
+- Defaults pre-selected, so accepting them is one step; whether the step can be skipped or remembered.
+- Which doors it covers: Open Folder… only, or also Add Remote Project… (a remote row has no profile or agent choice) and a re-picked existing folder.
+- The drive-mode choice only exists with the workflow gate ON (the funnel, unchanged).
+
 ### Held open, not scheduled
 
 - The stale minimap (feature-sized; revive as its own feature when the `drawLine` rewrite is worth
@@ -130,6 +142,7 @@ Each ruling is one line here. Its full text is in the archive, under the heading
 
 ## Revisions
 
+- **2026-12-02** — **M20 (choose a new project's settings when it is first opened) added**, scheduled immediately after M19 (operator, during M19 WP4 Phase 3). Unscoped; its entry step is a `/util-grill-me` pass.
 - **2026-12-01** — **M19 (a second agent CLI, basic tier: `agy`) added** after a `/product-vision` revisit made Claudesk "CC-first, others basic" (prior `cc-first-other-agents-basic`, which amends `a-workspace-is-its-cc-session`). Scoped at a `/util-grill-me` pass: a partial status dot from `agy`'s official hooks is acceptable. The installed-build acceptance of `v0.10.1` stays owed outside the milestone list.
 
 - **2026-11-20** — **M18 closed** at `/product-finalize` (WP1–WP8, WP2.5 inserted), moved to Shipped, its entry archived verbatim to `archive/milestone-18-remote-workflow-substrate/roadmap-entry.md`. Exit criteria: met on dev builds; the "accepted on an installed build" criterion **moved after M18 with the release** (operator ruling: "the release will be after M18, not the last part of M18"), and WP8 shipped as the WP7-review paydown. Next: the release, then choose the next milestone.

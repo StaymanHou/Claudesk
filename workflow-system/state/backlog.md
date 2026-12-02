@@ -656,3 +656,13 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Priority:** low
 - **Status:** pending
 
+## SURFACE-2026-12-02-PROFILE-SWITCH-LEAVES-STALE-ANNOUNCEMENT
+- **Source:** feature:build (M19 WP4 Phase 2 back-loop)
+- **Target level:** product:wbs
+- **Type:** bug (cosmetic)
+- **Summary:** Changing a row's PROFILE in the picker leaves its `↻ continue` announcement on screen, though `set_project_profile` cleared the row's unclean-exit flag backend-side. The announce map is read once at picker mount.
+- **Context:** The agent switch had the same defect and the operator ruled "after switching, the ↻ continue state should just be reset and gone" (M19 WP4 Phase 2 verify-human); that fix (`withoutAnnouncement` in `handleAgentCommitted`) was not extended to the profile handler because it was not asked for. Harmless (the click re-derives and resumes nothing) but the label is untrue.
+- **Suggested action:** call `setAnnounceMap((m) => withoutAnnouncement(m, projectPath))` in `ProjectPicker`'s `handleProfileCommitted` too, with a live test like `pickerAgentLineLive`'s.
+- **Priority:** low
+- **Status:** pending
+

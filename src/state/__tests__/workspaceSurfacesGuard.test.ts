@@ -101,7 +101,7 @@ function reachingFiles(): string[] {
  */
 const SITES: Record<string, string> = {
   "App.tsx":
-    "gate — menu launchers consult workspaceSurfaces(path)[launcher] (pin: App)",
+    "gate — menu launchers consult workspaceSurfaces(path, undefined)[launcher] (pin: App)",
   "components/workspace/RightPanelHost.tsx":
     "gate — every OUT mount / launcher / file op (pins: RightPanelHost)",
   "state/useWorkspaceStatus.ts":
@@ -345,7 +345,7 @@ describe("workspaceSurfacesGuard — the gate pins", () => {
 
   it("App: the menu launchers consult the funnel before launching", () => {
     const c = code("App.tsx");
-    const gate = c.indexOf("!workspaceSurfaces(path)[launcher]");
+    const gate = c.indexOf("!workspaceSurfaces(path, undefined)[launcher]");
     expect(gate).toBeGreaterThan(-1);
     for (const call of [
       "openSublime(path)",

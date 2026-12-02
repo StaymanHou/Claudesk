@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { AGENT_CLAUDE } from "../../../state/agentCaps";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -75,6 +76,7 @@ describe("RightPanelHost → TerminalPane: onCopyFailed", () => {
           projectPath="/tmp/scratch/wp8-local"
           visible
           workspaceProfile={null}
+          workspaceAgent={AGENT_CLAUDE}
           collapsed={false}
           onCopyFailed={onCopyFailed}
         />,

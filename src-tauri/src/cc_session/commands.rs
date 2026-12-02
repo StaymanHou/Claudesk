@@ -300,19 +300,46 @@ pub fn cc_input(
 ///
 /// ⚠️ `async`, on a blocking worker: the remote preparation waits on ssh. The registry lock is NOT
 /// held across that wait.
+///
+/// M19 WP4 — `purpose` says what the bytes ARE: [`InjectPurpose::Workflow`] (a companion-workflow
+/// slash command: the skill row, auto-resume's `/session-restore`, Recycle, the supervisor) is
+/// REFUSED for a session whose agent lacks the `workflow` cap, before anything is prepared or
+/// written; [`InjectPurpose::Core`] (stock input any agent CLI accepts: the Prompt panel, the
+/// `clear` button) is never gated. The frontend defaults to `workflow`, so a caller that forgets
+/// the purpose fails CLOSED on a basic-tier agent.
 #[tauri::command]
-pub async fn cc_inject(app: AppHandle, session_id: String, data: String) -> Result<(), String> {
+pub async fn cc_inject(
+    app: AppHandle,
+    session_id: String,
+    data: String,
+    purpose: InjectPurpose,
+) -> Result<(), String> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data.as_bytes())
         .map_err(|e| format!("invalid base64 input: {e}"))?;
     crate::blocking::on_blocking_worker("injecting into the session", move || {
         let registry = app.state::<Registry>();
-        inject_bytes(&registry, &session_id, &bytes, |n| {
+        inject_bytes(&registry, &session_id, &bytes, purpose, |n| {
             crate::time_store::commands::record_keystroke_activity(&app, &session_id, n)
         })
     })
     .await
 }
+
+/// M19 WP4 — what an injection is, for `cc_inject`'s caps gate (wire: `"core"` / `"workflow"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InjectPurpose {
+    /// Stock input any agent CLI accepts (the Prompt panel's text, the `clear` button).
+    Core,
+    /// A companion-workflow command; needs the session agent's `workflow` cap.
+    Workflow,
+}
+
+/// The refusal a `workflow` injection into a capless agent's session returns (plain words; the
+/// caller's toast shows it).
+pub const WORKFLOW_INJECT_REFUSAL: &str =
+    "This agent has no workflow commands, so nothing was sent.";
 
 /// [`cc_inject`]'s body, split so a test drives it with a fake registry: prepare a remote pane
 /// (without the lock), write the bytes (under the lock), then `record(byte_count)`.
@@ -320,8 +347,21 @@ pub(crate) fn inject_bytes(
     registry: &Registry,
     session_id: &str,
     bytes: &[u8],
+    purpose: InjectPurpose,
     record: impl FnOnce(usize),
 ) -> Result<(), String> {
+    // M19 WP4 — the caps gate FIRST: a refused workflow injection prepares nothing and writes
+    // nothing. Asked through `agent_caps`, never by comparing the agent (the funnel rule).
+    let agent = registry
+        .lock()
+        .map_err(|_| "session registry lock poisoned".to_string())?
+        .agent_of(session_id)
+        .map_err(|e| e.to_string())?;
+    if purpose == InjectPurpose::Workflow
+        && agent.is_some_and(|a| !crate::agent::agent_caps(a).workflow)
+    {
+        return Err(WORKFLOW_INJECT_REFUSAL.to_string());
+    }
     let remote = registry
         .lock()
         .map_err(|_| "session registry lock poisoned".to_string())?
@@ -579,14 +619,71 @@ mod tests {
         let registry: Registry = std::sync::Mutex::new(reg);
         let payload = b"\x1b[200~line one\nline two\x1b[201~\r";
         let mut recorded = None;
-        inject_bytes(&registry, &id, payload, |n| recorded = Some(n)).unwrap();
+        inject_bytes(&registry, &id, payload, InjectPurpose::Workflow, |n| {
+            recorded = Some(n)
+        })
+        .unwrap();
         assert_eq!(sent.lock().unwrap().as_slice(), payload);
         assert_eq!(recorded, Some(payload.len()));
 
         // An unknown session: an error, nothing recorded.
         let mut called = false;
-        assert!(inject_bytes(&registry, "cc-nope", b"x", |_| called = true).is_err());
+        assert!(
+            inject_bytes(&registry, "cc-nope", b"x", InjectPurpose::Core, |_| {
+                called = true
+            })
+            .is_err()
+        );
         assert!(!called);
+    }
+
+    #[test]
+    fn cc_inject_refuses_a_workflow_injection_into_an_agent_without_the_cap() {
+        // M19 WP4 — the caps gate. A `workflow` injection into an agy session writes NOTHING and
+        // records nothing; a `core` one (the Prompt panel, `clear`) goes through; both reach a
+        // Claude session (CC unchanged).
+        let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut reg = SessionRegistry::new();
+        let sink = std::sync::Arc::clone(&sent);
+        let agy = reg.insert_agy_for_test(move |_| Box::new(Capturing(sink)));
+        let cc_sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let cc_sink = std::sync::Arc::clone(&cc_sent);
+        let claude = reg.insert_for_test(move |_| Box::new(Capturing(cc_sink)));
+        let registry: Registry = std::sync::Mutex::new(reg);
+
+        let mut recorded = None;
+        let err = inject_bytes(
+            &registry,
+            &agy,
+            b"/restore\r",
+            InjectPurpose::Workflow,
+            |n| recorded = Some(n),
+        )
+        .unwrap_err();
+        assert_eq!(err, WORKFLOW_INJECT_REFUSAL);
+        assert!(sent.lock().unwrap().is_empty(), "nothing written");
+        assert_eq!(recorded, None, "nothing recorded");
+
+        inject_bytes(&registry, &agy, b"hello\r", InjectPurpose::Core, |_| {}).unwrap();
+        assert_eq!(sent.lock().unwrap().as_slice(), b"hello\r");
+
+        for purpose in [InjectPurpose::Workflow, InjectPurpose::Core] {
+            inject_bytes(&registry, &claude, b"x", purpose, |_| {}).unwrap();
+        }
+        assert_eq!(cc_sent.lock().unwrap().as_slice(), b"xx");
+    }
+
+    #[test]
+    fn inject_purpose_reads_the_wire_values() {
+        assert_eq!(
+            serde_json::from_str::<InjectPurpose>("\"core\"").unwrap(),
+            InjectPurpose::Core
+        );
+        assert_eq!(
+            serde_json::from_str::<InjectPurpose>("\"workflow\"").unwrap(),
+            InjectPurpose::Workflow
+        );
+        assert!(serde_json::from_str::<InjectPurpose>("\"prompt\"").is_err());
     }
 
     #[test]
@@ -613,7 +710,7 @@ mod tests {
             .join(" ");
         assert!(
             code.contains(
-                "inject_bytes(&registry, &session_id, &bytes, |n| { \
+                "inject_bytes(&registry, &session_id, &bytes, purpose, |n| { \
                  crate::time_store::commands::record_keystroke_activity(&app, &session_id, n) })"
             ),
             "cc_inject must pass inject_bytes a closure that records keystroke activity: {code}"

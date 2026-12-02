@@ -21,6 +21,7 @@ import { rowAffordances, type OpenIntent } from "./announceRow";
 import type { RecentProject } from "./ProjectPicker";
 import { isRemoteRow, pathLineFor } from "./remoteRow";
 import { shortHost } from "../../state/workspaceSurfaces";
+import type { AgentAvailability } from "../../state/agentCaps";
 
 // Label shown for a project row: prefer the display name, fall back to the path.
 function labelFor(project: RecentProject): string {
@@ -41,6 +42,10 @@ export interface PickerRowProps {
   onModelCommitted: (projectPath: string, model: string | null) => void;
   onProfileCommitted: (projectPath: string, profile: string | null) => void;
   onDriveModeCommitted: (projectPath: string, mode: DriveMode | null) => void;
+  /** M19 WP4 Phase 2 — which agents' CLIs are usable, read ONCE by the picker. */
+  agentAvailability: AgentAvailability;
+  /** M19 WP4 Phase 2 — a persisted agent change (the stored value; `null` = the default). */
+  onAgentCommitted: (projectPath: string, agent: string | null) => void;
 }
 
 export function PickerRow({
@@ -54,6 +59,8 @@ export function PickerRow({
   onModelCommitted,
   onProfileCommitted,
   onDriveModeCommitted,
+  agentAvailability,
+  onAgentCommitted,
 }: PickerRowProps) {
   // M17 WP2 — a row whose CC session runs on another Mac. Its path line is the REMOTE path (never
   // its `ssh://` key), its marker names the short host, and it has no profile line (profiles are
@@ -244,6 +251,11 @@ export function PickerRow({
                 profile={r.profile ?? null}
                 profiles={profiles}
                 remote={remote}
+                agent={r.agent ?? null}
+                agentAvailability={agentAvailability}
+                locked={isOpen}
+                onAgentCommitted={onAgentCommitted}
+                pendingResume={announceMap[r.project_path] === "continue"}
                 onProfileCommitted={onProfileCommitted}
                 onCommitted={onModelCommitted}
                 onDriveModeCommitted={onDriveModeCommitted}

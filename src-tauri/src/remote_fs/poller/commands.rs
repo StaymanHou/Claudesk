@@ -30,12 +30,14 @@ struct AppEnv {
 impl PollEnv for AppEnv {
     /// The funnel for `host`'s rows: a remote row has no profile, and M18 WP4 adds the host's
     /// cached substrate (no workflow system there, or not yet probed → no Docs, so no listing).
+    /// M19 WP4: and the absent-key agent, the only kind a remote row can run (§A invariant).
     fn gate_on(&self, host: &str) -> bool {
         crate::config_store::profiles::workflow_applicable(
             crate::config_store::settings::read_workflow_features_enabled(&self.data_dir)
                 .unwrap_or(false),
             None,
             crate::config_store::profiles::HostInput::Remote(&self.links.substrate(host)),
+            crate::agent::Agent::for_absent_key(),
         )
     }
 

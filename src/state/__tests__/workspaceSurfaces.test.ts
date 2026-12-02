@@ -8,6 +8,7 @@ import {
   workspaceSurfaces,
   type WorkspaceSurfaces,
 } from "../workspaceSurfaces";
+import { AGENT_AGY, AGENT_CLAUDE } from "../agentCaps";
 
 // M17 WP6 (AC-1) — the workspace-kind funnel.
 
@@ -16,7 +17,7 @@ const LOCAL = "/Users/me/proj";
 
 describe("workspaceSurfaces", () => {
   it("a remote key makes every listed surface absent", () => {
-    const s = workspaceSurfaces(REMOTE);
+    const s = workspaceSurfaces(REMOTE, AGENT_CLAUDE);
     const present = (Object.keys(s) as (keyof WorkspaceSurfaces)[]).filter(
       (k) => s[k],
     );
@@ -24,9 +25,33 @@ describe("workspaceSurfaces", () => {
   });
 
   it("a local key makes every surface present", () => {
-    const s = workspaceSurfaces(LOCAL);
+    const s = workspaceSurfaces(LOCAL, AGENT_CLAUDE);
     expect(Object.values(s).every((v) => v === true)).toBe(true);
     expect(s).toBe(LOCAL_SURFACES);
+  });
+
+  // M19 WP4 — the agent input (`arch/agent-clis.md` §E).
+  it("a local basic-tier (agy) workspace keeps the whole IDE half and loses only the CC tier", () => {
+    const s = workspaceSurfaces(LOCAL, AGENT_AGY);
+    const absent = (Object.keys(s) as (keyof WorkspaceSurfaces)[]).filter(
+      (k) => !s[k],
+    );
+    expect(absent.sort()).toEqual(["supervisor", "turnJump"]);
+    expect(Object.isFrozen(s)).toBe(true);
+  });
+
+  it("an unknown agent (undefined) fails closed on the CC tier only", () => {
+    expect(workspaceSurfaces(LOCAL, undefined)).toEqual(
+      workspaceSurfaces(LOCAL, AGENT_AGY),
+    );
+  });
+
+  it("a remote key wins over the agent", () => {
+    for (const agent of [AGENT_CLAUDE, AGENT_AGY, undefined] as const) {
+      expect(workspaceSurfaces(REMOTE, agent)).toEqual(
+        workspaceSurfaces(REMOTE, AGENT_CLAUDE),
+      );
+    }
   });
 
   it("names the surfaces the spec lists (a dropped field fails here, not silently)", () => {

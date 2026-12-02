@@ -89,7 +89,7 @@ export function useWorkspaceStatus(
           console.error(`workspace_deregister failed for ${projectPath}:`, err);
         });
         // M17 WP7 — stop whichever watches it: the local watcher, or the remote poller.
-        const stopCmd = workspaceSurfaces(projectPath).fsWatch
+        const stopCmd = workspaceSurfaces(projectPath, undefined).fsWatch
           ? "workspace_watch_stop"
           : "remote_poll_stop";
         void invoke(stopCmd, { workspaceId: id }).catch((err) => {
@@ -115,7 +115,7 @@ export function useWorkspaceStatus(
         // backend refuses it). The remote poller watches it instead, emitting the same `fs-change`.
         // This SUBSCRIBES it paused: it is polled only while its Docs panel is on screen
         // (`remoteDocsCatchUp.ts`), and the backend reads the workflow gate on every tick.
-        const startCmd = workspaceSurfaces(ws.project_path).fsWatch
+        const startCmd = workspaceSurfaces(ws.project_path, undefined).fsWatch
           ? "workspace_watch_start"
           : "remote_poll_start";
         void invoke(startCmd, {

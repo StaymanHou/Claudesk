@@ -14,9 +14,13 @@
 // Mirrors `config_store::profiles::{is_default_reference, workflow_applicable}` in Rust, row for
 // row — the two truth tables are asserted separately and must be changed together. M18 WP4: the
 // third input is the HOST (`HostInput`, ./hostSubstrate.ts): local, or a remote host's substrate.
+// M19 WP4: the FOURTH is the AGENT (`arch/agent-clis.md` §E): `agentCaps(agent).workflow` is
+// ANDed in, so every gated workflow surface disappears for a basic-tier agent (`agy`) through this
+// funnel, with no per-site check. An unknown agent (`undefined`) is NOT applicable.
 
 import { invoke } from "@tauri-apps/api/core";
 import type { HostInput } from "./hostSubstrate";
+import { agentCaps, type Agent } from "./agentCaps";
 
 /** The built-in profile's name (Rust `profiles::DEFAULT_PROFILE`). */
 export const DEFAULT_PROFILE = "default";
@@ -60,8 +64,23 @@ export function isWorkflowApplicable(
   gateOn: boolean,
   reference: ProfileReference,
   host: HostInput,
+  agent: Agent | undefined,
 ): boolean {
-  return gateOn && isDefaultProfile(reference) && isHostApplicable(host);
+  return (
+    gateOn &&
+    isDefaultProfile(reference) &&
+    isHostApplicable(host) &&
+    isAgentApplicable(agent)
+  );
+}
+
+/**
+ * M19 WP4 — the agent half of the funnel: a KNOWN agent whose caps include the workflow layer.
+ * ⚠️ `undefined` (not yet read, or an unknown stored value) fails closed, like the profile and
+ * the host. Asked through `agentCaps`, never by comparing the agent.
+ */
+function isAgentApplicable(agent: Agent | undefined): boolean {
+  return agent !== undefined && agentCaps(agent).workflow;
 }
 
 /** The host half of the funnel: local, or a substrate that is present (Managed / Developer). */
@@ -80,10 +99,13 @@ export function isWorkflowHostBlocked(
   gateOn: boolean,
   reference: ProfileReference,
   host: HostInput,
+  agent: Agent | undefined,
 ): boolean {
   return (
     gateOn &&
     isDefaultProfile(reference) &&
+    // M19 WP4 — "would apply here" includes the agent: a basic-tier agent never gets the note.
+    isAgentApplicable(agent) &&
     host !== "local" &&
     !isHostApplicable(host)
   );

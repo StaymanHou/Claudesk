@@ -392,7 +392,7 @@ describe("the component's structure (source guards — STRUCTURE only, never run
     //
     // So: the third argument must be the `intent` VARIABLE. A literal fails.
     expect(code).toMatch(
-      /onOpen\(\s*projectPath,\s*actionForIntent\(action,\s*intent\),\s*intent,?\s*\)/,
+      /onOpen\(\s*projectPath,\s*actionForIntent\(action,\s*intent\),\s*intent,\s*rowAgent,?\s*\)/,
     );
     expect(code).not.toMatch(
       /onOpen\(\s*projectPath,\s*actionForIntent\([^)]*\),\s*"(fire|no-fire)"/,
@@ -518,7 +518,9 @@ describe("the component's structure (source guards — STRUCTURE only, never run
     // flag is set (re-picking a folder already in recents), and the ARGV arm is resolved in the
     // backend from that flag, so `null` alone would have let "Open Folder…" resume. The test's
     // intent ("this door never auto-fires") is unchanged; what it takes to satisfy it grew.
-    expect(code).toMatch(/onOpen\(picked,\s*null,\s*"no-fire"\)/);
+    expect(code).toMatch(
+      /onOpen\(picked,\s*null,\s*"no-fire",\s*readAgent\(added\.agent\)\)/,
+    );
   });
 
   it("BOTH auto-resume arms are suppressed on the Open Folder… path (P4.6)", () => {

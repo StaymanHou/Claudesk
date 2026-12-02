@@ -87,7 +87,12 @@ describe("the clear button", () => {
       expect(sends).toEqual([
         {
           cmd: "cc_inject",
-          args: { sessionId: "cc-1", data: slashCommandPayload("/clear") },
+          // M19 WP4 — `core`: `clear` is a stock command every agent has, never gated.
+          args: {
+            sessionId: "cc-1",
+            data: slashCommandPayload("/clear"),
+            purpose: "core",
+          },
         },
       ]);
     },

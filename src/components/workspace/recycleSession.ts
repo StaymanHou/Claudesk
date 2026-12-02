@@ -327,7 +327,7 @@ async function awaitCompletion(
 ): Promise<RecycleState | "aborted"> {
   const { workspaceId, projectPath, onProgress, signal } = inputs;
   // A remote project has no local watcher (`workspaceSurfaces`): see the `Stop` handler below.
-  const remote = !workspaceSurfaces(projectPath).fsWatch;
+  const remote = !workspaceSurfaces(projectPath, undefined).fsWatch;
   let state = initialRecycleState();
 
   return new Promise<RecycleState | "aborted">((resolve) => {

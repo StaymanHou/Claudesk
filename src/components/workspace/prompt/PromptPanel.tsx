@@ -298,6 +298,8 @@ export function PromptPanel({
         plan.command,
         plan.label,
         plan.buildPayload,
+        // M19 WP4 — the operator's own text: stock input any agent accepts, never gated.
+        "core",
       ).then((refusal) => {
         if (refusal !== null)
           onSendFailureRef.current?.(promptInjectFailure(refusal.reason));

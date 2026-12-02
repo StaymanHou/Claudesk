@@ -56,7 +56,7 @@
 // working. These buttons are clicks, not chords; `⌘⇧`+digit is reserved for filmstrip
 // switching anyway.
 
-import { injectCommand } from "./autoResumeFire";
+import { injectCommand, type InjectPurpose } from "./autoResumeFire";
 import { skillInjectFailure } from "./injectFailure";
 
 /**
@@ -174,6 +174,11 @@ export async function fireSkillCommand(
   sessionId: string,
   command: string,
   onFailure?: (toast: string) => void,
+  /**
+   * M19 WP4 — `"workflow"` for the skill row (the default: gated by the session agent's caps);
+   * `"core"` for the ungated `clear` button, a stock command a basic-tier agent also has.
+   */
+  purpose: InjectPurpose = "workflow",
 ): Promise<void> {
   // ⚠️ The `"skill-button"` label is load-bearing, not cosmetic. It prefixes the `console.warn`
   // diagnostic, and `injectCommand` defaults that prefix to `auto-resume`. Without the label every
@@ -185,7 +190,13 @@ export async function fireSkillCommand(
   // remote pane that never gets ready REFUSES the injection (`cc_inject`), and a refusal that
   // reached only the console read as "the button did nothing". The toast shows the backend's
   // own reason (`skillInjectFailure`).
-  const refusal = await injectCommand(sessionId, command, "skill-button");
+  const refusal = await injectCommand(
+    sessionId,
+    command,
+    "skill-button",
+    undefined,
+    purpose,
+  );
   if (refusal !== null)
     onFailure?.(skillInjectFailure(command, refusal.reason));
 }

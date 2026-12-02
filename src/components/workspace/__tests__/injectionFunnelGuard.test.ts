@@ -75,3 +75,53 @@ describe("the injection funnel (M17 WP3)", () => {
     expect(body).not.toMatch(/invoke\(\s*"cc_input"/);
   });
 });
+
+// M19 WP4 — the PURPOSE every injection carries to `cc_inject`'s caps gate. `"core"` (never gated)
+// is reserved for stock input every agent accepts: the Prompt panel's text and the `clear`
+// button. Anything else injects with the `"workflow"` default, which the backend refuses for an
+// agent without the `workflow` cap (agy). A skill-row, Recycle, auto-resume or supervisor send
+// marked `"core"` would type a slash command into an agent that cannot run it.
+describe("the injection purpose (M19 WP4)", () => {
+  /** Production files whose code passes the `"core"` purpose to an injection call. */
+  function corePassers(): string[] {
+    return (
+      sourceFiles()
+        .filter((f) => {
+          const c = code(readFileSync(f, "utf8"));
+          return (
+            /(injectCommand|fireSkill|fireSkillCommand)\(/.test(c) &&
+            /["']core["']/.test(c)
+          );
+        })
+        .map((f) => relative(SRC, f))
+        // The module that DEFINES `InjectPurpose` spells `"core"` in the type; it passes nothing.
+        .filter((f) => f !== "components/workspace/autoResumeFire.ts")
+        .sort()
+    );
+  }
+
+  it('only the Prompt panel and the workspace\'s clear button pass "core"', () => {
+    expect(corePassers()).toEqual([
+      "components/workspace/Workspace.tsx",
+      "components/workspace/prompt/PromptPanel.tsx",
+    ]);
+  });
+
+  it('in Workspace, "core" rides ONLY the clear button\'s fire', () => {
+    const ws = code(
+      readFileSync(join(SRC, "components/workspace/Workspace.tsx"), "utf8"),
+    ).replace(/\s+/g, "");
+    expect(ws.match(/["']core["']/g)).toHaveLength(1);
+    expect(ws).toContain('fireSkill(CLEAR_COMMAND,"core")');
+  });
+
+  it('injectCommand defaults the purpose to "workflow" (a forgotten caller fails closed)', () => {
+    const src = code(
+      readFileSync(join(SRC, "components/workspace/autoResumeFire.ts"), "utf8"),
+    ).replace(/\s+/g, "");
+    expect(src).toContain('purpose:InjectPurpose="workflow"');
+    expect(src).toMatch(
+      /invoke\("cc_inject",\{sessionId,data:buildPayload\(command\),purpose,?\}\)/,
+    );
+  });
+});

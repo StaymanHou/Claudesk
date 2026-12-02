@@ -16,6 +16,7 @@ import {
 } from "./workspace";
 import { viewFor, type AppView } from "./appView";
 import type { AutoResumeAction, OpenIntent } from "./predictAction";
+import type { Agent } from "./agentCaps";
 
 export interface WorkspaceListApi {
   workspaces: Workspace[];
@@ -30,6 +31,8 @@ export interface WorkspaceListApi {
     projectPath: string,
     pendingAction?: AutoResumeAction,
     openIntent?: OpenIntent,
+    /** M19 WP4 — the row's agent, carried onto the NEW workspace (`Workspace.agent`). */
+    agent?: Agent,
   ) => void;
   /** Promote an already-open workspace to center stage by id (M4 WP3 — filmstrip
    *  tile click + ⌘⇧+digit both route through this). No-op if id is unknown. */
@@ -52,8 +55,11 @@ export function useWorkspaceList(
       projectPath: string,
       pendingAction: AutoResumeAction = null,
       openIntent: OpenIntent = "fire",
+      agent?: Agent,
     ) => {
-      setState((s) => openReducer(s, projectPath, pendingAction, openIntent));
+      setState((s) =>
+        openReducer(s, projectPath, pendingAction, openIntent, agent),
+      );
     },
     [],
   );

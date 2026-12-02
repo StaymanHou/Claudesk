@@ -126,7 +126,8 @@ export interface CellLine {
  * bare `Default` under `Profile: original-dev` read as ambiguous. The drive-mode line keeps
  * its original rule (labelled only when unset).
  *
- * ⚠️ **Gate OFF still returns exactly ONE line from THIS function** — no drive-mode line: not a
+ * ⚠️ **Gate OFF still returns exactly ONE line from THIS function** (none when `modelOverride` is
+ * false, M19 WP4) — no drive-mode line: not a
  * reserved empty second line, not a disabled mode line, but absent, per the
  * `useWorkflowFeaturesEnabled` seam contract ("a gated surface must not exist when the gate is
  * off"). The profile line is rendered by the cell itself and is ungated (lite-IDE core).
@@ -137,12 +138,17 @@ export interface CellLine {
  * @param modelUnsetLabel the model's unset label, injected so this module does not import
  *   `modelOverride.ts` merely to read one constant (keeps the two features decoupled; the
  *   caller already imports both)
+ * @param modelOverride M19 WP4 — `agentCaps(agent).modelOverride` for the row's agent. When
+ *   false (a basic-tier agent such as `agy`, or an unknown agent) the model line does not exist:
+ *   the spawn ignores the override for that agent, so a line would promise an effect it never
+ *   has. ⚠️ REQUIRED, never defaulted: a forgotten caller must not fail OPEN and show it.
  */
 export function cellLines(
   model: string | null,
   mode: DriveMode | null,
   gateEnabled: boolean,
   modelUnsetLabel: string,
+  modelOverride: boolean,
 ): readonly CellLine[] {
   const modelUnset = model === null;
   // F-b — always prefixed (see the doc comment): a Profile: line now always sits above.
@@ -152,14 +158,16 @@ export function cellLines(
     isUnset: modelUnset,
   };
 
+  const modelLines: readonly CellLine[] = modelOverride ? [modelLine] : [];
+
   if (!gateEnabled) {
     // One line: the gated drive-mode line does not exist.
-    return [modelLine];
+    return modelLines;
   }
 
   const modeUnset = mode === null;
   return [
-    modelLine,
+    ...modelLines,
     {
       kind: "driveMode",
       text: modeUnset

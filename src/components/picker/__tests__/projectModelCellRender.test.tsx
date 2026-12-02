@@ -2,6 +2,7 @@
 //
 // ⚠️ Needed because the component reads browser globals through its hooks. Scoped per-file
 // rather than flipping the project default — same reasoning as `docsRender.test.tsx`.
+import { AGENT_AGY } from "../../../state/agentCaps";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -58,6 +59,8 @@ function renderCell(
   props: {
     seedModel?: string | null;
     seedDriveMode?: null;
+    /** M19 WP4 Phase 2 — the row's stored agent (absent = Claude Code). */
+    agent?: string | null;
   } = {},
 ) {
   const html = renderToStaticMarkup(
@@ -66,6 +69,7 @@ function renderCell(
       projectLabel="proj"
       seedModel={props.seedModel ?? null}
       seedDriveMode={props.seedDriveMode ?? null}
+      agent={props.agent ?? null}
     />,
   );
   return new JSDOM(`<!doctype html><body>${html}</body>`).window.document;
@@ -209,8 +213,14 @@ describe("every CSS class this cell's stylesheet styles is actually emitted", ()
     // is asserted against the SOURCE below rather than skipped, which is what a green here
     // would otherwise quietly mean.
     const emitted = new Set<string>();
-    for (const seedModel of [null, "opus"]) {
-      const doc = renderCell({ seedModel });
+    // M19 WP4 Phase 2: an `agy` row with no availability read renders its agent line READ-ONLY
+    // (`is-readonly`), the state that class styles.
+    for (const props of [
+      { seedModel: null },
+      { seedModel: "opus" },
+      { seedModel: null, agent: AGENT_AGY },
+    ]) {
+      const doc = renderCell(props);
       for (const el of doc.querySelectorAll("[class]")) {
         for (const c of el.className.split(/\s+/))
           if (c.startsWith("is-")) emitted.add(c);

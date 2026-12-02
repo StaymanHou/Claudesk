@@ -312,6 +312,8 @@ pub fn run() {
         })
         // WP7: the live CC sessions live here, reachable from the cc_* commands.
         .manage(Mutex::new(SessionRegistry::new()))
+        // M19 WP4 — which agent CLIs are usable, resolved once (warmed at `.setup()` below).
+        .manage(std::sync::Arc::new(agent::availability::AgentAvailability::default()))
         // M5 WP5 Phase 2 (rework): the PiP auto-summon debounce bookkeeping (just the
         // pending-summon token; the regime is the persisted PipMode, read fresh). Mutated
         // by pip_set_mode + the main-window focus handler; read by the debounce timer.
@@ -344,6 +346,17 @@ pub fn run() {
             // and set it process-wide — MUST run before any spawn below. Best-effort:
             // a capture failure leaves the inherited PATH untouched.
             env_path::apply_login_path_to_process();
+            // M19 WP4 — warm the agent-availability cache on a worker, now that PATH is the
+            // login shell's: the probe execs `<cli> --version`, which must never run on the main
+            // thread, and the picker's one read then usually finds it resolved.
+            {
+                let availability = std::sync::Arc::clone(
+                    &app.state::<std::sync::Arc<agent::availability::AgentAvailability>>(),
+                );
+                std::thread::spawn(move || {
+                    availability.get_or_resolve();
+                });
+            }
             // Native application menu (the menu bar). Build + set app-wide (macOS
             // ignores per-window menus). A failure is surfaced, never swallowed — the
             // app would fall back to no/default menu, which we want to see in logs.
@@ -567,6 +580,7 @@ pub fn run() {
             config_store::commands::profile_adoption_suggestions,
             config_store::commands::set_project_profile,
             config_store::commands::project_set_agent,
+            agent::availability::agent_availability,
             config_store::commands::project_get_profile,
             // F-b Phase 5: the New-profile wizard + Delete-to-Trash.
             config_store::commands::profile_wizard_defaults,

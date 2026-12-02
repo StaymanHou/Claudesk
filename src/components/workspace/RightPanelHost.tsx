@@ -65,6 +65,7 @@ import {
   isWorkflowApplicable,
   type ProfileReference,
 } from "../../state/workflowApplicable";
+import type { Agent } from "../../state/agentCaps";
 import { useHostSubstrate } from "../../state/useHostSubstrate";
 import { usePipMode, setPipModeOptimistic } from "../../state/usePipMode";
 // M11 WP3 — LAZY, for the same reason as DiffPanel/ProjectSearch above
@@ -217,6 +218,13 @@ interface RightPanelHostProps {
    * of the two defaults, and neither is safe to assume.
    */
   workspaceProfile: ProfileReference;
+  /**
+   * M19 WP4 — the agent CLI this workspace runs (`Workspace.agent`, from the row at open time),
+   * the second input of `workspaceSurfaces` and the fourth of `isWorkflowApplicable`. `undefined`
+   * (only a harness with no row) fails closed in both. ⚠️ REQUIRED for the same reason as
+   * `workspaceProfile`.
+   */
+  workspaceAgent: Agent | undefined;
 }
 
 export function RightPanelHost({
@@ -232,6 +240,7 @@ export function RightPanelHost({
   registerDirtyProbe,
   terminalPaneRef,
   workspaceProfile,
+  workspaceAgent,
 }: RightPanelHostProps) {
   // WP12 — open files live in PER-PANE TAB STRIPS (EditorSplit owns the pane model;
   // each pane has its own tab strip + open-file set). The open seams (finder, tree,
@@ -385,7 +394,7 @@ export function RightPanelHost({
   useEffect(() => {
     // M17 WP6 — no local watcher runs for a remote workspace (`useWorkspaceStatus` skips
     // `workspace_watch_start`), and its tree/editor are absent, so there is nothing to refresh.
-    if (!workspaceSurfaces(projectPath).fsWatch) return;
+    if (!workspaceSurfaces(projectPath, undefined).fsWatch) return;
     let unlisten: (() => void) | undefined;
     let cancelled = false;
     // The `cancelled`-flag guard is the StrictMode async-listen lesson: the effect's
@@ -506,6 +515,7 @@ export function RightPanelHost({
     useWorkflowFeaturesEnabled(),
     workspaceProfile,
     workspaceHost,
+    workspaceAgent,
   );
 
   // Latest-ref so the capture-phase keydown listener — registered once on [visible] with
@@ -522,7 +532,7 @@ export function RightPanelHost({
   // site below consults this and renders / does NOTHING when its surface is absent. It sits BESIDE
   // the gate above, never inside it (no gate read flows through it). Mirrored into a ref for the
   // capture-phase keydown listener, like the gate.
-  const surfaces = workspaceSurfaces(projectPath);
+  const surfaces = workspaceSurfaces(projectPath, workspaceAgent);
   const surfacesRef = useRef(surfaces);
   useEffect(() => {
     surfacesRef.current = surfaces;

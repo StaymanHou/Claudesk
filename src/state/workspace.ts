@@ -1,4 +1,5 @@
 import type { AutoResumeAction, OpenIntent } from "./predictAction";
+import { defaultAgent, type Agent } from "./agentCaps";
 // WP5 — Workspace data model + WorkspaceList state.
 //
 // The WorkspaceList holds an ARRAY of workspaces and tracks a focused id.
@@ -78,6 +79,22 @@ export interface Workspace {
    * Defaults to `"fire"` so every pre-M12 caller (the dev seam, tests, the mock) is unchanged.
    */
   open_intent: OpenIntent;
+  /**
+   * M19 WP4 — the agent CLI this workspace runs (`arch/agent-clis.md` §E), carried FROM THE ROW AT
+   * OPEN TIME so the two funnels that take it (`workspaceSurfaces`, `isWorkflowApplicable`) read
+   * it synchronously: no IPC, and a Claude Code workspace's CC-tier surfaces (the turn jump) are
+   * present on its first paint.
+   *
+   * ⚠️ Fixed for the workspace's life. A respawn re-reads `projects.json`, so the row must not
+   * change while the workspace is open: the picker's agent line is read-only for an open project
+   * (WP4 Phase 2, D2). The picker refuses to open a row whose stored agent is unknown, so this is
+   * always a known agent.
+   *
+   * ⚠️ Threaded through the `onOpen` chain, which is arity-sensitive: a handler declaring fewer
+   * parameters type-checks and silently drops the trailing ones (`pickerOnOpenArity.test.ts`
+   * pins `agent` at every link).
+   */
+  agent: Agent;
 }
 
 /** Derive a human-friendly name from a project path (last path segment). */
@@ -134,6 +151,8 @@ export function makeWorkspace(
     // silently suppress auto-resume for every caller that omitted it — a feature that stops
     // working with no error, which is the failure direction WP1's verdict warns about.
     open_intent: "fire",
+    // M19 WP4 — the absent-key agent, for every caller with no row (the dev seed seam, tests).
+    agent: defaultAgent(),
     ...overrides,
   };
 }
@@ -165,6 +184,7 @@ export function openWorkspace(
   projectPath: string,
   pendingAction: AutoResumeAction = null,
   openIntent: OpenIntent = "fire",
+  agent: Agent = defaultAgent(),
 ): WorkspaceListState {
   const key = canonicalizeProjectPath(projectPath);
   const existing = state.workspaces.find(
@@ -185,6 +205,7 @@ export function openWorkspace(
   const ws = makeWorkspace(projectPath, {
     pending_action: pendingAction,
     open_intent: openIntent,
+    agent,
   });
   return { workspaces: [...state.workspaces, ws], focusedId: ws.id };
 }

@@ -31,7 +31,16 @@ real chronology.
 
 ## pnpm verify:auto
 
-- **Last:** 55s (2026-12-02, m19-wp3-agy-session Phase 3 verify-codify (full), EXIT=0)
+- **Last:** 57s (2026-12-02, m19-wp4-agy-surfaces-picker Phase 3 verify-codify (full, last phase), EXIT=0)
+- **Prior:** 59s (2026-12-02, m19-wp4-agy-surfaces-picker Phase 3 build-end gate, EXIT=0)
+- **Prior:** 46s (2026-12-02, m19-wp4-agy-surfaces-picker Phase 2 verify-codify (full), EXIT=0)
+- **Prior:** 52s (2026-12-02, m19-wp4-agy-surfaces-picker Phase 2 re-verify #2 gate, EXIT=0)
+- **Prior:** 60s (2026-12-02, m19-wp4-agy-surfaces-picker Phase 2 back-loop #1 gate, EXIT=0)
+- **Prior:** 62s (2026-12-02, m19-wp4-agy-surfaces-picker Phase 2 build-end gate, EXIT=0)
+- **Prior:** 54s (2026-12-02, m19-wp4-agy-surfaces-picker Phase 1 verify-codify (full), EXIT=0)
+- **Prior:** 47s (2026-12-02, m19-wp4-agy-surfaces-picker Phase 1 verify-auto, EXIT=0)
+- **Prior:** 55s (2026-12-02, m19-wp4-agy-surfaces-picker Phase 1 build-end gate, EXIT=0)
+- **Prior:** 55s (2026-12-02, m19-wp3-agy-session Phase 3 verify-codify (full), EXIT=0)
 - **Prior:** 55s (2026-12-02, m19-wp3-agy-session Phase 3 verify-auto, EXIT=0)
 - **Prior:** 52s (2026-12-02, m19-wp3-agy-session Phase 2 verify-codify (full), EXIT=0)
 - **Prior:** 50s (2026-12-02, m19-wp3-agy-session Phase 2 verify-auto after the flag-restore back-loop, EXIT=0)

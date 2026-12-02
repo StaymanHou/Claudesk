@@ -1,7 +1,7 @@
 ---
 stage: design-priors
 state: active
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 # Design Priors — Claudesk
@@ -396,3 +396,37 @@ A basic-tier agent gets **good-enough** versions of what is in scope, not parity
 **Why (operator-stated, 2026-12-01 grilling, on whether a dot missing "awaiting input" should ship):** *"partial dot is acceptable in this case. it's better than nothing for something that I don't use that often."* The gap with the inferred why: the operator's why is about **usage frequency setting the quality bar** (rarely used → "better than nothing" wins), not only about the cost of generalizing. It argues for partial versions of in-scope surfaces, where the inferred why argued only for keeping things out of scope.
 
 **Origin:** the `/product-vision` revisit, 2026-12-01. The operator asked for `agy` support in the left panel: *"no need for the workflow system feature, nor many features primarily targeting claude code. just basics."* They then picked "CC-first, others basic" over "agy as a single exception" and "agent-agnostic", and "research hooks; else no dot" for status. Amends: [[a-workspace-is-its-cc-session]]. Related: [[set-a-spawn-time-choice-where-the-spawn-is-chosen]] (the agent is a picker-row setting), [[gate-substrate-dependent-feature-class-behind-default-off-opt-in]].
+
+## a-choice-that-decides-relevance-leads-and-resets-its-dependents
+
+**Axis:** information architecture + dependency between settings (ordering, and what a change does to the settings below it)
+
+**Lean:** When one setting decides whether other settings apply at all, it is the **root**: it comes **first** in the stack, and changing it **resets** the settings it makes irrelevant. A root choice is **never blocked** by a dependent one.
+
+**Decision rule:** for two settings on the same surface, ask **"does the value of A decide whether B exists or means anything?"**
+- **Yes** → A comes first; picking an A value that makes B irrelevant clears B (in the same write), and the UI does not disable A's options because of B.
+- **No** (independent settings) → order by the usual reading order; neither resets the other.
+
+**Why (⚠️ INFERRED; approved as proposed by the operator 2026-12-02, why not yet sharpened; directional + overridable):** the root choice is the question answered first. A dependent setting holding the root hostage inverts that, and "disabled because of something below it" reads as the UI fighting you.
+
+**Why (operator-stated, 2026-12-02):** *"it determines if the other 3 are relevant or not in the first place"* (the order) and *"the agent pick will determine the profile being offered … switching to agy means the whole profile option would be gone"* (the reset).
+
+**Origin:** M19 WP4 Phase 2 verify-human (2026-12-02). The picker cell shipped the agent line LAST, with `agy` disabled on a non-default-profile row ("needs the default profile"). The operator moved the agent line first and replaced the disabled option with a profile reset on the switch. Related: [[set-a-spawn-time-choice-where-the-spawn-is-chosen]] (all four lines are spawn-time choices on the picker row), [[cc-first-other-agents-basic]] (the agent is what decides which CC-only settings exist), [[explicit-selectable-mode-over-inferred-mode]].
+
+## confirm-before-an-irreversible-loss
+
+**Axis:** destructive-action safety (when a click needs a confirmation)
+
+**Lean:** An action that **deletes or resets something the user cannot easily get back** always asks first. The prompt names **exactly what will be lost**, and the safe choice (Cancel) is the default. An action that loses nothing does **not** ask: no confirmation for its own sake.
+
+**Decision rule:** before an action writes, ask **"after this, is anything gone that the user could not restore with one obvious step?"**
+- **Yes** (a setting reset, a pending resume dropped, a file deleted) → confirm, naming each loss in plain words; Cancel is focused and is what Esc means; Cancel changes nothing.
+- **No** (the value is kept, only hidden; or the action is trivially reversible) → act at once.
+- Compute the losses for THIS action and THIS row; never a blanket "are you sure?".
+
+**Why (operator-stated, 2026-12-02):** *"if an action is going to delete something and can't be easily undone, a confirmation is needed always"* — raised as *"to prevent user accidentally picking agy and end up dropping / lossing settings and project state"*.
+
+**Boundary with [[explicit-action-keeps-its-meaning-passive-event-preserves-work]] (complementary, operator-approved 2026-12-02):** that prior forbids a confirmation added *just because the context is new*; this one requires one *whenever the action destroys something irreversible*. Together: no ceremony for its own sake, and always a guard on an irreversible loss.
+
+**Origin:** M19 WP4 Phase 2 verify-human (2026-12-02). After the agent switch was made to reset a non-default profile and clear the row's pending `↻ continue`, the operator asked for a confirmation. Built as `agentSwitchLosses` / `agentSwitchSpec` (`src/components/picker/agentLine.ts`). Related: [[a-choice-that-decides-relevance-leads-and-resets-its-dependents]] (the reset this guards), [[paired-actions-need-paired-affordances]].
+

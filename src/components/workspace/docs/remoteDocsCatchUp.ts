@@ -109,7 +109,7 @@ export function useRemoteDocsPolling({
   onScreen: boolean;
   onNotice?: (n: DocsNotice) => void;
 }): void {
-  const remote = !workspaceSurfaces(projectPath).fsWatch;
+  const remote = !workspaceSurfaces(projectPath, undefined).fsWatch;
   // Latest-ref, so a new callback identity never re-runs the activation.
   const noticeRef = useRef(onNotice);
   useEffect(() => {

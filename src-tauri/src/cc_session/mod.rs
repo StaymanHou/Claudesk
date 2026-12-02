@@ -745,24 +745,12 @@ fn resolve_resume_arm(intent: OpenIntent, consume: impl FnOnce() -> bool) -> Res
 /// - no data dir, or an UNREADABLE / unparseable `projects.json` → the absent-key agent (Claude).
 ///   Nothing names an agent we can see, and a broken list already shows an empty picker: the
 ///   profile read's posture ([`resolve_spawn_profile`]).
-/// - a readable row naming an agent this build does not know → **refuse**, naming the value and
-///   the agents that would work. Never run a different agent than the row names.
-fn resolve_spawn_agent(
-    read: Option<Result<Agent, crate::config_store::ConfigError>>,
-) -> Result<Agent, CcError> {
-    use crate::config_store::ConfigError;
-    let absent = || {
-        Agent::from_stored(None).map_err(|e| CcError::Agent(format!("unknown agent \"{}\"", e.0)))
-    };
+/// - a readable row → its agent by the read rule. M19 WP4 (operator ruling): a value this build
+///   does not know reads as Claude Code there ([`Agent::from_stored`]), so it is no refusal here.
+fn resolve_spawn_agent(read: Option<Result<Agent, crate::config_store::ConfigError>>) -> Agent {
     match read {
-        None => absent(),
-        Some(Ok(agent)) => Ok(agent),
-        Some(Err(ConfigError::UnknownAgent(value))) => Err(CcError::Agent(format!(
-            "This project is set to run the agent \"{value}\", which this version of Claudesk \
-             does not know (it knows {}). Nothing was started.",
-            crate::agent::known_agents()
-        ))),
-        Some(Err(_)) => absent(),
+        Some(Ok(agent)) => agent,
+        None | Some(Err(_)) => Agent::from_stored(None),
     }
 }
 
@@ -855,10 +843,13 @@ fn resolve_profile_spawn_env(
     >,
     profile: Option<&SpawnProfile>,
     host: crate::config_store::profiles::HostInput<'_>,
+    agent: Agent,
 ) -> ResolvedCcSpawnEnv {
     let reference = profile.map(|p| p.name.as_str());
     let gate_read = gate_read.map(|read| {
-        read.map(|gate| crate::config_store::profiles::workflow_applicable(gate, reference, host))
+        read.map(|gate| {
+            crate::config_store::profiles::workflow_applicable(gate, reference, host, agent)
+        })
     });
     let mut resolved = resolve_cc_spawn_env(gate_read, mode_read);
     if let Some(p) = profile {
@@ -896,7 +887,7 @@ fn resolve_agent_spawn_env(
     let workflow = agent_caps(agent).workflow;
     let gate_read = gate_read.filter(|_| workflow).map(|read| read());
     let mode_read = mode_read.filter(|_| workflow).map(|read| read());
-    let mut resolved = resolve_profile_spawn_env(gate_read, mode_read, profile, host);
+    let mut resolved = resolve_profile_spawn_env(gate_read, mode_read, profile, host, agent);
     if let (Some(var), Some(sock)) = (agent.cli().hook_socket_env, hook_socket) {
         resolved
             .env
@@ -1874,6 +1865,10 @@ struct RegisteredSession {
     /// M17 WP3 — a REMOTE session's handle (`None` locally): what `cc_inject` needs to prepare
     /// its pane, and its host, for the per-host cap ([`RemoteExit::host`]).
     remote: Option<RemoteExit>,
+    /// M19 WP4 — the agent CLI this session SPAWNED (`resolve_spawn_agent`'s answer), read by
+    /// `cc_inject`'s caps gate ([`SessionRegistry::agent_of`]). `None` for the login-shell pane:
+    /// it runs no agent, so no agent's caps apply to it.
+    agent: Option<Agent>,
 }
 
 /// M18 WP2 — the permission posture a session STARTED CC with, which decides whether CC can open
@@ -1944,8 +1939,23 @@ impl SessionRegistry {
                 drive_mode: None,
                 profile: None,
                 remote: None,
+                agent: Some(Agent::Claude),
             },
         );
+        id
+    }
+
+    /// Test-only, visible to `commands.rs`'s tests: register a fake local session running a
+    /// basic-tier agent (no `workflow` cap), for `cc_inject`'s caps gate.
+    #[cfg(test)]
+    pub(crate) fn insert_agy_for_test(
+        &mut self,
+        make: impl FnOnce(String) -> Box<dyn CcSession>,
+    ) -> String {
+        let id = self.insert(make);
+        if let Some(s) = self.sessions.get_mut(&id) {
+            s.agent = Some(Agent::Agy);
+        }
         id
     }
 
@@ -1970,6 +1980,7 @@ impl SessionRegistry {
                 drive_mode: None,
                 profile: None,
                 remote: Some(RemoteExit::for_test(host)),
+                agent: Some(Agent::Claude),
             },
         );
     }
@@ -1979,6 +1990,15 @@ impl SessionRegistry {
         self.sessions
             .get(id)
             .map(|s| s.remote.clone())
+            .ok_or_else(|| CcError::UnknownSession(id.to_string()))
+    }
+
+    /// M19 WP4 — the agent session `id` spawned (`None` for the login-shell pane), for
+    /// `cc_inject`'s caps gate.
+    pub fn agent_of(&self, id: &str) -> Result<Option<Agent>, CcError> {
+        self.sessions
+            .get(id)
+            .map(|s| s.agent)
             .ok_or_else(|| CcError::UnknownSession(id.to_string()))
     }
 
@@ -2025,16 +2045,17 @@ impl SessionRegistry {
         intent: OpenIntent,
         target: SpawnTarget,
     ) -> Result<String, CcError> {
-        // M19 WP3 — THE AGENT, resolved before anything else: an unknown agent, or an agent the
-        // target has no capability for, is refused before the remote cap is counted, the profile
-        // is resolved or the unclean flag is consumed, so a refused open spends nothing. Every
-        // later step asks `caps` / `cli`, never the agent value (the funnel rule).
+        // M19 WP3 — THE AGENT, resolved before anything else: an agent the target has no
+        // capability for is refused before the remote cap is counted, the profile is resolved or
+        // the unclean flag is consumed, so a refused open spends nothing. Every later step asks
+        // `caps` / `cli`, never the agent value (the funnel rule). (WP4: an unknown stored value
+        // reads as Claude Code, operator ruling; it is no longer a refusal.)
         let agent =
             resolve_spawn_agent(
                 app.path().app_data_dir().ok().as_deref().map(|dir| {
                     crate::config_store::read_project_agent(dir, Path::new(project_path))
                 }),
-            )?;
+            );
         check_agent_target(agent, matches!(target, SpawnTarget::Remote(_)))?;
         let caps = agent_caps(agent);
         let cli = agent.cli();
@@ -2271,6 +2292,7 @@ impl SessionRegistry {
                 drive_mode: spawned_drive_mode,
                 profile: profile.map(|p| p.name),
                 remote: remote_handle,
+                agent: Some(agent),
             },
         );
         Ok(id)
@@ -2296,6 +2318,8 @@ impl SessionRegistry {
                 // A login shell is not CC; it runs under no profile.
                 profile: None,
                 remote: None,
+                // ...and no agent: no agent's caps apply to what is typed into it.
+                agent: None,
             },
         );
         Ok(id)
@@ -2575,28 +2599,16 @@ mod tests {
     }
 
     #[test]
-    fn spawn_agent_resolution_refuses_an_unknown_agent_and_degrades_an_unreadable_list() {
+    fn spawn_agent_resolution_reads_the_row_and_degrades_an_unreadable_list() {
         use crate::config_store::ConfigError;
-        assert_eq!(resolve_spawn_agent(None).unwrap(), Agent::Claude);
-        assert_eq!(
-            resolve_spawn_agent(Some(Ok(Agent::Agy))).unwrap(),
-            Agent::Agy
-        );
-        assert_eq!(
-            resolve_spawn_agent(Some(Ok(Agent::Claude))).unwrap(),
-            Agent::Claude
-        );
-        // (decision, Phase 2 alignment question) an unreadable list names no agent we can see.
+        assert_eq!(resolve_spawn_agent(None), Agent::Claude);
+        assert_eq!(resolve_spawn_agent(Some(Ok(Agent::Agy))), Agent::Agy);
+        assert_eq!(resolve_spawn_agent(Some(Ok(Agent::Claude))), Agent::Claude);
+        // (decision, WP3 Phase 2 alignment question) an unreadable list names no agent we can see.
         let io = ConfigError::Io(std::io::Error::other("unreadable"));
-        assert_eq!(resolve_spawn_agent(Some(Err(io))).unwrap(), Agent::Claude);
-        // A readable row naming an unknown agent is refused, naming it and the known ones.
-        let err =
-            resolve_spawn_agent(Some(Err(ConfigError::UnknownAgent("codex".into())))).unwrap_err();
-        assert!(matches!(err, CcError::Agent(_)), "{err:?}");
-        let msg = err.to_string();
-        assert!(msg.contains("\"codex\""), "{msg}");
-        assert!(msg.contains(&crate::agent::known_agents()), "{msg}");
-        assert!(msg.contains("Nothing was started"), "{msg}");
+        assert_eq!(resolve_spawn_agent(Some(Err(io))), Agent::Claude);
+        // M19 WP4 (operator ruling): an unknown stored value is read as Claude Code BEFORE this
+        // point (`Agent::from_stored`), so the whole spawn path sees a known agent.
     }
 
     #[test]
@@ -3592,8 +3604,13 @@ mod tests {
     #[test]
     fn profile_spawn_env_carries_config_dir_only_for_a_profile() {
         let key = crate::config_store::profiles::CONFIG_DIR_ENV;
-        let default =
-            resolve_profile_spawn_env(Some(Ok(false)), Some(Ok(None)), None, HostInput::Local);
+        let default = resolve_profile_spawn_env(
+            Some(Ok(false)),
+            Some(Ok(None)),
+            None,
+            HostInput::Local,
+            Agent::Claude,
+        );
         assert!(
             !default.env.iter().any(|(k, _)| k == key),
             "{:?}",
@@ -3608,6 +3625,7 @@ mod tests {
             Some(Ok(None)),
             Some(&neo),
             HostInput::Local,
+            Agent::Claude,
         );
         assert!(
             profile
@@ -3628,7 +3646,8 @@ mod tests {
         };
         let on = || Some(Ok(true));
         let mode = || Some(Ok(Some(crate::config_store::DriveMode::Autopilot)));
-        let profile = resolve_profile_spawn_env(on(), mode(), Some(&neo), HostInput::Local);
+        let profile =
+            resolve_profile_spawn_env(on(), mode(), Some(&neo), HostInput::Local, Agent::Claude);
         assert!(
             !profile.env.iter().any(|(k, _)| k == DRIVE_MODE_ENV),
             "{:?}",
@@ -3639,12 +3658,33 @@ mod tests {
             "a profile session reports no effective mode"
         );
         // Positive control: the default profile under the same inputs DOES carry it.
-        let default = resolve_profile_spawn_env(on(), mode(), None, HostInput::Local);
+        let default =
+            resolve_profile_spawn_env(on(), mode(), None, HostInput::Local, Agent::Claude);
         assert!(default.env.iter().any(|(k, _)| k == DRIVE_MODE_ENV));
         assert_eq!(
             default.drive_mode,
             Some(crate::config_store::DriveMode::Autopilot)
         );
+    }
+
+    /// M19 WP4 — the workflow funnel's FOURTH input at the spawn: an agent without the
+    /// `workflow` cap gets no `CLAUDESK_DRIVE_MODE` even when the gate and mode reads are handed
+    /// in (`resolve_agent_spawn_env` also skips those reads for it; this pins the funnel itself,
+    /// so neither control can silently stand in for the other).
+    #[test]
+    fn the_spawn_env_funnel_withholds_the_drive_mode_from_an_agent_without_the_workflow_cap() {
+        let on = || Some(Ok(true));
+        let mode = || Some(Ok(Some(crate::config_store::DriveMode::Autopilot)));
+        let env = resolve_profile_spawn_env(on(), mode(), None, HostInput::Local, Agent::Agy);
+        assert!(
+            !env.env.iter().any(|(k, _)| k == DRIVE_MODE_ENV),
+            "{:?}",
+            env.env
+        );
+        assert_eq!(env.drive_mode, None);
+        // Positive control: Claude under the same inputs carries it.
+        let claude = resolve_profile_spawn_env(on(), mode(), None, HostInput::Local, Agent::Claude);
+        assert!(claude.env.iter().any(|(k, _)| k == DRIVE_MODE_ENV));
     }
 
     /// M18 WP4 — a REMOTE spawn whose host has no workflow substrate (absent, or never probed)
@@ -3655,7 +3695,13 @@ mod tests {
         let on = || Some(Ok(true));
         let mode = || Some(Ok(Some(crate::config_store::DriveMode::Autopilot)));
         for host in [HostSubstrate::Absent, HostSubstrate::Unknown] {
-            let env = resolve_profile_spawn_env(on(), mode(), None, HostInput::Remote(&host));
+            let env = resolve_profile_spawn_env(
+                on(),
+                mode(),
+                None,
+                HostInput::Remote(&host),
+                Agent::Claude,
+            );
             assert!(
                 !env.env.iter().any(|(k, _)| k == DRIVE_MODE_ENV),
                 "{host:?}: {:?}",
@@ -3668,7 +3714,8 @@ mod tests {
             root: None,
             head: None,
         };
-        let env = resolve_profile_spawn_env(on(), mode(), None, HostInput::Remote(&dev));
+        let env =
+            resolve_profile_spawn_env(on(), mode(), None, HostInput::Remote(&dev), Agent::Claude);
         assert!(env.env.iter().any(|(k, _)| k == DRIVE_MODE_ENV));
         assert_eq!(
             env.drive_mode,
@@ -3901,6 +3948,14 @@ mod tests {
         assert!(
             registered.lines().any(|l| l.trim() == "permission,"),
             "the registered session must record the spawn's permission: {registered}"
+        );
+        // M19 WP4 — and the agent the spawn RESOLVED (`cc_inject`'s caps gate reads it): a
+        // hardcoded or missing value would let a workflow command into an agy session.
+        assert!(
+            registered
+                .lines()
+                .any(|l| l.trim() == "agent: Some(agent),"),
+            "the registered session must record the spawn's resolved agent: {registered}"
         );
     }
 

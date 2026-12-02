@@ -302,6 +302,8 @@ pub fn announce_actions_with(
         // over the host link (`remote_open_check`), so a stale record costs a wrong label, never a
         // wrong action.
         if project.is_remote() {
+            // M19 WP4 — the §A invariant admits only a `remote`-capable agent here.
+            let agent = project.agent();
             let key = project.path.to_string_lossy().to_string();
             let unclean = session_state::is_unclean_keyed(&flags, &key);
             // M18 WP4 — the row's drive mode is a workflow surface, so it reads THE funnel with
@@ -314,6 +316,7 @@ pub fn announce_actions_with(
                 gate_enabled,
                 None,
                 config_store::profiles::HostInput::Remote(&substrate),
+                agent,
             );
             let stored_mode = row_gate
                 .then_some(project.default_drive_mode)
@@ -327,10 +330,8 @@ pub fn announce_actions_with(
             }
             continue;
         }
-        // M19 WP3 — an unknown stored agent announces nothing: the open itself is refused.
-        let Ok(agent) = project.agent() else {
-            continue;
-        };
+        // M19 WP4 — an unknown stored agent reads as Claude Code (operator ruling).
+        let agent = project.agent();
         let path_str = project.path.to_string_lossy().to_string();
         // ⚠️ The flag lookup MUST go through the canonical key form. `session_state`'s
         // `is_unclean_on_disk` re-reads the file per call, so this uses the map-level
@@ -349,11 +350,14 @@ pub fn announce_actions_with(
         // ungated `--continue` arm is unaffected. Read through the one predicate, never raw.
         // M19 WP3: and only for an agent with the `session_restore_signal` cap. Folded into the ONE
         // control (`project_gate` → `arm_available`), never a second check beside it: the
-        // redundant-controls masking the comment below describes.
+        // redundant-controls masking the comment below describes. M19 WP4: the agent is also the
+        // funnel's fourth input (its `workflow` cap); the two caps answer different questions
+        // ("is the workflow layer here", "does this agent speak `.session.md`") and both are kept.
         let project_gate = config_store::profiles::workflow_applicable(
             gate_enabled,
             project.profile.as_deref(),
             config_store::profiles::HostInput::Local,
+            agent,
         ) && crate::agent::agent_caps(agent).session_restore_signal;
         // ⚠️ THE STAT IS SKIPPED AS A *CONSEQUENCE* OF THE ARM BEING UNAVAILABLE — not by a
         // second, independent gate check. That distinction was found by mutation testing
@@ -526,7 +530,10 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_agent_row_announces_nothing() {
+    fn an_unknown_agent_row_announces_as_claude_code() {
+        // M19 WP4 (operator ruling, Phase 2 verify-human): an unknown stored agent reads as
+        // Claude Code, so it announces exactly what a Claude row with the same flag would. (WP3
+        // asserted it announced nothing, while the open itself was refused.)
         let proj = TempDir::new().unwrap();
         let data = data_dir_with(&[proj.path()]);
         let key = proj.path().to_string_lossy().to_string();
@@ -535,8 +542,14 @@ mod tests {
         let mut rows: serde_json::Value = serde_json::from_str(&raw).unwrap();
         rows[0]["agent"] = serde_json::Value::String("codex".into());
         fs::write(data.path().join("projects.json"), rows.to_string()).unwrap();
+        // Claude Code resumes with `--continue`, so the conversation-id lookup is never asked.
         let never = |_: crate::agent::Agent, _: &Path| -> bool { panic!("never asked") };
-        assert!(announce_actions_with(data.path(), true, &no_host, &never).is_empty());
+        assert_eq!(
+            announce_actions_with(data.path(), true, &no_host, &never)
+                .get(&key)
+                .map(String::as_str),
+            Some(ACTION_CONTINUE)
+        );
     }
 
     // ── The gate ─────────────────────────────────────────────────────────────────

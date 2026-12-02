@@ -96,6 +96,16 @@ describe("every onOpen handler declares BOTH parameters", () => {
         `${handler} is wired to onOpen but does not accept a second (action) parameter — ` +
           `TypeScript will NOT catch this; the action would be silently dropped`,
       ).toMatch(/pendingAction|action/);
+      // M19 WP4 — and the FOURTH (the agent), under the same trap: a three-parameter handler
+      // type-checks and opens every row as the default agent.
+      expect(
+        params,
+        `${handler} is wired to onOpen but does not accept the agent parameter`,
+      ).toMatch(/\bagent\b/);
+      // ...and forwards it, not just declares it.
+      expect(code).toMatch(
+        /openWorkspace\(\s*projectPath,\s*pendingAction,\s*openIntent,\s*agent,?\s*\)/,
+      );
     }
   });
 
@@ -121,7 +131,7 @@ describe("the workspace-list hook carries the action to the reducer", () => {
     // The call shape, not a bare identifier: the parameter existing but not being forwarded
     // is exactly the "added beside an unchanged call" defect WP2 hit.
     expect(hook).toMatch(
-      /openReducer\(\s*s,\s*projectPath,\s*pendingAction,\s*openIntent,?\s*\)/,
+      /openReducer\(\s*s,\s*projectPath,\s*pendingAction,\s*openIntent,\s*agent,?\s*\)/,
     );
   });
 

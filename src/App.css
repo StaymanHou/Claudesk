@@ -4450,6 +4450,16 @@ body,
      If the column is ever narrowed, `appearance: none` + a CSS caret reclaims those 31px. */
 }
 
+/* M19 WP4 Phase 2 — a read-only cell line (the agent line while the project is open, or when
+   only one agent is offered): no pointer, no hover lift — it is not a control. */
+.picker-recent-cell-line.is-readonly {
+  cursor: default;
+}
+.picker-recent-cell-line.is-readonly:hover {
+  color: inherit;
+}
+
+.picker-recent-agent-select,
 .picker-recent-profile-select {
   /* F-b — the PROFILE line's select, the first line of `.picker-recent-model`'s stack
      (operator, Phase 4 verify-human: a row above model + drive mode, not a column). */
@@ -5504,7 +5514,8 @@ body,
    Both are portalled into <body> and sit above Settings (45) and the invite (50). ⚠️ No token
    layer: literals are copied from `.confirm-dialog`. */
 .profile-wizard-backdrop,
-.profile-dialog-layer {
+.profile-dialog-layer,
+.picker-dialog-layer {
   position: fixed;
   inset: 0;
   z-index: 60;
@@ -5516,7 +5527,8 @@ body,
 
 /* The shared ConfirmModal brings its own absolute backdrop; inside this fixed layer it fills
    the viewport. */
-.profile-dialog-layer .confirm-dialog-backdrop {
+.profile-dialog-layer .confirm-dialog-backdrop,
+.picker-dialog-layer .confirm-dialog-backdrop {
   background-color: transparent;
 }
 

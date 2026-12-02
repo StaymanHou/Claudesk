@@ -50,6 +50,7 @@
 // snapshot. See `applyCommittedModel.ts`.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { setProjectDefaultModel } from "../../cc/modelOverrideIpc";
 import {
   setProjectDefaultDriveMode,
@@ -72,6 +73,16 @@ import {
 import { useWorkflowFeaturesEnabled } from "../../state/useWorkflowFeaturesEnabled";
 import { isWorkflowApplicable } from "../../state/workflowApplicable";
 import { useHostSubstrate } from "../../state/useHostSubstrate";
+import {
+  agentCaps,
+  readAgent,
+  toStored,
+  type Agent,
+  type AgentAvailability,
+} from "../../state/agentCaps";
+import { setProjectAgent } from "../../state/agentIpc";
+import { agentLineFor, agentSwitchLosses, agentSwitchSpec } from "./agentLine";
+import { ConfirmModal } from "../workspace/editor/ConfirmModal";
 import { commitCellValue } from "./commitCellValue";
 import {
   profileLineText,
@@ -123,6 +134,30 @@ interface ProjectModelCellProps {
    */
   remote?: boolean;
   /**
+   * M19 WP4 — this row's STORED agent string (absent / `null` = Claude Code). Read only through
+   * `readAgent` → `agentCaps` (`src/state/agentCaps.ts`): a basic-tier agent (`agy`) has no model
+   * line and no profile line, and its drive-mode line goes through the workflow funnel's fourth
+   * input. An unknown value reads as Claude Code (M19 WP4 operator ruling).
+   */
+  agent?: string | null;
+  /**
+   * M19 WP4 Phase 2 — which agents' CLIs are usable, read ONCE by the picker (never per row).
+   * Default: none offered, so no agent line unless the row already names a non-default agent.
+   */
+  agentAvailability?: AgentAvailability;
+  /**
+   * M19 WP4 Phase 2 (D2) — this project's workspace is open: the agent line is read-only, since a
+   * respawn re-reads the row and would run the other agent inside the open workspace.
+   */
+  locked?: boolean;
+  /** M19 WP4 Phase 2 — a persisted agent change (the STORED value, `null` = the default agent). */
+  onAgentCommitted?: (projectPath: string, agent: string | null) => void;
+  /**
+   * M19 WP4 Phase 2 (P2.verify-human.7) — the row announces the flag-based resume
+   * (`↻ continue`). An agent switch clears that flag, so a switch then asks first.
+   */
+  pendingResume?: boolean;
+  /**
    * Report a successfully-persisted model so the parent can fold it into `recents`,
    * keeping the seed truthful across an unmount (filter in/out). Success path only — a
    * failed write reverts locally and must NOT be written back.
@@ -136,6 +171,8 @@ const HINTS_ID = "picker-model-hints";
 
 /** Stable empty default, so an omitted `profiles` prop is referentially constant. */
 const NO_PROFILES: readonly Profile[] = [];
+/** Stable empty default for `agentAvailability`: no agent offered. */
+const NO_AVAILABILITY: AgentAvailability = Object.freeze({});
 
 export function ProjectModelCell({
   projectPath,
@@ -145,6 +182,11 @@ export function ProjectModelCell({
   profile = null,
   profiles = NO_PROFILES,
   remote = false,
+  agent = null,
+  agentAvailability = NO_AVAILABILITY,
+  locked = false,
+  onAgentCommitted,
+  pendingResume = false,
   onCommitted,
   onDriveModeCommitted,
   onProfileCommitted,
@@ -157,9 +199,20 @@ export function ProjectModelCell({
   // M18 WP4 — and the row's host (local → "local", no IPC; a remote row → its host's substrate,
   // closed until that host has been open-checked once in this app session: D9).
   const rowHost = useHostSubstrate(projectPath);
+  // M19 WP4 — and the row's agent: the funnel's fourth input, and the caps for the two lines
+  // only Claude Code has (model, profile). `undefined` = unknown → closed. Phase 2: seeded from
+  // the row and updated on commit, like the profile, so a switch hides or shows the CC-only
+  // lines at once.
+  const [agentValue, setAgentValue] = useState<string | null>(agent);
   const gateEnabled = useMemo(
-    () => isWorkflowApplicable(gateOn, profileValue, rowHost),
-    [gateOn, profileValue, rowHost],
+    () =>
+      isWorkflowApplicable(
+        gateOn,
+        profileValue,
+        rowHost,
+        readAgent(agentValue),
+      ),
+    [gateOn, profileValue, rowHost, agentValue],
   );
   const [editingProfile, setEditingProfile] = useState(false);
   const [profileFailed, setProfileFailed] = useState(false);
@@ -191,6 +244,44 @@ export function ProjectModelCell({
     [projectPath, onProfileCommitted],
   );
 
+  const [editingAgent, setEditingAgent] = useState(false);
+  // P2.verify-human.7 — a switch waiting on the operator's confirmation (it would lose something).
+  const [pendingSwitch, setPendingSwitch] = useState<Agent | null>(null);
+  const [agentFailed, setAgentFailed] = useState(false);
+  const agentRef = useRef<string | null>(agent);
+  const agentSelectRef = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (editingAgent) agentSelectRef.current?.focus();
+  }, [editingAgent]);
+  const commitAgent = useCallback(
+    (next: Agent) => {
+      setEditingAgent(false);
+      void commitCellValue<string | null>({
+        next: toStored(next),
+        persisted: agentRef.current,
+        changed: (a, b) => (a ?? null) !== (b ?? null),
+        persist: (value) => setProjectAgent(projectPath, value),
+        apply: setAgentValue,
+        setRef: (value) => {
+          agentRef.current = value;
+        },
+        setFailed: setAgentFailed,
+        notifyCommitted: (value) => {
+          onAgentCommitted?.(projectPath, value);
+          // M19 WP4 (operator, Phase 2 verify-human): the agent is the root choice. The backend
+          // reset the row to the default profile in the same write when the new agent has no
+          // `profiles` cap, so the cell and the picker's `recents` follow it.
+          if (!agentCaps(next).profiles) {
+            setProfileValue(null);
+            profileRef.current = null;
+            onProfileCommitted?.(projectPath, null);
+          }
+        },
+        what: "agent",
+      });
+    },
+    [projectPath, onAgentCommitted, onProfileCommitted],
+  );
   const [model, setModel] = useState<string | null>(seedModel);
   const [draft, setDraft] = useState(() => displayModelValue(seedModel));
   const [editingModel, setEditingModel] = useState(false);
@@ -280,7 +371,28 @@ export function ProjectModelCell({
   // The RENDERED TEXT comes from the pure module, never re-derived here (the whole reason
   // `cellLines` exists — a proven pure module behind a caller that ignores it is this
   // milestone's most-repeated defect).
-  const lines = cellLines(model, mode, gateEnabled, MODEL_UNSET_LABEL);
+  const rowAgent = readAgent(agentValue);
+  // M19 WP4 Phase 2 — the agent line, decided by the pure module (`agentLine.ts`).
+  const agentLine = agentLineFor({
+    stored: agentValue,
+    remote,
+    open: locked,
+    availability: agentAvailability,
+  });
+  const agentTitle = agentFailed
+    ? "Could not save the agent — the previous value was restored."
+    : locked
+      ? `The agent CLI ${projectLabel} runs. Close its workspace to change it.`
+      : `The agent CLI ${projectLabel} runs. Applied when this project's session starts.`;
+  const hasModelLine = agentCaps(rowAgent).modelOverride;
+  const hasProfileLine = agentCaps(rowAgent).profiles;
+  const lines = cellLines(
+    model,
+    mode,
+    gateEnabled,
+    MODEL_UNSET_LABEL,
+    hasModelLine,
+  );
   const profileLine = profileLineText(profileValue, profiles);
   const missingProfile =
     profileLine.kind === "missing" ? (profileValue ?? "").trim() : null;
@@ -301,9 +413,102 @@ export function ProjectModelCell({
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
-      {/* F-b — the PROFILE line, first in the stack and always present (lite-IDE core, NOT
-          gated). A closed-set native <select> while editing, per the drive-mode precedent. */}
-      {remote ? null : editingProfile ? (
+      {/* M19 WP4 Phase 2 — the AGENT line, FIRST in the stack (operator, Phase 2 verify-human:
+          it decides whether the profile, model and drive-mode lines exist at all). A closed-set
+          native <select> while editing, per the profile line. */}
+      {agentLine.kind === "line" &&
+        (editingAgent && agentLine.editable ? (
+          <select
+            ref={agentSelectRef}
+            className="picker-recent-agent-select"
+            data-testid="project-agent-select"
+            value={agentLine.agent}
+            aria-label={`Agent CLI for ${projectLabel}`}
+            title={agentTitle}
+            onChange={(e) => {
+              const to = readAgent(e.target.value);
+              // P2.verify-human.7 — a switch that LOSES something asks first; one that loses
+              // nothing commits at once (no confirmation for its own sake).
+              const losses = agentSwitchLosses({
+                from: rowAgent,
+                to,
+                profile: profileValue,
+                pendingResume,
+              });
+              if (losses.length === 0) {
+                commitAgent(to);
+              } else {
+                setEditingAgent(false);
+                setPendingSwitch(to);
+              }
+            }}
+            onBlur={() => setEditingAgent(false)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setEditingAgent(false);
+              }
+            }}
+          >
+            {agentLine.options.map((o) => (
+              <option key={o.agent} value={o.agent}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        ) : agentLine.editable ? (
+          <CellValueLine
+            testId="project-agent-line"
+            className={`picker-recent-cell-line${agentLine.isDefault ? "" : " is-set"}${agentFailed ? " is-failed" : ""}`}
+            label={`Agent CLI for ${projectLabel}: ${agentLine.text}. Click to change.`}
+            title={agentTitle}
+            text={agentLine.text}
+            onActivate={() => setEditingAgent(true)}
+          />
+        ) : (
+          <span
+            className={`picker-recent-cell-line is-readonly${agentLine.isDefault ? "" : " is-set"}`}
+            data-testid="project-agent-line"
+            aria-disabled="true"
+            title={agentTitle}
+          >
+            {agentLine.text}
+          </span>
+        ))}
+
+      {/* ⚠️ PORTALED to <body> inside a FIXED layer (the `NewProfileWizard` / `ProfilesSettings`
+          precedent). Rendered in place, the modal's absolute backdrop filled the picker ROW and
+          inherited the cell's right-aligned, no-wrap text: the dialog sat in the row and its
+          message ran out of the box (P2.verify-human.7 verify-self, 2026-12-02). */}
+      {pendingSwitch !== null &&
+        createPortal(
+          <div className="picker-dialog-layer" data-testid="agent-switch-layer">
+            <ConfirmModal
+              spec={agentSwitchSpec(
+                projectLabel,
+                pendingSwitch,
+                agentSwitchLosses({
+                  from: rowAgent,
+                  to: pendingSwitch,
+                  profile: profileValue,
+                  pendingResume,
+                }),
+              )}
+              onChoose={(choice) => {
+                setPendingSwitch(null);
+                if (choice === "switch") commitAgent(pendingSwitch);
+              }}
+            />
+          </div>,
+          document.body,
+        )}
+
+      {/* F-b — the PROFILE line, under the agent line and always present for an agent with the
+          `profiles` cap (lite-IDE core, NOT gated). A closed-set native <select> while editing, per the drive-mode precedent. */}
+      {/* M19 WP4 (D4) — and no profile line for an agent without the `profiles` cap: a profile
+          is a CLAUDE_CONFIG_DIR, which only Claude Code reads, and the store refuses the pair. */}
+      {remote || !hasProfileLine ? null : editingProfile ? (
         <select
           ref={profileSelectRef}
           className="picker-recent-profile-select"

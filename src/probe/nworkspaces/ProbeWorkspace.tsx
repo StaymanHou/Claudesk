@@ -53,6 +53,8 @@ export function ProbeWorkspace({
         projectPath={workspace.project_path}
         visible={visible}
         workspaceProfile={null}
+        // M19 WP4 — a probe workspace has no project row; unknown keeps the IDE half.
+        workspaceAgent={undefined}
       />
     </div>
   );

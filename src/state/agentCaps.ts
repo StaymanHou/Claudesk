@@ -20,7 +20,7 @@ export type Agent = typeof AGENT_CLAUDE | typeof AGENT_AGY;
 
 // ⚠️ `AGENTS` is DERIVED from this record, never hand-listed (WP2 review MINOR): `satisfies
 // Record<Agent, true>` makes a new `Agent` member a compile error here until it is listed, so it
-// cannot silently miss `AGENTS` and then read as "unknown" in `readAgent`. Insertion order is the
+// cannot silently miss `AGENTS` and then read as the default agent in `readAgent`. Insertion order is the
 // list order.
 const AGENT_SET = {
   [AGENT_CLAUDE]: true,
@@ -66,6 +66,14 @@ const AGY_CAPS: Readonly<AgentCaps> = Object.freeze({
   profiles: false,
 });
 
+/**
+ * M19 WP4 — the absent-key agent (Rust `Agent::default_agent`): what a row with no `agent` field
+ * runs, and what a workspace opened with no row (the dev seed seam) carries.
+ */
+export function defaultAgent(): Agent {
+  return AGENT_CLAUDE;
+}
+
 /** THE funnel. Ask this; never compare an agent value at a call site. */
 export function agentCaps(agent: Agent): Readonly<AgentCaps> {
   switch (agent) {
@@ -76,22 +84,52 @@ export function agentCaps(agent: Agent): Readonly<AgentCaps> {
   }
 }
 
-/** A row's agent by the read rule: a known agent, or the unknown value to refuse it with. */
-export type AgentRead =
-  | { kind: "known"; agent: Agent }
-  | { kind: "unknown"; value: string };
+/**
+ * The read rule (Rust `Agent::from_stored`): an exact known wire value → that agent; absent
+ * (`undefined` / `null`) or ANY other value → the default agent (Claude Code). No trimming or
+ * case folding, matching Rust `Agent::from_wire`.
+ *
+ * ⚠️ REVERSED at M19 WP4 (operator, Phase 2 verify-human, 2026-12-02: "run it as Claude Code"):
+ * WP2 returned an `unknown` value so the picker could refuse the row; an unknown stored value
+ * now simply runs Claude Code, on both sides of the IPC boundary.
+ */
+export function readAgent(stored: string | null | undefined): Agent {
+  const agent = AGENTS.find((a) => a === stored);
+  return agent ?? defaultAgent();
+}
+
+// ── M19 WP4 Phase 2 — per-agent DISPLAY data and availability (the picker's agent line) ─────
+// ⚠️ Kept here, not at the call site: the funnel guard confines both agents' names to this file,
+// so the labels and the `<select>`'s option list are funnel data like the caps.
+
+const AGENT_LABEL = {
+  [AGENT_CLAUDE]: "claude",
+  [AGENT_AGY]: "agy",
+} as const satisfies Record<Agent, string>;
+
+/** The short name the picker's agent line and `<select>` show (the CLI's own binary name). */
+export function agentLabel(agent: Agent): string {
+  return AGENT_LABEL[agent];
+}
 
 /**
- * The read rule (Rust `Project::agent`): absent (`undefined` / `null`) → Claude; an exact wire
- * value → that agent; anything else → `unknown`, carrying the value so the refusal can name it.
- * No trimming or case folding, matching Rust `Agent::from_wire`.
+ * The inverse of the read rule (Rust `Agent::to_stored`): the absent-key agent is stored as NO
+ * field (`null`), every other agent as its wire value. So switching a row back to Claude Code
+ * restores its byte-identical pre-M19 form.
  */
-export function readAgent(stored: string | null | undefined): AgentRead {
-  if (stored === undefined || stored === null) {
-    return { kind: "known", agent: AGENT_CLAUDE };
-  }
-  const agent = AGENTS.find((a) => a === stored);
-  return agent === undefined
-    ? { kind: "unknown", value: stored }
-    : { kind: "known", agent };
+export function toStored(agent: Agent): string | null {
+  return agent === defaultAgent() ? null : agent;
+}
+
+/**
+ * Which agents' CLIs are usable on this machine (Rust `agent::availability`), read ONCE per
+ * picker mount (`agent_availability`). A missing key reads as unavailable.
+ */
+export type AgentAvailability = Readonly<Partial<Record<Agent, boolean>>>;
+
+/** The agents the picker may offer, in `AGENTS` order. */
+export function offeredAgents(
+  availability: AgentAvailability,
+): readonly Agent[] {
+  return AGENTS.filter((a) => availability[a] === true);
 }

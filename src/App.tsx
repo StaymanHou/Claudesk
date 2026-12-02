@@ -11,6 +11,7 @@ import {
 import { useWorkspaceList } from "./state/useWorkspaceList";
 import type { WorkspaceNotice } from "./state/workspace";
 import type { AutoResumeAction, OpenIntent } from "./state/predictAction";
+import type { Agent } from "./state/agentCaps";
 // M12 WP2 — clear the unclean-exit flag on a clean close (opt-in per route).
 import { markSessionClean, resolveCloseIntent } from "./state/cleanExit";
 import { detachThenClose } from "./state/detachWorkspace";
@@ -788,7 +789,7 @@ function App() {
       // focused workspace (a remote one) has no such surface. Consult the funnel; an absent
       // launcher invokes NOTHING and says so in that workspace's toast.
       const launcher = launcherSurfaceFor(action.callback);
-      if (launcher !== null && !workspaceSurfaces(path)[launcher]) {
+      if (launcher !== null && !workspaceSurfaces(path, undefined)[launcher]) {
         const id = focusedIdRef.current;
         if (id !== null)
           setWorkspaceNotices((m) => ({
@@ -833,8 +834,9 @@ function App() {
       projectPath: string,
       pendingAction: AutoResumeAction = null,
       openIntent: OpenIntent = "fire",
+      agent?: Agent,
     ) => {
-      openWorkspace(projectPath, pendingAction, openIntent);
+      openWorkspace(projectPath, pendingAction, openIntent, agent);
       setShowPicker(false);
     },
     [openWorkspace],

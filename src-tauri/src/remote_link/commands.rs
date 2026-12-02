@@ -230,6 +230,8 @@ pub(crate) fn decide_open(
             true,
             None,
             crate::config_store::profiles::HostInput::Remote(s),
+            // M19 WP4 — a remote row runs the absent-key agent (the §A invariant).
+            crate::agent::Agent::for_absent_key(),
         )
     });
     let physical = facts.real.as_deref().unwrap_or(target.path());
@@ -632,6 +634,8 @@ pub async fn remote_open_check(
                                 crate::config_store::settings::read_workflow_features_enabled(&dir)
                                     .unwrap_or(false),
                                 None,
+                                // M19 WP4 — a remote row runs the absent-key agent (§A).
+                                crate::agent::Agent::for_absent_key(),
                             ),
                             // M18 WP4 (D2): a debug build's sandbox root; `None` in release.
                             crate::remote_cmd::substrate_home_override().as_deref(),

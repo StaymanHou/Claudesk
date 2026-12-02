@@ -195,10 +195,11 @@ describe("nextOpenIndicator — the unclean flag stops being write-only", () => 
  * error message demands) rather than deleted, because what it scopes is still load-bearing.
  */
 function extractFireHandler(source: string): string {
-  const start = source.indexOf("const fireSkill = (command: string) => {");
+  // M19 WP4 — the handler gained a `purpose` parameter, so anchor on its name, not its arity.
+  const start = source.indexOf("const fireSkill = (");
   if (start === -1) {
     throw new Error(
-      "could not locate `const fireSkill = (command: string) => {` in Workspace.tsx. If the " +
+      "could not locate `const fireSkill = (` in Workspace.tsx. If the " +
         "handler was renamed or reshaped, update this extractor DELIBERATELY — it is what " +
         "scopes the injection assertions to the fire path.",
     );

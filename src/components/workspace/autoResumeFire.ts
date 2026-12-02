@@ -432,11 +432,22 @@ export interface InjectRefusal {
  * is. ⚠️ `command` stays the human-readable text either way: it is what `console.warn` prints,
  * and it must remain readable for the diagnostic to be worth anything.
  */
+/**
+ * M19 WP4 — what an injection IS, for the backend's caps gate (Rust `InjectPurpose`):
+ * - `"workflow"` — a companion-workflow command (the skill row, auto-resume's `/session-restore`,
+ *   Recycle, the supervisor). REFUSED for a session whose agent lacks the `workflow` cap.
+ * - `"core"` — stock input any agent CLI accepts (the Prompt panel's text, the `clear` button).
+ * ⚠️ `injectCommand` DEFAULTS to `"workflow"`, so a caller that forgets fails CLOSED on a
+ * basic-tier agent (`agy`) instead of typing a slash command it cannot run.
+ */
+export type InjectPurpose = "core" | "workflow";
+
 export async function injectCommand(
   sessionId: string,
   command: string,
   label = "auto-resume",
   buildPayload: (command: string) => string = slashCommandPayload,
+  purpose: InjectPurpose = "workflow",
 ): Promise<InjectRefusal | null> {
   try {
     // M17 WP3 P4.3 — `cc_inject`, not `cc_input`: the backend funnel. For a LOCAL session it is
@@ -446,6 +457,7 @@ export async function injectCommand(
     await invoke("cc_inject", {
       sessionId,
       data: buildPayload(command),
+      purpose,
     });
     return null;
   } catch (e) {

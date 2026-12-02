@@ -7,6 +7,7 @@
 //   - every replace is followed by a re-search with that same query (WBS 6.3);
 //   - a failure opens the overlay with a "Replace failed:" error;
 //   - Replace All acts on that same shown query (paydown 2026-11-04 WP7, ruling R1).
+import { AGENT_CLAUDE } from "../../../state/agentCaps";
 import { afterEach, describe, expect, it } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -78,6 +79,7 @@ async function mount() {
         projectPath={PROJECT}
         visible={true}
         workspaceProfile={null}
+        workspaceAgent={AGENT_CLAUDE}
         collapsed={false}
       />,
     ),

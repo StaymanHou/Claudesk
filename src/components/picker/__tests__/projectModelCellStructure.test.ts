@@ -143,11 +143,13 @@ describe("each line owns its own hit region (the WP's structural risk)", () => {
       "the model, drive-mode AND profile commits must each go through commitCellValue; " +
         "a hand-rolled second write path is the M11 WP4 defect this shape prevents",
     ).toEqual([
+      // M19 WP4 Phase 2 — the FOURTH line, the agent.
+      "setProjectAgent",
       "setProjectDefaultDriveMode",
       "setProjectDefaultModel",
       "setProjectProfile",
     ]);
-    expect(code.match(/commitCellValue</g) ?? []).toHaveLength(3);
+    expect(code.match(/commitCellValue</g) ?? []).toHaveLength(4);
   });
 
   it("carries an EXECUTABLE gate-seam reference, not a comment", () => {

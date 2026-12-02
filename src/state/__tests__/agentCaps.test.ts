@@ -6,6 +6,7 @@ import {
   AGENT_AGY,
   AGENT_CLAUDE,
   agentCaps,
+  defaultAgent,
   readAgent,
   type AgentCaps,
 } from "../agentCaps";
@@ -101,24 +102,22 @@ describe("agentCaps — the truth table", () => {
   });
 });
 
-describe("readAgent — the read rule (Rust `Project::agent`)", () => {
-  it("absent reads as Claude", () => {
-    expect(readAgent(undefined)).toEqual({
-      kind: "known",
-      agent: AGENT_CLAUDE,
-    });
-    expect(readAgent(null)).toEqual({ kind: "known", agent: AGENT_CLAUDE });
+describe("readAgent — the read rule (Rust `Agent::from_stored`)", () => {
+  it("absent reads as the default agent (Claude Code)", () => {
+    expect(defaultAgent()).toBe(AGENT_CLAUDE);
+    expect(readAgent(undefined)).toBe(AGENT_CLAUDE);
+    expect(readAgent(null)).toBe(AGENT_CLAUDE);
   });
 
   it("each exact wire value reads as that agent", () => {
     for (const a of AGENTS) {
-      expect(readAgent(a)).toEqual({ kind: "known", agent: a });
+      expect(readAgent(a)).toBe(a);
     }
   });
 
-  it("anything else is unknown and carries the value — no trim, no case fold", () => {
+  it("anything else reads as Claude Code too — no trim, no case fold (M19 WP4 operator ruling)", () => {
     for (const bad of ["", "codex", " " + AGENT_AGY, AGENT_AGY.toUpperCase()]) {
-      expect(readAgent(bad)).toEqual({ kind: "unknown", value: bad });
+      expect(readAgent(bad)).toBe(AGENT_CLAUDE);
     }
   });
 });

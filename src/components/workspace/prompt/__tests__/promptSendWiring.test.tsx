@@ -157,6 +157,21 @@ describe("auto-submit send", () => {
     expect(sent.text).toBe(`${wrapped("write the thing")}\r`);
   });
 
+  // M19 WP4 — the panel's text is stock input any agent accepts, so it crosses as `core` and the
+  // backend's workflow gate never refuses it (an agy workspace keeps its Prompt panel).
+  it("sends with the core purpose, in both modes", async () => {
+    mount("write the thing");
+    await send("auto-submit");
+    expect(
+      (invokeMock.mock.calls.at(-1)?.[1] as { purpose?: string }).purpose,
+    ).toBe("core");
+    mount("stage this");
+    await send("stage-only");
+    expect(
+      (invokeMock.mock.calls.at(-1)?.[1] as { purpose?: string }).purpose,
+    ).toBe("core");
+  });
+
   it("clears the persisted draft AND the rendered buffer", async () => {
     const el = mount("sent text");
     await send("auto-submit");

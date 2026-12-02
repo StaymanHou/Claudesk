@@ -5,6 +5,7 @@
 // `record_open` (WP3; WP2 refused them),
 // the add form surfaces the backend's words and prepends the written row, and remove sends the
 // row's `ssh://` key.
+import { AGENT_CLAUDE } from "../../../state/agentCaps";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { emit } from "@tauri-apps/api/event";
@@ -121,7 +122,7 @@ describe("remote rows on the live picker (M17 WP2)", () => {
     );
     expect(q(row, "picker-recent-nofire")).toBeNull();
     await click(q(row, "picker-recent"));
-    expect(onOpen.mock.calls).toEqual([[KEY, null, "reconnect"]]);
+    expect(onOpen.mock.calls).toEqual([[KEY, null, "reconnect", AGENT_CLAUDE]]);
     const cmds = calls.map((c) => c.cmd);
     expect(cmds.indexOf("remote_open_check")).toBeLessThan(
       cmds.indexOf("record_open"),
@@ -221,7 +222,7 @@ describe("remote rows on the live picker (M17 WP2)", () => {
             : undefined,
       });
       await click(q(pickerRow(el, "tank"), "picker-recent"));
-      expect(onOpen.mock.calls).toEqual([[KEY, action, "fire"]]);
+      expect(onOpen.mock.calls).toEqual([[KEY, action, "fire", AGENT_CLAUDE]]);
     },
   );
 
@@ -281,7 +282,12 @@ describe("remote rows on the live picker (M17 WP2)", () => {
     });
     await click(q(pickerRow(el, "tank"), "picker-recent"));
     expect(onOpen.mock.calls).toEqual([
-      [KEY, { kind: "inject", command: "/session-restore" }, "fire"],
+      [
+        KEY,
+        { kind: "inject", command: "/session-restore" },
+        "fire",
+        AGENT_CLAUDE,
+      ],
     ]);
   });
 
@@ -329,7 +335,9 @@ describe("remote rows on the live picker (M17 WP2)", () => {
       await click(q(pickerRow(el, "tank"), "picker-recent"));
       await click(q(el, "confirm-remote-ask-reconnect"));
       expect(q(el, "confirm-dialog")).toBeNull();
-      expect(onOpen.mock.calls).toEqual([[KEY, null, "reconnect"]]);
+      expect(onOpen.mock.calls).toEqual([
+        [KEY, null, "reconnect", AGENT_CLAUDE],
+      ]);
       expect(calls.map((c) => c.cmd)).not.toContain("remote_end_session");
     },
   );
@@ -366,7 +374,7 @@ describe("remote rows on the live picker (M17 WP2)", () => {
       const end = cmds.indexOf("remote_end_session");
       expect(cmds.indexOf("remote_open_check", end)).toBeGreaterThan(end);
       expect(onOpen.mock.calls).toEqual([
-        [KEY, { kind: "argv", flag: "--continue" }, "fire"],
+        [KEY, { kind: "argv", flag: "--continue" }, "fire", AGENT_CLAUDE],
       ]);
     },
   );
@@ -467,7 +475,7 @@ describe("remote rows on the live picker (M17 WP2)", () => {
     expect(calls.map((c) => c.cmd)).not.toContain("record_open");
     await click(q(el, "picker-toast-action"));
     expect(checks).toBe(2);
-    expect(onOpen.mock.calls).toEqual([[KEY, null, "fire"]]);
+    expect(onOpen.mock.calls).toEqual([[KEY, null, "fire", AGENT_CLAUDE]]);
   });
 
   it("positive control: a local row still opens", async () => {

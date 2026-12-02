@@ -7,6 +7,7 @@ import {
 } from "../workflowApplicable";
 import type { HostInput, HostSubstrate } from "../hostSubstrate";
 import { resolveWorkspaceProfile } from "../useWorkspaceProfile";
+import { AGENT_AGY, AGENT_CLAUDE, type Agent } from "../agentCaps";
 
 describe("isWorkflowApplicable — mirrors Rust profiles::workflow_applicable", () => {
   const DEV: HostSubstrate = { state: "developer", root: null, head: null };
@@ -32,31 +33,47 @@ describe("isWorkflowApplicable — mirrors Rust profiles::workflow_applicable", 
     [false, null, false],
     [false, "neo", false],
   ] as const;
+  // M19 WP4 — the FOURTH input, the agent (Rust `Agent`; `undefined` = unknown, TS only).
+  const AGENTS_IN: [string, Agent | undefined, boolean][] = [
+    ["claude", AGENT_CLAUDE, true],
+    ["agy", AGENT_AGY, false],
+    ["unknown", undefined, false],
+  ];
   for (const [gate, reference, profileOk] of PROFILES) {
     for (const [name, host, hostOk] of HOSTS) {
-      it(`gate=${gate} reference=${JSON.stringify(reference)} host=${name}`, () => {
-        expect(isWorkflowApplicable(gate, reference, host)).toBe(
-          gate && profileOk && hostOk,
-        );
-        // The note's predicate: the layer WOULD apply but the remote host blocks it.
-        expect(isWorkflowHostBlocked(gate, reference, host)).toBe(
-          gate && profileOk && name !== "local" && !hostOk,
-        );
-      });
+      for (const [agentName, agent, agentOk] of AGENTS_IN) {
+        it(`gate=${gate} reference=${JSON.stringify(reference)} host=${name} agent=${agentName}`, () => {
+          expect(isWorkflowApplicable(gate, reference, host, agent)).toBe(
+            gate && profileOk && hostOk && agentOk,
+          );
+          // The note's predicate: the layer WOULD apply but the remote host blocks it.
+          expect(isWorkflowHostBlocked(gate, reference, host, agent)).toBe(
+            gate && profileOk && agentOk && name !== "local" && !hostOk,
+          );
+        });
+      }
     }
   }
 
   it("an UNKNOWN profile (undefined) fails CLOSED, unlike Rust's absent-means-default", () => {
     expect(isDefaultProfile(undefined)).toBe(false);
-    expect(isWorkflowApplicable(true, undefined, "local")).toBe(false);
+    expect(isWorkflowApplicable(true, undefined, "local", AGENT_CLAUDE)).toBe(
+      false,
+    );
     // …while an explicit null IS the default profile.
-    expect(isWorkflowApplicable(true, null, "local")).toBe(true);
+    expect(isWorkflowApplicable(true, null, "local", AGENT_CLAUDE)).toBe(true);
   });
 
   it("an UNKNOWN host (undefined: not seeded yet) fails CLOSED, and is host-blocked", () => {
-    expect(isWorkflowApplicable(true, null, undefined)).toBe(false);
-    expect(isWorkflowHostBlocked(true, null, undefined)).toBe(true);
-    expect(isWorkflowHostBlocked(true, undefined, undefined)).toBe(false);
+    expect(isWorkflowApplicable(true, null, undefined, AGENT_CLAUDE)).toBe(
+      false,
+    );
+    expect(isWorkflowHostBlocked(true, null, undefined, AGENT_CLAUDE)).toBe(
+      true,
+    );
+    expect(
+      isWorkflowHostBlocked(true, undefined, undefined, AGENT_CLAUDE),
+    ).toBe(false);
   });
 
   it("the default name matches Rust's DEFAULT_PROFILE", () => {

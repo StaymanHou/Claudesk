@@ -30,7 +30,9 @@ import {
   type Profile,
 } from "../../state/profiles";
 import {
+  applyCommittedAgent,
   applyCommittedDriveMode,
+  withoutAnnouncement,
   applyCommittedProfile,
   applyCommittedModel,
 } from "./applyCommittedModel";
@@ -46,6 +48,12 @@ import {
 } from "./announceRow";
 import { useWorkflowFeaturesEnabled } from "../../state/useWorkflowFeaturesEnabled";
 import { isWorkflowApplicable } from "../../state/workflowApplicable";
+import {
+  readAgent,
+  type Agent,
+  type AgentAvailability,
+} from "../../state/agentCaps";
+import { getAgentAvailability } from "../../state/agentIpc";
 import { useHostSubstrates } from "../../state/useHostSubstrate";
 import { hostFromOpenCheck, hostSubstrateFor } from "../../state/hostSubstrate";
 import type { AnnounceMap, AutoResumeAction } from "../../state/predictAction";
@@ -117,7 +125,7 @@ export interface RecentProject {
   /**
    * M19 — which agent CLI this row runs, as the unvalidated stored string. Absent / `null` =
    * Claude Code. ⚠️ Never read it raw: `readAgent(row.agent)` then `agentCaps`
-   * (`src/state/agentCaps.ts`), so an unknown value refuses the row instead of being guessed at.
+   * (`src/state/agentCaps.ts`). An unknown value reads as Claude Code (M19 WP4 operator ruling).
    */
   agent?: string | null;
 }
@@ -160,6 +168,11 @@ interface ProjectPickerProps {
     projectPath: string,
     action: AutoResumeAction,
     intent: OpenIntent,
+    /**
+     * M19 WP4 — the row's agent, carried onto the new workspace (`Workspace.agent`), by the read
+     * rule (`readAgent`: an unknown stored value is Claude Code).
+     */
+    agent: Agent,
   ) => void;
   // M9 WP6a — the time-analytics dashboard is a GLOBAL (all-projects) surface, so it
   // must be reachable from the picker scene at launch, not only after a workspace opens
@@ -220,6 +233,25 @@ export function ProjectPicker({
   // scope-list-is-a-floor rule, earning its keep again.
   // (`SURFACE-2026-08-05-QUALITY-WP3-STALE-WHOLE-FEATURE-GATE-DOCS`.)
   const [announceMap, setAnnounceMap] = useState<AnnounceMap>({});
+  // M19 WP4 Phase 2 — which agents' CLIs are usable: resolved once per app run (backend), read
+  // ONCE per picker mount here and handed to every row (the `listProfiles` precedent; never a
+  // per-row IPC). Empty until it lands, which offers no agent line.
+  const [agentAvailability, setAgentAvailability] = useState<AgentAvailability>(
+    {},
+  );
+  useEffect(() => {
+    let cancelled = false;
+    getAgentAvailability()
+      .then((av) => {
+        if (!cancelled) setAgentAvailability(av);
+      })
+      .catch((e) => {
+        console.warn("[claudesk] agent_availability failed:", e);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   // M17 WP5 (R-4) — the open waiting on dialog A / B, or null.
   const [pendingAsk, setPendingAsk] = useState<{
     projectPath: string;
@@ -318,10 +350,10 @@ export function ProjectPicker({
   }, []);
 
   /** M17 WP5 — attach to a live remote session (the reconnect door): stamp recency, open. */
-  async function openReconnect(projectPath: string) {
+  async function openReconnect(projectPath: string, agent: Agent) {
     try {
       await invoke("record_open", { path: projectPath });
-      onOpen(projectPath, null, "reconnect");
+      onOpen(projectPath, null, "reconnect", agent);
     } catch (e) {
       setToast({ kind: "error", message: mapIpcError("open project", e) });
     }
@@ -338,7 +370,12 @@ export function ProjectPicker({
     setPendingAsk(null);
     if (ask === null || choice === "cancel") return;
     if (choice === "reconnect") {
-      await openReconnect(ask.projectPath);
+      await openReconnect(
+        ask.projectPath,
+        readAgent(
+          recents.find((r) => r.project_path === ask.projectPath)?.agent,
+        ),
+      );
       return;
     }
     setToast({ kind: "info", message: "Ending the remote session…" });
@@ -453,10 +490,13 @@ export function ProjectPicker({
       setToast({ kind: "error", message: refusal });
       return;
     }
+    // M19 WP4 — the row's agent rides onto the new workspace (`Workspace.agent`). An unknown
+    // stored value reads as Claude Code (operator ruling, Phase 2 verify-human).
+    const rowAgent = readAgent(row?.agent);
     // M17 WP5 (R-2): ATTACH to the live session, firing nothing. The row's announced action is
     // not consulted: it predicted from the local record, and the check has decided.
     if (reconnect) {
-      await openReconnect(projectPath);
+      await openReconnect(projectPath, rowAgent);
       return;
     }
     const { action } = rowAffordances(
@@ -468,6 +508,7 @@ export function ProjectPicker({
         remoteStart !== null
           ? hostFromOpenCheck(remoteStart)
           : hostSubstrateFor(projectPath, hostMap),
+        rowAgent,
       ),
     );
     // Stamp recency before handing off so the next list_projects reflects it. A
@@ -480,7 +521,7 @@ export function ProjectPicker({
       // `actionForIntent` correctly nulls the action on the no-fire door, but `null` is
       // ambiguous downstream (it also means "row door, no signal"), and the backend needs the
       // unambiguous door to gate the argv arm. Folding them was the shipped defect.
-      onOpen(projectPath, actionForIntent(action, intent), intent);
+      onOpen(projectPath, actionForIntent(action, intent), intent, rowAgent);
     } catch (e) {
       setToast({ kind: "error", message: mapIpcError("open project", e) });
     }
@@ -520,7 +561,8 @@ export function ProjectPicker({
       // the backend — so `null` alone would have let "Open Folder…" resume, exactly as it let the
       // `⏵` door resume. The comment above reasons carefully about not relying on coincidence;
       // before P4.6 the argv arm was a second coincidence it did not know about.
-      onOpen(picked, null, "no-fire");
+      // M19 WP4 — a re-picked folder keeps its row's agent.
+      onOpen(picked, null, "no-fire", readAgent(added.agent));
     } catch (e) {
       setToast({ kind: "error", message: mapIpcError("open folder", e) });
     }
@@ -542,6 +584,22 @@ export function ProjectPicker({
   const handleProfileCommitted = useCallback(
     (projectPath: string, profile: string | null) => {
       setRecents((rs) => applyCommittedProfile(rs, projectPath, profile));
+    },
+    [],
+  );
+
+  // Same contract, for the agent (M19 WP4). ⚠️ Load-bearing beyond the re-seed: the open path
+  // reads `row.agent` from `recents`, so without this fold a switched row would still open with
+  // its OLD agent until the next `list_projects`.
+  //
+  // ⚠️ And the row's announcement goes (operator, Phase 2 verify-human: "after switching, the
+  // ↻ continue state should just be reset and gone"). A changed agent clears the row's
+  // unclean-exit flag backend-side (`apply_project_agent`), but the announce map was read when
+  // the picker mounted, so the label would otherwise keep promising a resume that cannot happen.
+  const handleAgentCommitted = useCallback(
+    (projectPath: string, agent: string | null) => {
+      setRecents((rs) => applyCommittedAgent(rs, projectPath, agent));
+      setAnnounceMap((m) => withoutAnnouncement(m, projectPath));
     },
     [],
   );
@@ -762,12 +820,15 @@ export function ProjectPicker({
                 gateOn,
                 r.profile ?? null,
                 hostSubstrateFor(r.project_path, hostMap),
+                readAgent(r.agent),
               )}
               profiles={profiles}
               onOpenRecent={handleOpenRecent}
               onRemove={handleRemove}
               onModelCommitted={handleModelCommitted}
               onProfileCommitted={handleProfileCommitted}
+              agentAvailability={agentAvailability}
+              onAgentCommitted={handleAgentCommitted}
               onDriveModeCommitted={handleDriveModeCommitted}
             />
           );

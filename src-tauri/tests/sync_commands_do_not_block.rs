@@ -120,6 +120,11 @@ const LEDGER: &[(&str, &str)] = &[
 ///   subprocess inside an external crate.
 const ASYNC_COMMANDS: &[(&str, &str)] = &[
     (
+        "agent_availability",
+        "its first call may exec `<cli> --version` (bounded at 5 s, M19 WP4); the work runs on \
+         `on_blocking_worker`",
+    ),
+    (
         "time_analytics_query",
         "CPU-bound: the Day build ran ~600 ms on a 14-day window (analytics-week-export P2.1c); \
          the work runs on `on_blocking_worker`",

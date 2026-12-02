@@ -148,13 +148,17 @@ pub enum HostInput<'a> {
 /// `original` profile says so outright), and neither has a skill-less host account, so anything
 /// fired into either is a slash command the session cannot run. Mirrored by
 /// `isWorkflowApplicable` in `src/state/workflowApplicable.ts`.
+///
+/// M19 WP4 — the FOURTH input is the AGENT (`arch/agent-clis.md` §E): `agent_caps(agent).workflow`
+/// is ANDed in, so no workflow surface or signal reaches a basic-tier agent (`agy`) through any
+/// consumer of this funnel. Asked through the caps, never by comparing the agent.
 pub fn workflow_applicable(
     gate_enabled: bool,
     profile_reference: Option<&str>,
     host: HostInput<'_>,
+    agent: crate::agent::Agent,
 ) -> bool {
-    gate_enabled
-        && is_default_reference(profile_reference)
+    workflow_applicable_before_host_probe(gate_enabled, profile_reference, agent)
         && match host {
             HostInput::Local => true,
             HostInput::Remote(substrate) => substrate.is_present(),
@@ -169,8 +173,11 @@ pub fn workflow_applicable(
 pub fn workflow_applicable_before_host_probe(
     gate_enabled: bool,
     profile_reference: Option<&str>,
+    agent: crate::agent::Agent,
 ) -> bool {
-    gate_enabled && is_default_reference(profile_reference)
+    gate_enabled
+        && is_default_reference(profile_reference)
+        && crate::agent::agent_caps(agent).workflow
 }
 
 /// Resolve a row's stored reference against the profile list. Pure, so every caller shares it.
@@ -513,18 +520,22 @@ mod tests {
             (false, None, false),
             (false, Some("neo"), false),
         ] {
-            for (name, host, host_ok) in hosts {
+            // M19 WP4 — the fourth input, every agent (TS mirror: `workflowApplicable.test.ts`).
+            for agent in crate::agent::Agent::ALL {
+                let agent_ok = crate::agent::agent_caps(agent).workflow;
+                for (name, host, host_ok) in hosts {
+                    assert_eq!(
+                        workflow_applicable(gate, reference, host, agent),
+                        gate && profile_ok && host_ok && agent_ok,
+                        "{gate} {reference:?} {name} {agent:?}"
+                    );
+                }
                 assert_eq!(
-                    workflow_applicable(gate, reference, host),
-                    gate && profile_ok && host_ok,
-                    "{gate} {reference:?} {name}"
+                    workflow_applicable_before_host_probe(gate, reference, agent),
+                    gate && profile_ok && agent_ok,
+                    "before the probe: {gate} {reference:?} {agent:?}"
                 );
             }
-            assert_eq!(
-                workflow_applicable_before_host_probe(gate, reference),
-                gate && profile_ok,
-                "before the probe: {gate} {reference:?}"
-            );
         }
     }
 

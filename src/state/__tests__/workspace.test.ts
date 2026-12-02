@@ -8,6 +8,7 @@ import {
   closeWorkspace,
   emptyWorkspaceList,
 } from "../workspace";
+import { AGENT_AGY, defaultAgent } from "../agentCaps";
 
 describe("makeWorkspace", () => {
   it("applies the documented Phase 1 defaults", () => {
@@ -281,5 +282,38 @@ describe("open_intent — P4.6's argv-arm authorization", () => {
     expect(noFire.workspaces[0].open_intent).not.toBe(
       rowNoSignal.workspaces[0].open_intent,
     );
+  });
+});
+
+describe("agent — M19 WP4: the row's agent rides onto the new workspace", () => {
+  it("a supplied agent becomes the workspace's agent", () => {
+    const s = openWorkspace(
+      emptyWorkspaceList,
+      "/p/a",
+      null,
+      "fire",
+      AGENT_AGY,
+    );
+    expect(s.workspaces[0].agent).toBe(AGENT_AGY);
+  });
+
+  it("no agent (the dev seed seam, older callers) is the absent-key agent", () => {
+    expect(openWorkspace(emptyWorkspaceList, "/p/a").workspaces[0].agent).toBe(
+      defaultAgent(),
+    );
+    expect(makeWorkspace("/p/b").agent).toBe(defaultAgent());
+  });
+
+  it("reopening an open project focuses it and never re-mints it under another agent", () => {
+    const first = openWorkspace(
+      emptyWorkspaceList,
+      "/p/a",
+      null,
+      "fire",
+      AGENT_AGY,
+    );
+    const again = openWorkspace(first, "/p/a", null, "fire", defaultAgent());
+    expect(again.workspaces).toHaveLength(1);
+    expect(again.workspaces[0].agent).toBe(AGENT_AGY);
   });
 });

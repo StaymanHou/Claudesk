@@ -187,9 +187,9 @@ pub struct Project {
     /// unaffected. Only a non-Claude agent is ever written ([`set_project_agent`]).
     ///
     /// ⚠️ **An unvalidated string, like [`Self::profile`]**, NOT the closed `DriveMode` type. A
-    /// value this build does not know must refuse THIS row ([`Self::agent`] →
-    /// [`ConfigError::UnknownAgent`]); it must never fail serde and take the whole list down.
-    /// Never read the raw string: go through [`Self::agent`], then `agent_caps`.
+    /// value this build does not know must never fail serde and take the whole list down; it
+    /// reads as Claude Code ([`Self::agent`], operator ruling M19 WP4). Never read the raw
+    /// string: go through [`Self::agent`], then `agent_caps`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
 }
@@ -201,20 +201,18 @@ impl Project {
         self.remote.is_some()
     }
 
-    /// M19 — the read rule for [`Self::agent`]: absent → Claude; a known wire value → that agent;
-    /// anything else → [`ConfigError::UnknownAgent`] naming the value, so the open is refused
-    /// rather than silently running a different agent than the row names.
-    pub fn agent(&self) -> Result<Agent, ConfigError> {
-        Agent::from_stored(self.agent.as_deref()).map_err(|e| ConfigError::UnknownAgent(e.0))
+    /// M19 — the read rule for [`Self::agent`] ([`Agent::from_stored`]): a known wire value →
+    /// that agent; absent or unknown → Claude Code (unknown: operator ruling, M19 WP4).
+    pub fn agent(&self) -> Agent {
+        Agent::from_stored(self.agent.as_deref())
     }
 }
 
 /// M19 §A — the agent invariants, asked through the caps table (never a match on the agent):
 /// a remote row needs an agent with the `remote` cap, and a non-default profile needs one with
-/// the `profiles` cap (a profile is a `CLAUDE_CONFIG_DIR`, which only CC reads). An unknown agent
-/// fails here too: this build cannot vouch for a row it cannot read.
+/// the `profiles` cap (a profile is a `CLAUDE_CONFIG_DIR`, which only CC reads).
 fn check_agent_invariants(project: &Project) -> Result<(), ConfigError> {
-    let caps = agent_caps(project.agent()?);
+    let caps = agent_caps(project.agent());
     if project.is_remote() && !caps.remote {
         return Err(ConfigError::Invalid(
             "this agent runs only in a local project, not on a remote host".into(),
@@ -342,8 +340,9 @@ pub enum ConfigError {
     /// whole user-facing text, so it carries no "config …" prefix.
     #[error("{0}")]
     Invalid(String),
-    /// M19 — a row names an agent this build does not know. The typed refusal the spawn (WP3)
-    /// matches on to refuse the open; the message names the value.
+    /// M19 — an agent wire value this build does not know, handed to the SETTER
+    /// (`project_set_agent`). A stored unknown value is not an error: it reads as Claude Code
+    /// ([`Agent::from_stored`], M19 WP4).
     #[error(
         "unknown agent \"{0}\" — this Claudesk runs {known}",
         known = crate::agent::known_agents()
@@ -822,7 +821,7 @@ pub fn set_project_profile(
 }
 
 /// M19 — one project's agent, by the read rule ([`Project::agent`]): no record or no key →
-/// Claude; an unknown stored value → [`ConfigError::UnknownAgent`]. Paths compare verbatim, like
+/// Claude; an unknown stored value → Claude too (M19 WP4). Paths compare verbatim, like
 /// every per-row read here. An unreadable list propagates, so the caller refuses rather than
 /// guessing an agent.
 pub fn read_project_agent(data_dir: &Path, project_path: &Path) -> Result<Agent, ConfigError> {
@@ -830,9 +829,9 @@ pub fn read_project_agent(data_dir: &Path, project_path: &Path) -> Result<Agent,
         .into_iter()
         .find(|p| p.path == project_path)
     {
-        Some(project) => project.agent(),
+        Some(project) => Ok(project.agent()),
         // No record names an agent, so the absent-key rule applies.
-        None => Agent::from_stored(None).map_err(|e| ConfigError::UnknownAgent(e.0)),
+        None => Ok(Agent::from_stored(None)),
     }
 }
 
@@ -858,6 +857,13 @@ pub fn set_project_agent(
             })?;
         let mut candidate = target.clone();
         candidate.agent = agent.to_stored().map(str::to_string);
+        // M19 WP4 (operator, Phase 2 verify-human): the AGENT is the root choice, so picking one
+        // without the `profiles` cap RESETS the row to the default profile in the same write,
+        // rather than being refused by the profile it makes irrelevant. A remote row is still
+        // refused (the `remote` cap, below): there is no setting to reset there.
+        if !agent_caps(agent).profiles {
+            candidate.profile = None;
+        }
         check_agent_invariants(&candidate)?;
         *target = candidate;
         Ok(())
@@ -1154,7 +1160,7 @@ mod tests {
         std::fs::write(dir.path().join(PROJECTS_FILE), before).unwrap();
         let read = read_projects(dir.path()).unwrap();
         assert_eq!(read[0].agent, None);
-        assert_eq!(read[0].agent().unwrap(), Agent::Claude);
+        assert_eq!(read[0].agent(), Agent::Claude);
         write_projects(dir.path(), &read).unwrap();
         assert_eq!(
             std::fs::read(dir.path().join(PROJECTS_FILE)).unwrap(),
@@ -1163,8 +1169,9 @@ mod tests {
     }
 
     #[test]
-    fn agent_an_unknown_value_refuses_its_row_but_never_the_list() {
-        // (b) The blast-radius rule: the drive mode's closed type would fail serde here.
+    fn agent_an_unknown_value_reads_as_claude_and_never_breaks_the_list() {
+        // (b) The blast-radius rule: the drive mode's closed type would fail serde here. M19 WP4
+        // (operator ruling): the unknown row reads as Claude Code instead of being refused.
         let dir = TempDir::new().unwrap();
         std::fs::write(
             dir.path().join(PROJECTS_FILE),
@@ -1173,12 +1180,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(read_projects(dir.path()).unwrap().len(), 2);
-        let err = read_project_agent(dir.path(), Path::new("/a")).unwrap_err();
-        assert!(
-            matches!(&err, ConfigError::UnknownAgent(v) if v == "codex"),
-            "{err:?}"
+        assert_eq!(
+            read_project_agent(dir.path(), Path::new("/a")).unwrap(),
+            Agent::Claude
         );
-        assert!(err.to_string().contains("codex"), "{err}");
         // (c) Absent key, and no record at all, both read as Claude.
         assert_eq!(
             read_project_agent(dir.path(), Path::new("/b")).unwrap(),
@@ -1216,34 +1221,48 @@ mod tests {
     }
 
     #[test]
-    fn agent_set_refuses_a_remote_row_and_a_profile_row_leaving_the_file_untouched() {
-        // (e) Both §A invariants, enforced in the setter before the write.
+    fn agent_set_refuses_a_remote_row_leaving_the_file_untouched() {
+        // (e) The `remote` invariant, enforced in the setter before the write.
         let dir = TempDir::new().unwrap();
         let remote = add_remote(dir.path(), mini("/r"), 1).unwrap();
-        let mut profiled = p("/l", 2);
-        profiled.profile = Some("neo".into());
-        let mut rows = read_projects(dir.path()).unwrap();
-        rows.push(profiled);
-        write_projects(dir.path(), &rows).unwrap();
         let before = std::fs::read(dir.path().join(PROJECTS_FILE)).unwrap();
-        for path in [remote.path.as_path(), Path::new("/l")] {
-            assert!(
-                matches!(
-                    set_project_agent(dir.path(), path, agy()),
-                    Err(ConfigError::Invalid(_))
-                ),
-                "{} must refuse the agent",
-                path.display()
-            );
-        }
+        assert!(matches!(
+            set_project_agent(dir.path(), &remote.path, agy()),
+            Err(ConfigError::Invalid(_))
+        ));
         assert_eq!(
             std::fs::read(dir.path().join(PROJECTS_FILE)).unwrap(),
             before,
             "a refused set must not write"
         );
-        // Positive control: Claude is still settable on both (it has every cap).
+        // Positive control: Claude is still settable there (it has every cap).
         set_project_agent(dir.path(), &remote.path, Agent::Claude).unwrap();
+    }
+
+    #[test]
+    fn agent_set_on_a_profile_row_resets_the_profile_in_the_same_write() {
+        // (e2) M19 WP4 (operator): the agent is the root choice. An agent without the
+        // `profiles` cap is NOT refused on a profile row; the row goes to the default profile.
+        let dir = TempDir::new().unwrap();
+        let mut profiled = p("/l", 2);
+        profiled.profile = Some("neo".into());
+        write_projects(dir.path(), &[profiled]).unwrap();
+        set_project_agent(dir.path(), Path::new("/l"), agy()).unwrap();
+        let row = &read_projects(dir.path()).unwrap()[0];
+        assert_eq!(row.agent(), agy());
+        assert_eq!(row.profile, None, "the profile is reset with the switch");
+        // Switching back to Claude leaves the default profile (nothing restores "neo").
         set_project_agent(dir.path(), Path::new("/l"), Agent::Claude).unwrap();
+        assert_eq!(read_projects(dir.path()).unwrap()[0].profile, None);
+        // Positive control: a Claude switch on a profile row KEEPS the profile.
+        let mut again = p("/m", 3);
+        again.profile = Some("neo".into());
+        write_projects(dir.path(), &[again]).unwrap();
+        set_project_agent(dir.path(), Path::new("/m"), Agent::Claude).unwrap();
+        assert_eq!(
+            read_projects(dir.path()).unwrap()[0].profile.as_deref(),
+            Some("neo")
+        );
     }
 
     #[test]
@@ -1265,9 +1284,10 @@ mod tests {
     }
 
     #[test]
-    fn remote_invariants_reject_a_capless_or_unknown_agent() {
-        // (g) A hand-edited remote row carrying an agent without the `remote` cap, or one this
-        // build cannot read, fails `check_remote_invariants` (so `add_remote` will not touch it).
+    fn remote_invariants_reject_a_capless_agent_and_read_an_unknown_one_as_claude() {
+        // (g) A hand-edited remote row carrying an agent without the `remote` cap fails
+        // `check_remote_invariants` (so `add_remote` will not touch it). M19 WP4: an UNKNOWN
+        // value reads as Claude Code, which has the `remote` cap, so it passes.
         let mut row = p("/whatever", 1);
         row.path = PathBuf::from(mini("/r").key());
         row.remote = Some(mini("/r"));
@@ -1278,10 +1298,7 @@ mod tests {
             Err(ConfigError::Invalid(_))
         ));
         row.agent = Some("codex".into());
-        assert!(matches!(
-            check_remote_invariants(&row),
-            Err(ConfigError::UnknownAgent(_))
-        ));
+        assert!(check_remote_invariants(&row).is_ok());
     }
 
     #[test]

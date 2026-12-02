@@ -2,6 +2,7 @@
 //
 // ⚠️ Needed because `Workspace` reads browser globals through its hooks. Scoped per-file rather
 // than flipping the project default — same reasoning as `projectModelCellRender.test.tsx`.
+import { AGENT_CLAUDE } from "../../../state/agentCaps";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { JSDOM } from "jsdom";
@@ -59,6 +60,7 @@ function workspaceFixture(
     display_name: "scratch-a",
     pending_action: null,
     open_intent: "fire",
+    agent: AGENT_CLAUDE,
     ...overrides,
   } as WorkspaceModel;
 }

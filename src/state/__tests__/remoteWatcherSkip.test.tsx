@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { AGENT_CLAUDE } from "../agentCaps";
 import { afterEach, describe, expect, it } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -22,6 +23,7 @@ const ws = (id: string, project_path: string) =>
     display_name: id,
     pending_action: null,
     open_intent: null,
+    agent: AGENT_CLAUDE,
   }) as unknown as Workspace;
 
 function Host({ list }: { list: Workspace[] }) {

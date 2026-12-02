@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { AGENT_CLAUDE } from "../../../state/agentCaps";
 import { afterEach, describe, expect, it } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -64,6 +65,7 @@ async function mount() {
         projectPath={PROJECT}
         visible={true}
         workspaceProfile={null}
+        workspaceAgent={AGENT_CLAUDE}
         collapsed={false}
       />,
     ),

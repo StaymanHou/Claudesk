@@ -100,7 +100,8 @@ function checkCall(flat: string, i: number): string | null {
   // [ …x… ])` — exhaustive-deps bookkeeping for a memoized predicate, not a use of the raw gate.
   const memoDeps: [number, number][] = [];
   const memo = new RegExp(
-    `useMemo\\(\\(\\)=>isWorkflowApplicable\\(${x},[^)]*\\),\\[([^\\]]*)\\],?\\)`,
+    // M19 WP4: the arguments may hold ONE level of nested call (`readAgent(agentValue)`).
+    `useMemo\\(\\(\\)=>isWorkflowApplicable\\(${x},(?:[^()]|\\([^()]*\\))*\\),\\[([^\\]]*)\\],?\\)`,
     "g",
   );
   for (const mm of flat.matchAll(memo)) {
@@ -257,6 +258,48 @@ function checkHostValue(flat: string, host: string): string | null {
   return `host argument not from the seam: ${host}`;
 }
 
+/**
+ * M19 WP4 — where the funnel's FOURTH input (the agent) may come from. A row reads it through
+ * `readAgent(row.agent)` (the read rule: unknown → Claude Code); a workspace through
+ * `Workspace.agent` (set from the row at open time), handed to `RightPanelHost` as its
+ * `workspaceAgent` prop.
+ */
+const AGENT_SOURCES = ["readAgent("];
+
+/**
+ * A violation for one funnel call's agent argument, or null. Accepted: exactly one `readAgent(…)`
+ * call; an identifier bound from one, or from `workspace.agent`; or the declared `workspaceAgent`
+ * prop (its one parent passes `workspace.agent`: pinned below). ⚠️ A bare `undefined`, or a raw
+ * `row.agent`, are the shapes this catches that the type cannot (the first type-checks and
+ * silently closes the workflow layer for Claude Code too).
+ */
+export function checkAgentArg(
+  flat: string,
+  agent: string | undefined,
+): string | null {
+  if (agent === undefined || agent === "") return "no agent argument";
+  const a = unwrap(agent);
+  const src = AGENT_SOURCES.find((x) => a.startsWith(x));
+  if (src !== undefined) {
+    return closeOf(a, src.length - 1) === a.length - 1
+      ? null
+      : `agent is more than one seam call: ${a}`;
+  }
+  if (/^[A-Za-z_$][\w$]*$/.test(a)) {
+    const bound = new RegExp(
+      `const${a}(?::[A-Za-z_$][\\w$<>.|]*)?=(readAgent\\(|workspace\\.agent;)`,
+    );
+    if (bound.test(flat)) return null;
+    if (
+      a === "workspaceAgent" &&
+      flat.includes("workspaceAgent:Agent|undefined;")
+    )
+      return null;
+    return `agent \`${a}\` is not bound from the seam`;
+  }
+  return `agent argument not from the seam: ${a}`;
+}
+
 /** Every production funnel call in `flat` with its host-argument violation (or null). */
 export function funnelCalls(
   flat: string,
@@ -273,9 +316,9 @@ export function funnelCalls(
       out.push({
         host: host ?? "",
         violation:
-          args === null || args.length !== 3
-            ? `${args?.length ?? "?"} arguments, not 3`
-            : checkHostArg(flat, host),
+          args === null || args.length !== 4
+            ? `${args?.length ?? "?"} arguments, not 4`
+            : (checkHostArg(flat, host) ?? checkAgentArg(flat, args[3])),
       });
     }
   }
@@ -289,7 +332,7 @@ describe("workflow-applicability funnel — every call passes a seam host (M18 W
       FUNNELS.some((n) => f.flat.includes(n)),
   );
 
-  it("every production funnel call passes three arguments, the third from the seam", () => {
+  it("every production funnel call passes four arguments, the third and fourth from their seams", () => {
     const violations = funnelFiles.flatMap((f) =>
       funnelCalls(f.flat)
         .filter((c) => c.violation !== null)
@@ -314,30 +357,83 @@ describe("workflow-applicability funnel — every call passes a seam host (M18 W
   it("the host check itself bites (each form, on its own)", () => {
     const hook = "constwsHost=useHostSubstrate(p);";
     const call = (host: string) =>
-      funnelCalls(`${hook}isWorkflowApplicable(g,profile${host})`)[0].violation;
+      funnelCalls(
+        `${hook}isWorkflowApplicable(g,profile${host},readAgent(r))`,
+      )[0].violation;
     expect(call(",wsHost")).toBeNull();
     expect(call(",hostSubstrateFor(p,map)")).toBeNull();
     expect(call(",x?hostFromOpenCheck(x):hostSubstrateFor(p,map)")).toBeNull();
     // A dropped host, a literal, a literal hidden in a ternary arm, an unbound identifier.
-    expect(call("")).toMatch(/2 arguments/);
-    expect(call(",wsHost,")).toBeNull(); // a trailing comma is not a fourth argument
+    expect(call("")).toMatch(/3 arguments/);
+    // A trailing comma (Prettier's) is not a fifth argument.
+    expect(
+      funnelCalls(
+        `${hook}isWorkflowApplicable(g,profile,wsHost,readAgent(r),)`,
+      )[0].violation,
+    ).toBeNull();
     expect(call(',"local"')).toMatch(/literal/);
     expect(call(',x?"local":hostSubstrateFor(p,map)')).toMatch(/literal/);
     expect(call(",someHost")).toMatch(/not bound/);
     // The note's wrapper is held to the same host rule.
     expect(
-      funnelCalls(`${hook}isWorkflowHostBlocked(g,profile,"local")`)[0]
-        .violation,
+      funnelCalls(
+        `${hook}isWorkflowHostBlocked(g,profile,"local",readAgent(r))`,
+      )[0].violation,
     ).toMatch(/literal/);
     expect(call(',{state:"developer"}')).toMatch(/not from the seam/);
+  });
+
+  // M19 WP4 — the agent check, each form on its own (mutation-proven by construction: every
+  // negative below is a shape that type-checks).
+  it("the agent check itself bites (each form, on its own)", () => {
+    const hook = "constwsHost=useHostSubstrate(p);";
+    const call = (agent: string) =>
+      funnelCalls(`${hook}isWorkflowApplicable(g,profile,wsHost${agent})`)[0]
+        .violation;
+    expect(call(",readAgent(r.agent)")).toBeNull();
+    expect(
+      funnelCalls(
+        `${hook}constwsAgent=workspace.agent;isWorkflowApplicable(g,profile,wsHost,wsAgent)`,
+      )[0].violation,
+    ).toBeNull();
+    expect(
+      funnelCalls(
+        `${hook}constrowAgent=readAgent(agent);isWorkflowApplicable(g,profile,wsHost,rowAgent)`,
+      )[0].violation,
+    ).toBeNull();
+    // A raw row field is refused: it would skip the read rule.
+    expect(call(",row.agent")).toMatch(/not from the seam/);
+    // The prop: accepted only where it is declared as the typed prop.
+    expect(
+      funnelCalls(
+        `${hook}workspaceAgent:Agent|undefined;isWorkflowApplicable(g,profile,wsHost,workspaceAgent)`,
+      )[0].violation,
+    ).toBeNull();
+    expect(call(",workspaceAgent")).toMatch(/not bound/);
+    // A dropped agent, a bare undefined, an unbound identifier, a chained seam call, a cap read.
+    expect(call("")).toMatch(/3 arguments/);
+    expect(call(",undefined")).toMatch(/not bound/);
+    expect(call(",someAgent")).toMatch(/not bound/);
+    expect(call(",readAgent(r)??FALLBACK")).toMatch(/more than one/);
+    expect(call(",AGENTS[0]")).toMatch(/not from the seam/);
+  });
+
+  it("Workspace hands RightPanelHost the hook's agent (the prop's one parent)", () => {
+    const ws = files.find(
+      (f) => f.rel === "components/workspace/Workspace.tsx",
+    );
+    expect(ws).toBeDefined();
+    expect(ws!.flat).toContain("constworkspaceAgent=workspace.agent;");
+    expect(ws!.flat).toContain("workspaceAgent={workspaceAgent}");
   });
 
   // WP4 review MAJOR: a seam call in ONE arm must not vouch for the other.
   it("every arm of a conditional host is checked on its own", () => {
     const hook = "constwsHost=useHostSubstrate(p);";
     const call = (host: string) =>
-      funnelCalls(`${hook}isWorkflowApplicable(g,profile,${host})`)[0]
-        .violation;
+      funnelCalls(
+        `${hook}isWorkflowApplicable(g,profile,${host},readAgent(r))`,
+      )[0].violation;
     // An identifier arm and an object arm beside a seam arm (the two shapes the review named).
     expect(call("c?hostSubstrateFor(p,m):LOCAL")).toMatch(
       /`LOCAL` is not bound/,

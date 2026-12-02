@@ -21,6 +21,8 @@
 
 use std::time::Duration;
 
+pub mod availability;
+
 /// The wire value for Claude Code. Never written to `projects.json`: an absent `agent` key IS
 /// Claude, so every pre-M19 row stays byte-identical.
 pub const AGENT_CLAUDE: &str = "claude";
@@ -29,7 +31,7 @@ pub const AGENT_AGY: &str = "agy";
 
 /// Which agent CLI a row runs. Stored on disk as an unvalidated string
 /// (`config_store::Project::agent`) and turned into this type only by the read rule, so an
-/// unknown value refuses ONE row rather than failing serde for the whole list.
+/// unknown value can never fail serde for the whole list (it reads as Claude Code, M19 WP4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Agent {
     Claude,
@@ -49,8 +51,8 @@ impl Agent {
     }
 
     /// Parse a wire string, **exactly**. No trimming and no case folding: a hand-edited
-    /// `" agy"` or `"Agy"` is an unknown value, which refuses the row and says which value,
-    /// instead of quietly running something the row does not literally name.
+    /// `" agy"` or `"Agy"` is an unknown value. The SETTER refuses unknown input (naming it);
+    /// a STORED unknown value reads as Claude Code ([`Agent::from_stored`], M19 WP4).
     pub fn from_wire(value: &str) -> Option<Agent> {
         match value {
             AGENT_CLAUDE => Some(Agent::Claude),
@@ -59,19 +61,22 @@ impl Agent {
         }
     }
 
-    /// The `projects.json` read rule (`arch/agent-clis.md` §A): an ABSENT `agent` key is Claude,
-    /// a known wire value is that agent, and anything else is an [`UnknownAgentWire`] naming the
-    /// value, so the caller refuses the row instead of running a different agent than it names.
+    /// The `projects.json` read rule (`arch/agent-clis.md` §A): a known wire value is that agent;
+    /// an ABSENT key, or any value this build does not know, is the default agent (Claude Code).
+    ///
+    /// ⚠️ **REVERSED at M19 WP4 (operator, Phase 2 verify-human, 2026-12-02: "just make claude
+    /// the default" → "run it as Claude Code").** WP2 refused an unknown value (naming it) rather
+    /// than run a different agent than the row names; the operator chose to run Claude Code
+    /// instead. An unknown value can only come from a hand edit or a newer Claudesk's file, and
+    /// it still never fails serde for the whole list (the field stays an unvalidated string).
+    /// Input from the UI is still parsed strictly ([`Agent::from_wire`] in the setter).
     ///
     /// ⚠️ This lives here, not in `config_store`, because "absent means Claude" is a statement
     /// about the Claude agent, and the funnel guard bans naming that variant outside this module.
-    pub fn from_stored(stored: Option<&str>) -> Result<Agent, UnknownAgentWire> {
-        match stored {
-            None => Ok(Agent::default_agent()),
-            Some(value) => {
-                Agent::from_wire(value).ok_or_else(|| UnknownAgentWire(value.to_string()))
-            }
-        }
+    pub fn from_stored(stored: Option<&str>) -> Agent {
+        stored
+            .and_then(Agent::from_wire)
+            .unwrap_or(Agent::default_agent())
     }
 
     /// The inverse of [`Agent::from_stored`]: what to write to the row's `agent` key. The default
@@ -86,9 +91,19 @@ impl Agent {
     }
 
     /// The agent a row runs when it names none: Claude (CC-first). Private, so the only ways to
-    /// reach it from outside are [`Agent::from_stored`] / [`Agent::to_stored`].
+    /// reach it from outside are [`Agent::from_stored`] / [`Agent::to_stored`] /
+    /// [`Agent::for_absent_key`].
     const fn default_agent() -> Agent {
         Agent::Claude
+    }
+
+    /// M19 WP4 — the absent-key agent as a plain value, for a caller that holds NO row but needs
+    /// the workflow funnel's agent input: the remote paths (the Docs poller, the remote open
+    /// check). ⚠️ Only correct where the §A invariant already guarantees it: a remote row can
+    /// only run an agent with the `remote` cap, and the store and the spawn both refuse any other
+    /// (`check_agent_invariants`, `check_agent_target`). Never a substitute for reading a row.
+    pub const fn for_absent_key() -> Agent {
+        Agent::default_agent()
     }
 }
 
@@ -142,6 +157,8 @@ pub struct AgentCli {
     /// script can tell Claudesk's own sessions from others (`arch/agent-clis.md` §C). Claude Code
     /// needs none: its hook reports `session_id` and Claudesk matches on that.
     pub hook_socket_env: Option<&'static str>,
+    /// M19 WP4 — how the picker decides this CLI is usable (`availability`, arch §G).
+    pub availability: availability::Availability,
 }
 
 const CLAUDE_CLI: AgentCli = AgentCli {
@@ -156,6 +173,8 @@ Install docs: https://docs.claude.com/en/docs/claude-code/setup",
     permission: PermissionFlag::ModeValue,
     resume: ResumeFlag::Continue,
     hook_socket_env: None,
+    // CC-first: never probed. A missing `claude` is reported at spawn, as it always was.
+    availability: availability::Availability::Assumed,
 };
 
 const AGY_CLI: AgentCli = AgentCli {
@@ -178,6 +197,9 @@ Claudesk never starts Claude Code in its place.",
         cache_from_home: ".gemini/antigravity-cli/cache/last_conversations.json",
     },
     hook_socket_env: Some("CLAUDESK_AGY_SOCK"),
+    // ✅ WP1 R-7: 1.5.4 added `hookEventName` / `cwd` / `toolCall.id` to hook input. (Whether
+    // `Stop.fullyIdle` and the `ask_question` name exist at 1.5.4 is WP6.0's check.)
+    availability: availability::Availability::VersionAtLeast(1, 5, 4),
 };
 
 impl Agent {
@@ -189,11 +211,6 @@ impl Agent {
         }
     }
 }
-
-/// A stored `agent` value this build does not know. Carries the value verbatim, so the refusal
-/// can say which value it was (`config_store::ConfigError::UnknownAgent`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnknownAgentWire(pub String);
 
 /// The known wire values as user-facing text (`"claude" or "agy"`), for a refusal that names
 /// what WOULD have worked. Lives here so no message elsewhere spells an agent out.
@@ -322,17 +339,14 @@ mod tests {
     }
 
     #[test]
-    fn from_stored_absent_is_claude_and_unknown_is_refused_by_value() {
-        assert_eq!(Agent::from_stored(None), Ok(Agent::Claude));
+    fn from_stored_absent_and_unknown_are_claude() {
+        // M19 WP4 (operator ruling): an unknown stored value runs Claude Code, like an absent key.
+        assert_eq!(Agent::from_stored(None), Agent::Claude);
         for a in Agent::ALL {
-            assert_eq!(Agent::from_stored(Some(a.as_wire())), Ok(a));
+            assert_eq!(Agent::from_stored(Some(a.as_wire())), a);
         }
         for bad in ["", "Agy", " agy", "codex"] {
-            assert_eq!(
-                Agent::from_stored(Some(bad)),
-                Err(UnknownAgentWire(bad.to_string())),
-                "{bad:?} must be refused, naming the value"
-            );
+            assert_eq!(Agent::from_stored(Some(bad)), Agent::Claude, "{bad:?}");
         }
     }
 
@@ -341,7 +355,7 @@ mod tests {
         assert_eq!(Agent::Claude.to_stored(), None);
         assert_eq!(Agent::Agy.to_stored(), Some(AGENT_AGY));
         for a in Agent::ALL {
-            assert_eq!(Agent::from_stored(a.to_stored()), Ok(a));
+            assert_eq!(Agent::from_stored(a.to_stored()), a);
         }
     }
 

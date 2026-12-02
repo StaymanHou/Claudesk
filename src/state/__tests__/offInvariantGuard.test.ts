@@ -1,3 +1,4 @@
+import { AGENT_CLAUDE } from "../agentCaps";
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -475,7 +476,7 @@ describe("OFF-invariant: no workflow surface is registered while the gate is off
     // realistic case after a user disables the gate) must still render the OFF shape.
     for (const model of [null, "opus"]) {
       for (const mode of [null, "autopilot", "fsd"] as const) {
-        const off = cellLines(model, mode, false, "Default");
+        const off = cellLines(model, mode, false, "Default", true);
 
         expect(
           off.length,
@@ -503,8 +504,8 @@ describe("OFF-invariant: no workflow surface is registered while the gate is off
     // is satisfied just as well by a derivation that ignores its argument and always
     // returns one line — in which case the drive-mode line could never appear at all and
     // the assertion above would guard nothing.
-    const off = cellLines("opus", "autopilot", false, "Default");
-    const on = cellLines("opus", "autopilot", true, "Default");
+    const off = cellLines("opus", "autopilot", false, "Default", true);
+    const on = cellLines("opus", "autopilot", true, "Default", true);
 
     expect(
       on.length,
@@ -603,7 +604,7 @@ describe("OFF-invariant: no workflow surface is registered while the gate is off
     for (const host of NOTE_HOSTS) {
       expect(
         absentHostNote({
-          hostBlocked: isWorkflowHostBlocked(false, null, host),
+          hostBlocked: isWorkflowHostBlocked(false, null, host, AGENT_CLAUDE),
           host,
           authority: "u@h",
         }),
@@ -616,7 +617,12 @@ describe("OFF-invariant: no workflow surface is registered while the gate is off
     // Gate ON + an absent host: the note EXISTS, so the OFF assertion above is evidence.
     expect(
       absentHostNote({
-        hostBlocked: isWorkflowHostBlocked(true, null, { state: "absent" }),
+        hostBlocked: isWorkflowHostBlocked(
+          true,
+          null,
+          { state: "absent" },
+          AGENT_CLAUDE,
+        ),
         host: { state: "absent" },
         authority: "u@h",
       })?.text,
@@ -624,7 +630,7 @@ describe("OFF-invariant: no workflow surface is registered while the gate is off
     // ...and a LOCAL workspace never gets one, gate ON or not.
     expect(
       absentHostNote({
-        hostBlocked: isWorkflowHostBlocked(true, null, "local"),
+        hostBlocked: isWorkflowHostBlocked(true, null, "local", AGENT_CLAUDE),
         host: "local",
         authority: null,
       }),
@@ -1085,7 +1091,10 @@ describe("the guard is not vacuous", () => {
       ["1 PANEL", () => availablePanels(false)],
       ["2 MENU ID", () => MENU_IDS],
       ["3 CHORD", () => chordModules()],
-      ["4 ROW-CELL/cellLines", () => cellLines(null, null, false, "Default")],
+      [
+        "4 ROW-CELL/cellLines",
+        () => cellLines(null, null, false, "Default", true),
+      ],
       ["4 ROW-CELL/rowAffordances", () => rowAffordances("/tmp/p", {}, false)],
       [
         "5 SKILL-ROW",
@@ -1100,9 +1109,12 @@ describe("the guard is not vacuous", () => {
         "5 ABSENT-HOST-NOTE",
         () =>
           absentHostNote({
-            hostBlocked: isWorkflowHostBlocked(false, null, {
-              state: "absent",
-            }),
+            hostBlocked: isWorkflowHostBlocked(
+              false,
+              null,
+              { state: "absent" },
+              AGENT_CLAUDE,
+            ),
             host: { state: "absent" },
             authority: "u@h",
           }),
@@ -1612,7 +1624,7 @@ export function selectPanel(panel: RightPanel, available: readonly RightPanel[])
 
     // The real `cellLines` prefixes the model line only when a value is UNSET and the
     // gate is ON — a rule no stub would incidentally reproduce.
-    const onUnset = cellLines(null, null, true, "Default");
+    const onUnset = cellLines(null, null, true, "Default", true);
     expect(onUnset.map((l) => l.kind)).toEqual(["model", "driveMode"]);
     expect(onUnset[0].text).toContain("Default");
     expect(onUnset[0].isUnset).toBe(true);

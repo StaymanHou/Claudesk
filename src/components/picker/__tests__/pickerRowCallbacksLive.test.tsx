@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { AGENT_CLAUDE } from "../../../state/agentCaps";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import {
@@ -83,7 +84,7 @@ describe("PickerRow — the open doors reach the picker's ONE open path", () => 
     expect(calls.filter((c) => c.cmd === "record_open")).toEqual([
       { cmd: "record_open", args: { path: ONE } },
     ]);
-    expect(onOpen.mock.calls).toEqual([[ONE, null, "no-fire"]]);
+    expect(onOpen.mock.calls).toEqual([[ONE, null, "no-fire", AGENT_CLAUDE]]);
   });
 
   it("the row itself opens WITH the announced action (fire)", async () => {
@@ -95,7 +96,7 @@ describe("PickerRow — the open doors reach the picker's ONE open path", () => 
     });
     await settle();
     expect(onOpen.mock.calls).toEqual([
-      [ONE, { kind: "argv", flag: "--continue" }, "fire"],
+      [ONE, { kind: "argv", flag: "--continue" }, "fire", AGENT_CLAUDE],
     ]);
   });
 });

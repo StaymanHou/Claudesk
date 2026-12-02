@@ -3,6 +3,7 @@
 // ⚠️ Needed because `RightPanelHost` reads browser globals through its hooks. Scoped per-file
 // rather than flipping the project default — the convention `workspaceDriveModeRender.test.tsx`
 // and `projectModelCellRender.test.tsx` established.
+import { AGENT_CLAUDE } from "../../../../state/agentCaps";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { JSDOM } from "jsdom";
@@ -46,6 +47,7 @@ function renderHost(): Document {
       projectPath={PROJECT}
       visible={true}
       workspaceProfile={null}
+      workspaceAgent={AGENT_CLAUDE}
       collapsed={false}
     />,
   );

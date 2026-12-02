@@ -100,6 +100,7 @@ import {
   showClearButton,
 } from "./clearButton";
 // The Recycle operation: a sibling in the skill row, not a skill button (`recycleButton.ts`).
+import type { InjectPurpose } from "./autoResumeFire";
 import { recycleSession, waitForFreshSessionId } from "./recycleSession";
 import { recycleInjectFailure } from "./injectFailure";
 import { readRemoteOpenToast } from "./remoteHookWarning";
@@ -251,6 +252,9 @@ export function Workspace({
     workspace.project_path,
     workspace.cc_session_id,
   );
+  // M19 WP4 — the agent CLI this workspace runs, carried from the row at open time: the second
+  // input of the kind funnel (`workspaceSurfaces`) and the fourth of the workflow funnel.
+  const workspaceAgent = workspace.agent;
   // M18 WP4 — the funnel's THIRD input: where this workspace's session runs. `"local"` for a local
   // workspace (no IPC); a remote one reads its host's substrate (no workflow system there, or not
   // yet known → every workflow surface below is absent, and the absent-host note shows instead).
@@ -258,7 +262,7 @@ export function Workspace({
   // M17 WP6 — the workspace-KIND funnel (`state/workspaceSurfaces.ts`), BESIDE the gate below and
   // never inside it. On a remote workspace the supervisor (it reads the local WIP + transcript) and
   // the turn-marker jump (it reads xterm's buffer, empty under tmux) are absent.
-  const surfaces = workspaceSurfaces(workspace.project_path);
+  const surfaces = workspaceSurfaces(workspace.project_path, workspaceAgent);
   // ONE read of the gate for every use below (the skill row, the absent-host note, Recycle): three
   // inline hook calls seeded and listened three times, and their copies could briefly disagree.
   const workflowGate = useWorkflowFeaturesEnabled();
@@ -266,6 +270,7 @@ export function Workspace({
     workflowGate,
     workspaceProfile,
     workspaceHost,
+    workspaceAgent,
   );
   // M18 WP4 (D8) — the absent-host note: the workflow layer WOULD apply here but this remote
   // workspace's host does not have it (or did not answer). Absent with the gate OFF (arm 5).
@@ -274,6 +279,7 @@ export function Workspace({
       workflowGate,
       workspaceProfile,
       workspaceHost,
+      workspaceAgent,
     ),
     host: workspaceHost,
     authority: remoteAuthority(workspace.project_path),
@@ -533,10 +539,10 @@ export function Workspace({
    * be worse — and, since M17 WP3, the dismissible `injectFailure` toast
    * when `cc_inject` refuses (a remote pane that never got ready).
    */
-  const fireSkill = (command: string) => {
+  const fireSkill = (command: string, purpose: InjectPurpose = "workflow") => {
     const sessionId = workspace.cc_session_id;
     if (sessionId === null) return; // unreachable — the row does not render without one.
-    void fireSkillCommand(sessionId, command, showError);
+    void fireSkillCommand(sessionId, command, showError, purpose);
   };
 
   // The ungated `clear` button, built once and placed in ONE of two spots below: inside the
@@ -555,7 +561,9 @@ export function Workspace({
       data-testid={CLEAR_TESTID}
       aria-label={`Run ${CLEAR_COMMAND} in ${workspace.display_name}`}
       title={CLEAR_TITLE}
-      onClick={() => fireSkill(CLEAR_COMMAND)}
+      // M19 WP4 — `core`: a stock command every agent has (operator kept it for agy, P1
+      // verify-human), so `cc_inject`'s workflow gate must not refuse it.
+      onClick={() => fireSkill(CLEAR_COMMAND, "core")}
     >
       {CLEAR_LABEL}
     </button>
@@ -689,6 +697,7 @@ export function Workspace({
     workflowGate,
     workspaceProfile,
     workspaceHost,
+    workspaceAgent,
   );
   // M14 WP0 Phase 2 — flip the supervisor toggle for this project.
   //
@@ -1484,6 +1493,7 @@ export function Workspace({
         onDocsNotice={showDocsNotice}
         onCopyFailed={showError}
         workspaceProfile={workspaceProfile}
+        workspaceAgent={workspaceAgent}
         collapsed={rightCollapsed}
         registerDirtyProbe={registerDirtyProbe}
         terminalPaneRef={termPaneRef}

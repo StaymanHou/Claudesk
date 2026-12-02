@@ -143,6 +143,8 @@ describe("⚠️ EVERY MEMBER HAS A LIVE CALLER — the M12 dead-/exit trap", ()
         // hardcoded expectation here would pin whatever the test author computed and would
         // agree with a broken encoder (the M10.5 WP4 mojibake shape).
         data: slashCommandPayload(command),
+        // M19 WP4 — every skill-row member is a WORKFLOW injection (gated by the agent's caps).
+        purpose: "workflow",
       });
     }
   });

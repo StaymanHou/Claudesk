@@ -98,3 +98,28 @@ export function applyCommittedProfile(
     r.project_path === projectPath ? { ...r, profile } : r,
   );
 }
+
+/** M19 WP4 — the same contract for the agent: the STORED value (`null` = the absent-key agent). */
+export function applyCommittedAgent(
+  recents: readonly RecentProject[],
+  projectPath: string,
+  agent: string | null,
+): RecentProject[] {
+  return recents.map((r) =>
+    r.project_path === projectPath ? { ...r, agent } : r,
+  );
+}
+
+/**
+ * M19 WP4 — the announce map without one row's entry (the agent switch's reset). The SAME map
+ * back when the row had none, so React skips the re-render.
+ */
+export function withoutAnnouncement<V>(
+  map: Record<string, V>,
+  projectPath: string,
+): Record<string, V> {
+  if (!(projectPath in map)) return map;
+  return Object.fromEntries(
+    Object.entries(map).filter(([path]) => path !== projectPath),
+  );
+}

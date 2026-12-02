@@ -18,6 +18,13 @@
 // ⚠️ It keys on the project KEY, not a `remote` field: no component carries the project row
 // (`Workspace` / `RightPanelHost` get `project_path` only), and the key's scheme already decides it
 // (Rust `config_store::is_remote_key`).
+//
+// M19 WP4 — the second input is the workspace's AGENT (`Workspace.agent`, from the row at open time): a local workspace
+// running a basic-tier agent (`agy`) keeps the whole IDE half but has no supervisor and no turn
+// jump (`AGY` below). Still beside the workflow gate: the workflow funnel takes the agent as its
+// OWN fourth input (`isWorkflowApplicable`), and neither funnel reads the other.
+
+import { agentCaps, type Agent } from "./agentCaps";
 
 /** The scheme every remote identity key starts with (Rust `config_store::REMOTE_KEY_PREFIX`). */
 export const REMOTE_KEY_PREFIX = "ssh://";
@@ -118,12 +125,37 @@ const REMOTE: WorkspaceSurfaces = Object.freeze({
   fsWatch: false,
 });
 
+// M19 WP4 — a LOCAL workspace whose agent is NOT Claude Code (the basic tier, `agy` first;
+// `arch/agent-clis.md` §E). The whole IDE half stays IN (editor, diff, terminal, tree, finder,
+// search, launchers, the fs watcher); only the two CC-tier surfaces go: the supervisor (it reads a
+// CC transcript and fires slash commands) and the turn jump (CC turn markers). Also the answer
+// while a workspace's agent is not yet KNOWN (`undefined`): fail closed on the CC-tier surfaces,
+// never on the IDE half.
+const AGY: WorkspaceSurfaces = Object.freeze({
+  ...LOCAL,
+  supervisor: false,
+  turnJump: false,
+});
+
 /** The surfaces of a LOCAL workspace: everything present. The default wherever none is passed. */
 export const LOCAL_SURFACES: WorkspaceSurfaces = LOCAL;
 
-/** The funnel: which surfaces the workspace keyed `projectPath` may show. */
-export function workspaceSurfaces(projectPath: string): WorkspaceSurfaces {
-  return isRemoteKey(projectPath) ? REMOTE : LOCAL;
+/**
+ * The funnel: which surfaces the workspace keyed `projectPath`, running `agent`, may show.
+ *
+ * ⚠️ `agent` is REQUIRED (not optional) so every call site decides. A site that only reads a
+ * kind field (`fsWatch`, a launcher) and holds no workspace agent passes `undefined` explicitly:
+ * those fields are the same for every local agent, and `undefined` only ever closes the CC-tier
+ * fields. The agent is asked through `agentCaps`, never compared (`agentCapsFunnelGuard`).
+ */
+export function workspaceSurfaces(
+  projectPath: string,
+  agent: Agent | undefined,
+): WorkspaceSurfaces {
+  if (isRemoteKey(projectPath)) return REMOTE;
+  if (agent === undefined) return AGY;
+  const caps = agentCaps(agent);
+  return caps.supervisor && caps.turnMarkers ? LOCAL : AGY;
 }
 
 /** A surface whose trigger cannot be absent (a native menu item, a chord) and so must SAY so. */

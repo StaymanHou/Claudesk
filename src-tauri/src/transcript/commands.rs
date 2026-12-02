@@ -69,6 +69,24 @@ fn select_transcript(dir: &std::path::Path, session_id: Option<&str>) -> Option<
     }
 }
 
+/// M19 WP4 — whether the supervisor may read the transcript of `pty_session_id`: a session whose
+/// agent lacks the `supervisor` cap may not. No session id, an unknown id, a login shell (no
+/// agent) or a poisoned lock leave the pre-M19 behaviour unchanged (the read goes ahead as before
+/// and the existing absent-case handling applies). Asked through `agent_caps`, never by comparing
+/// the agent.
+pub(crate) fn session_supervisable(
+    registry: &Mutex<SessionRegistry>,
+    pty_session_id: Option<&str>,
+) -> bool {
+    let Some(id) = pty_session_id else {
+        return true;
+    };
+    match registry.lock().map(|r| r.agent_of(id)) {
+        Ok(Ok(Some(agent))) => crate::agent::agent_caps(agent).supervisor,
+        _ => true,
+    }
+}
+
 /// Read the tail of a workspace's CC transcript.
 ///
 /// `session_id` names the exact session when the caller has one (it now reaches the frontend
@@ -91,6 +109,12 @@ pub fn transcript_tail(
     pty_session_id: Option<String>,
 ) -> TranscriptTail {
     if crate::workspace_surfaces::refuse_remote(&project_path).is_err() {
+        return TranscriptTail::default();
+    }
+    // M19 WP4 — the Rust mirror of `workspaceSurfaces`' `AGY.supervisor: false`: a session whose
+    // agent has no `supervisor` cap gets no transcript (its supervisor never runs, and a CC
+    // transcript dir is not its store). Withholding is the binding failure direction here.
+    if !session_supervisable(&registry, pty_session_id.as_deref()) {
         return TranscriptTail::default();
     }
     let empty = TranscriptTail::default();
@@ -129,6 +153,35 @@ mod tests {
     // this file's production text as everything before the FIRST `#[cfg(test)]`, so a test-only
     // import above the code would cut that text down to the imports and blind the guard.
     use crate::config_store::profiles::config_target;
+
+    /// A do-nothing session, for registering ids in a test registry.
+    struct Inert;
+    impl crate::cc_session::CcSession for Inert {
+        fn send_input(&self, _b: &[u8]) -> Result<(), crate::cc_session::CcError> {
+            Ok(())
+        }
+        fn resize(&self, _c: u16, _r: u16) -> Result<(), crate::cc_session::CcError> {
+            Ok(())
+        }
+        fn kill(&self) -> Result<(), crate::cc_session::CcError> {
+            Ok(())
+        }
+        fn mark_ready(&self) {}
+    }
+
+    #[test]
+    fn an_agent_without_the_supervisor_cap_gets_no_transcript() {
+        // M19 WP4 — the Rust mirror of `AGY.supervisor: false`.
+        let mut reg = SessionRegistry::new();
+        let claude = reg.insert_for_test(|_| Box::new(Inert));
+        let agy = reg.insert_agy_for_test(|_| Box::new(Inert));
+        let registry = Mutex::new(reg);
+        assert!(!session_supervisable(&registry, Some(&agy)));
+        // Positive control + the unchanged pre-M19 cases.
+        assert!(session_supervisable(&registry, Some(&claude)));
+        assert!(session_supervisable(&registry, None));
+        assert!(session_supervisable(&registry, Some("cc-unknown")));
+    }
 
     // `config_target` and `live_or_stored_reference` are tested in `config_store/profiles.rs`,
     // where they live. This file keeps the one case that is its own: how a resolved target maps

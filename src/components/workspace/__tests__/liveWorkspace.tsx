@@ -22,6 +22,7 @@
 //   vi.mock("../RightPanelHost", async () => (await import("./liveWorkspace")).rightPanelModule);
 //   vi.mock("../../../state/useWorkflowFeaturesEnabled", async () =>
 //     (await import("./liveWorkspace")).gateModule);
+import { AGENT_CLAUDE, type Agent } from "../../../state/agentCaps";
 import { resetHostSubstrateStoreForTests } from "../../../state/useHostSubstrate";
 import {
   act,
@@ -170,7 +171,7 @@ function XtermPaneStub(props: StubPaneProps, ref: Ref<unknown>) {
 }
 
 export const xtermPaneModule = { XtermPane: forwardRef(XtermPaneStub) };
-const gate = { enabled: false };
+export const gate = { enabled: false };
 export const gateModule = { useWorkflowFeaturesEnabled: () => gate.enabled };
 
 /** What the stubbed `RightPanelHost` was last rendered with (F-b: the profile it received). */
@@ -180,6 +181,8 @@ export const rightPanel = {
 
 interface RightPanelStubProps {
   workspaceProfile?: string | null;
+  /** M19 WP4 — the workspace agent handed to the right panel. */
+  workspaceAgent?: Agent;
   /** M17 WP3 P4.verify-human.2 — the workspace's "not sent" toast setter, for the Prompt panel. */
   onInjectFailure?: (toast: string) => void;
   /** M17 WP6 — the workspace's notice for a chord on an absent surface. */
@@ -254,6 +257,8 @@ export interface MountOptions {
   statusLink?: WireLinkOverlay;
   /** F-b — the profile both `project_get_profile` and `cc_session_profile` answer with. */
   profile?: string | null;
+  /** M19 WP4 — the workspace's agent (`Workspace.agent`; default: Claude Code). */
+  agent?: Agent;
   /** Extra IPC answers by command name, for commands the harness does not otherwise stub. */
   ipcAnswers?: Record<string, unknown>;
   /**
@@ -311,6 +316,7 @@ export async function mountWorkspace(opts: MountOptions) {
     display_name: "scratch-a",
     pending_action: null,
     open_intent: "fire",
+    agent: opts.agent ?? AGENT_CLAUDE,
   } as WorkspaceModel;
   host = document.createElement("div");
   document.body.appendChild(host);

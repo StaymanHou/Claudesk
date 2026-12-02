@@ -7,11 +7,15 @@ import {
   selectPanel,
 } from "../panelHost";
 import { workspaceSurfaces } from "../../../state/workspaceSurfaces";
+import { AGENT_CLAUDE } from "../../../state/agentCaps";
 
 // M17 WP6 (AC-2) — the panel registry takes the workspace KIND as a second, independent input.
 
-const REMOTE = workspaceSurfaces("ssh://me@mini-host/Users/me/proj");
-const LOCAL = workspaceSurfaces("/Users/me/proj");
+const REMOTE = workspaceSurfaces(
+  "ssh://me@mini-host/Users/me/proj",
+  AGENT_CLAUDE,
+);
+const LOCAL = workspaceSurfaces("/Users/me/proj", AGENT_CLAUDE);
 
 describe("availablePanels × workspace kind", () => {
   it("the gate-only call shape is unchanged (the OFF-invariant guard's call)", () => {
