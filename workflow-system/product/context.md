@@ -1,20 +1,18 @@
 ---
 stage: context
 state: complete
-updated: 2026-11-18
+updated: 2026-12-01
 ---
 
 # Context
 
-The project CLAUDE.md is at `CLAUDE.md` (project root). It is hand-curated and was **merged, not
-regenerated**: only its "Current Milestone" section changed (M18 active). `.gitignore` already matched the
-artifact-tracking policy, and the project-memory symlink already existed, so neither changed.
+The project CLAUDE.md is at `CLAUDE.md` (project root). It is hand-curated and was **merged, not regenerated**: only its "Current Milestone" section (M19 active) and the direction line changed. `.gitignore` already matched the artifact-tracking policy, and the project-memory symlink already existed, so neither changed.
 
-**Active milestone:** **Milestone 18: Remote workflow substrate.** It was planned on 2026-11-18 through:
-- an entry `/util-grill-me`. It found that mccc is public, so hosts clone over HTTPS. It chose in-app install with provenance and Uninstall, and drift plus Update for Managed installs.
-- `/product-arch`: `arch/claude-substrate.md` → "Remote hosts (M18)", PLANNED. There was no research step.
-- `/product-wbs`: 8 WPs.
+**Active milestone:** **Milestone 19: a second agent CLI, basic tier (`agy`).** It was planned on 2026-12-01 through:
+- a `/product-vision` revisit: "CC-first, others basic", the new prior `cc-first-other-agents-basic`, and the agent as a picker-row setting;
+- an entry `/util-grill-me`: a partial status dot from `agy`'s official hooks is acceptable;
+- `/product-research`: `agy` hooks map onto all four states, and `--continue` is directory-scoped;
+- `/product-arch`: `arch/agent-clis.md`, DESIGNED;
+- `/product-wbs`: 7 WPs.
 
-**First work packages:** **WP1: remote Recycle respawns CC** (a bug, reproduce-first) and **WP2: fresh-account hardening**
-(the bypass-dialog withhold and the `claude` PATH fallback). Both are independent of the substrate track; WP3 (probe) can run beside
-them.
+**First work package:** **WP1: Probe, `agy` 1.5.21 behavior** (hook capture incl. env inheritance and the background `Stop`; exit command and bracketed paste; `agy -c` with no cache entry). It gates WP2–WP6.

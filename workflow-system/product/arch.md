@@ -1,7 +1,7 @@
 ---
 stage: arch
 state: complete
-updated: 2026-11-20  # M18 product-finalize: substrate row + §R header to BUILT; was: M18 WP5 "R.4 + R.5 as built"
+updated: 2026-12-01  # /product-arch M19: agent-clis.md added (designed); was: M18 product-finalize
 shape: index
 archive-root: workflow-system/product/archive/
 ---
@@ -29,6 +29,7 @@ subsystem you need.
 | [Time analytics](arch/time-analytics.md) | the SQLite exception and its load-bearing rules |
 | [Claude Code profiles (F-b)](arch/profiles.md) | named `CLAUDE_CONFIG_DIR`s: store, fail-closed resolution, spawn env/argv, workflow-off funnel, per-profile hooks, the create wizard, Delete-to-Trash |
 | [Workflow supervisor](arch/workflow-supervisor.md) | the typed policy graph (⚠️ only feature/task/session-ops edges chain), turn-end detection (the emitted-token rule), the `claude -p` adjudicator (full-id pin + resolved-model check; question re-measured and kept at M16.5 WP3), context-pressure recycle (on the F15 edge only since M16.5 WP9), observability (activity record + failure alarm), the mccc ownership boundary |
+| [Agent CLIs (M19, designed)](arch/agent-clis.md) | the agent axis (`claude` / `agy`): the row field + `agent_caps` funnel, the parameterized spawn (no second `CcSession` impl), `agy` hooks into the same socket (agy arm first, agent-matched routing), per-agent `--continue` guard, `workspaceSurfaces`' `AGY` object, the funnel's fourth input, `agentTierGuard`, the time-analytics exclusion, probes P1–P3 |
 | [Remote workspaces (M17)](arch/remote-workspaces.md) | a workspace whose CC runs on another Mac: the per-host SSH master link + hook forward, `SpawnTarget::Remote`, the `(origin, cwd)` hook match, R-1–R-4 lifecycle, `remote_fs` polling, the `workspaceSurfaces` funnel |
 
 **Writing here:** add to the **subsystem** file — never a new milestone section; that append habit is
@@ -82,6 +83,7 @@ Each line is a *pointer*; the full reasoning stays at the anchor.
 - **Read-only is a property of the PANEL, not the webview** — under `csp: null` the webview still reaches `editor_fs::write_file`. → [security](arch/security-posture.md)
 - **The asset scope stays `allow: []` statically; roots enter ONLY via `stat_media` after both `editor_fs` guards.** A static entry would break the "adds no new reach" statement. SVG is `<img>`-only, and the PDF `<iframe>` is gated on the `%PDF-` sniff, never the name. → [security](arch/security-posture.md)
 - **All injection goes through `slash_command_bytes`**; PTY prompt-flush needs both halves of its invariant. → [process-and-pty](arch/process-and-pty.md)
+- **(M19) "Does this agent get X" is asked ONLY through `agent_caps` / `agentCaps`**, never via `agent == "agy"` at a call site. An `agy` hook line is classified by the agy arm FIRST and never falls through to CC's arms, an `agy` row never falls back to `claude` when `agy` is missing, Claudesk never spawns `agy -c` (it resumes an ancestor dir's conversation; use `--conversation=<id>` from the exact key), and the `PreToolUse` hook prints `{"decision":"allow"}` because it fails CLOSED (`{}`, an exit ≠ 0 and a timeout all deny). → [agent-clis](arch/agent-clis.md)
 - **Every read/write of the unclean-exit flag goes through `key_for()`** — a reader that skips it silently matches nothing. → [session-resumption](arch/session-resumption.md)
 
 ## Verification method

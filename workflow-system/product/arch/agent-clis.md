@@ -1,0 +1,142 @@
+---
+updated: 2026-12-01  # M19 WP1 probe outcomes folded in (§B exit, §C output contract + R-9 + load-at-start, §D --conversation, §E Prompt IN, §G min 1.5.4); was: /product-arch DESIGNED
+---
+
+# Agent CLIs: the agent axis (M19)
+
+⏳ **DESIGNED at `/product-arch` (2026-12-01), NOT BUILT.** This file covers what lets a local workspace run a CLI other than `claude` in its left half. The first such CLI is Google's Antigravity CLI, `agy`, at the **basic tier** (vision → "A second agent CLI"; prior `cc-first-other-agents-basic`). Inputs: `research.md` (2026-12-01; findings Q1–Q6, risks R-1–R-8). Each section names its probe dependency. ⚠️ Where a WP's as-built note disagrees with the design text, the as-built note wins.
+
+**Scope (YAGNI):** one extra agent (`agy`), **local** workspaces only. Nothing CC-specific is generalized. The axis is shaped so that a third basic-tier CLI is one more enum arm, but **no third CLI is designed here**.
+
+## §A. The agent axis and the row field
+
+- **One enum, two mirrors.** Rust has `Agent { Claude, Agy }` (a new `agent` module, or inside `config_store`; the WBS decides). TS has `type Agent = "claude" | "agy"`. Like `workflow_applicable`, the two are documented mirrors that change together.
+- **`projects.json`** gets `agent?: String` on `Project`, with `#[serde(default, skip_serializing_if = "Option::is_none")]`. It is stored as an **unvalidated string** (the `profile` precedent), so an unknown value can never fail serde and take the whole list down. ⚠️ Do **not** copy the drive mode's closed-set `<select>`-at-the-type rule into the *storage* type. **Read rule:** absent → `Claude`. A present but unknown value → **refuse the open and say which value** (the profile rule: never silently run a different agent than the row names). This makes the row-level behavior for existing projects byte-identical: no field means Claude Code, exactly as today.
+- **Invariants** (extend `check_remote_invariants`, and enforce them in the setter): `agy` ∧ `remote` → rejected. `agy` ∧ a non-default `profile` → rejected, because profiles are `CLAUDE_CONFIG_DIR`, which only CC reads. The picker never offers the combination.
+- **The capability table is the ONE funnel for "does this agent get X".** `agentCaps(agent)` in TS, `agent_caps(agent)` in Rust: `{ workflow, modelOverride, sessionRestoreSignal, turnMarkers, timeAnalytics, supervisor, remote, profiles }`. All are true for Claude and false for `agy`. Every call site asks the table and never matches on the agent value directly; a caller-side guard (§F) pins this. *Why a table and not ad-hoc `agent === "agy"` checks:* the recurring defect shape here is "a correct mechanism behind a caller that does not honor it" (arch.md → Verification method). One funnel is the structural fix.
+
+## §B. Spawn (`cc_session/`): a parameter, not a second `CcSession` impl
+
+**Decision (from research Q2):** the `CcSession` impls stay **"where the process runs"** (`PtyCcSession` local, `RemoteCcSession` ssh+tmux). **"What runs" is a parameter.** No `AgyCcSession`.
+
+- **`SessionRegistry::spawn`** reads the row's agent first. For `agy` it skips the profile, the model and the drive-mode env resolution. Those caps are false, so no flag or env can reach `agy` by accident. `SpawnTarget::Remote` with `agy` is unreachable by the invariant in §A, and is asserted.
+- **`build_cc_argv` becomes `build_agent_argv(agent, mode, model, resume)`.** `CC_CMD` is joined by `AGY_CMD = "agy"`.
+  - Claude: unchanged, `claude [--permission-mode <m>] [--model <m>] [--continue]`. A characterization test pins the Claude argv **byte-identical** before and after the refactor.
+  - Agy: `agy [--dangerously-skip-permissions] [--continue]`. The flag appears **iff** the app-global `CcPermissionMode` is `BypassPermissions` (the yolo default). Any other mode adds no flag, which leaves `agy`'s own default `--mode auto`. `model` is ignored by construction (`modelOverride` cap false).
+- **Per-agent spawn constants:** the `exit_command` typed before the SIGHUP→SIGKILL teardown (Claude `/exit`; **`agy` `/exit` too**, ✅ WP1 P2: `/exit` + `\r` exits 0); the not-found message (`classify_spawn_error`); and the env-removal list (reuse `CC_SPAWN_ENV_REMOVE`).
+- **Spawn env for `agy`:** `color_tty_env()` plus the §C marker `CLAUDESK_AGY_SOCK=<this app's hook.sock>`. Never `CLAUDESK_DRIVE_MODE` (the workflow cap is false) and never `CLAUDE_CONFIG_DIR`.
+- **PATH:** nothing new. `env_path::apply_login_path_to_process` already puts `agy` on the process PATH. ⚠️ An installed-`.app` Finder-launch smoke test is mandatory (foundations: GUI-PATH).
+- **`RegisteredSession`** gains `agent`, so per-session commands (`cc_kill`, `cc_inject`) can consult the caps.
+- **Missing binary:** an `agy` row whose `agy` is not on PATH **refuses the open with the not-found message**. It never falls back to `claude`.
+
+## §C. Status: `agy` hooks into the existing socket
+
+**Channel (research Q1):** `agy`'s official command hooks, registered in the **global** `~/.gemini/config/hooks.json`. ⚠️ Not `.agents/hooks.json` (a per-repo file, Core Principle 5), and not `antigravity-cli/settings.json` (hooks there are not loaded).
+
+**Registration (`hook_install/`, new `agy` target).**
+- Claudesk owns exactly **one named entry**, `claudesk` for prod and `claudesk-dev` for dev. The name derives from the running identifier, like `script_basename`, so it is one source of truth.
+- Events: `PreInvocation`; `PreToolUse` and `PostToolUse` with matcher `^ask_question$`; and `Stop`. Each runs `CLAUDESK_HOOK_SOCK=<sock> /usr/bin/perl <claudesk-agy-hook[-dev].pl>` with a short `timeout` (5 s).
+- **The merge is non-destructive.** Read the file, replace or insert only Claudesk's own named entry, and write atomically (tmp + rename). If the file exists but is **not valid JSON**, refuse the install and log it; never clobber it. Uninstall removes only Claudesk's own name (arch.md: "Never delete a hook you did not install").
+- Install runs at launch **only when `agy` is on PATH**, and is idempotent. A missing `~/.gemini/config/` is created.
+
+**The script (`resources/claudesk-agy-hook.pl`, Perl like the CC hook; no new runtime).**
+1. Read the stdin JSON.
+2. **Ownership filter (R-1).** Forward only if `$ENV{CLAUDESK_AGY_SOCK}` equals `$ENV{CLAUDESK_HOOK_SOCK}`. The first comes from the spawn env (§B), the second from the hook command line. This drops events from the Antigravity App and IDE (which share the global file), from an `agy` the operator ran in an outside terminal, and from the *other* identity (a dev-spawned session never reaches prod, and vice versa). ✅ **WP1 P1 CONFIRMED:** the spawn env reaches every hook command (all six event types). The `transcriptPath` fallback is not needed.
+3. Write one NDJSON line to the socket: `{ agent: "agy", hook_event_name: <raw agy name>, cwd, session_id: conversationId, tool_name?, fully_idle?, timestamp }`.
+4. **Print the no-op FIRST, flush, then forward (R-3, R-9), and always exit 0.**
+   - `PreToolUse`: `{"decision":"allow"}`. ⚠️ **WP1 P1 REFUTED the earlier `{}`**: `{}` *denies* the tool call. Empty stdout allows, but `allow` is explicit.
+   - `Stop`: `{"decision":""}`, because `"continue"` would re-enter the loop. Stop fails open anyway.
+   - Everything else: `{}` (the documented `PostToolUse` contract).
+   - The socket write uses a short send timeout, and a failure is swallowed.
+
+   **⚠️ R-9 (NEW, WP1): a `PreToolUse` hook fails CLOSED.** Exit ≠ 0 and timeout both **deny** the tool call. The hook is **global**, so it runs for every `agy` session on the machine, inside Claudesk or not. Mitigations:
+   - **the matcher stays `^ask_question$`** (never `.*`), so the blast radius is one tool;
+   - print `allow` before any other work;
+   - `perl` startup only, with no module loads beyond core;
+   - the script stays at its app-data path (it survives app deletion, so a leftover entry still prints `allow`);
+   - Uninstall removes the entry.
+
+   **WP6 must probe** whether `agy` runs hook commands through a shell. If it does, wrap the command as `… || true`, so a missing or crashing script yields empty stdout + exit 0 = allow. **Decision rule:** if WP6 cannot make the `PreToolUse` path fail-open for a missing or crashing script, drop the `PreToolUse`/`PostToolUse` entries. AwaitingInput is then unreported (the partial dot accepted at grilling); never ship a fail-closed machine-wide dependency silently. **Operator ruling (WP1 verify-human, 2026-12-01): KEEP for now; may pivot at WP6 once it is proven or rejected.** The operator's **floor** if it is dropped: at least **two states**. Idle (the idle color) covers *"returned to user input"*. Running (amber, the existing running color unless an `agy`-matching hue is chosen at WP4/WP6) covers *"busy / reasoning / waiting for a tool call to return"*. Both come from `PreInvocation` / `Stop` alone, with no `PreToolUse` dependency.
+5. **`hooks.json` is read at `agy` SESSION START only** (✅ WP1: a session started before the file existed loaded 0 hooks and never reloaded). The installer runs at Claudesk launch, before any `agy` spawn. An `agy` session started before the install has no dot until it restarts.
+
+**Backend.**
+- `HookEvent` gains `agent: Option<String>` and `fully_idle: Option<bool>`. A line without `agent` is a CC event, so every existing path is unchanged.
+- **`status_broadcaster::event_to_state` gets an agy arm, keyed on `agent == "agy"` and checked FIRST:**
+
+| raw `agy` event | state |
+|---|---|
+| `PreInvocation` | Running |
+| `PreToolUse` (`ask_question`) | AwaitingInput |
+| `PostToolUse` (`ask_question`) | Running |
+| `Stop`, `fully_idle: true` | Idle |
+| `Stop`, `fully_idle: false` | BackgroundWork |
+| anything else | no update |
+
+  ⚠️ An `agy` line must **never** fall through to the CC arms. CC's `Notification` fallback ("unlisted → AwaitingInput") is exactly the wrong default for a foreign vocabulary. The CC arms are untouched.
+- **Routing is agent-matched.** `WorkspaceRegistry::resolve` keeps its `(origin, cwd)` key **and** requires that the workspace's registered agent equals the event's agent (`None` means Claude). That stops a CC event at the same `cwd` from driving an `agy` dot, and vice versa. `workspace_register` therefore takes the agent.
+- **Turn markers:** `event_is_turn_start` and `event_is_turn_end` return **false** for any `agy` event (the `turnMarkers` cap is false).
+- **What stays partial (accepted, grilling 2026-12-01):** a permission prompt has no hook event. With the no-yolo setting, an `agy` permission wait reads as **Running**. The attention overlay is workflow-only and absent.
+- ✅ **WP1 P1 (R-2) CONFIRMED:** background completion fires `PostToolUse(run_command)`, the agent **wakes** (`PreInvocation` … `PostInvocation`), and then `Stop{fully_idle:true}`. So BackgroundWork → a brief Running → Idle. Note that an async command's `PostToolUse` arrives at **completion**, not at turn time, and a **denied** tool fires no `PostToolUse`.
+
+## §D. Resume: the unclean flag is reused; the guard is per agent
+
+- **The unclean-exit flag** (`session_state`, `key_for()`, `resolve_resume_arm`, `markSessionClean`) is agent-neutral and is **reused unchanged**. "Every read/write goes through `key_for()`" still holds.
+- **Resume for `agy` uses `--conversation=<id>`, never `-c`** (⚠️ **WP1 P3 REFUTED** research Q5's "`-c` is directory-scoped"). In a directory with **no** cache key, `agy -c` resumed the conversation of the **nearest ancestor directory that has one** (`$HOME` in the probe), and it then **wrote a cache key** binding the project to that unrelated conversation.
+  - Claude: unchanged (`transcript::has_any_transcript` + `--continue`).
+  - Agy: read `~/.gemini/antigravity-cli/cache/last_conversations.json`. **Only an EXACT key equal to the project's canonical absolute path** counts: never an ancestor match, never a prefix. Its value becomes `--conversation=<id>`. No exact key, or an unreadable file, means **no resume flag**: a fresh session, never someone else's conversation.
+  - This makes the argv carry the id explicitly. There is no check-then-`-c` race, and `-c`'s ancestor fallback is unreachable from Claudesk.
+- **The second signal (`.session.md` → `/session-restore`) does not exist for `agy`** (cap `sessionRestoreSignal` false). `announce::announce_actions` consults the caps: an `agy` row announces only the `--continue` arm, or nothing.
+
+## §E. Surfaces: `workspaceSurfaces` and the workflow funnel learn the agent
+
+- **`workspaceSurfaces(projectPath, agent)`**, in TS and in its Rust mirror `workspace_surfaces/`, gains an `agent` input and a third frozen object, **`AGY`**. It is LOCAL with `supervisor: false` and `turnJump: false`. Editor, diff, terminal, file tree, finder, project search, the Sublime buttons, Reveal in Finder, default-app and `fsWatch` stay **in**. The open workspace carries its agent from the row at open time, so no IPC per render.
+- **The Prompt panel (F-a) is IN for `agy`** (✅ WP1 P2: `agy` enables `?2004h`, and a two-line bracketed paste then `\r` arrives as ONE prompt). `cc_inject`'s bracketed-paste path is reused. ⚠️ Slash-command buttons stay absent (workflow cap false).
+- **`workflow_applicable` gets the agent as its FOURTH input:** `isWorkflowApplicable(gate, profile, host, agent)` and Rust `workflow_applicable(gate, profile_ref, HostInput, agent)`, with `agent_caps(agent).workflow` ANDed in. This follows M18's precedent ("a host's presence enters through the funnel's input, never a per-site flag"). Every gated workflow surface (docs, drive mode, the skill row, Recycle, the supervisor, the absent-host note) then disappears for `agy` **through the existing funnel**, with no per-site change. `workflowApplicableGuard.test.ts` keeps requiring the wrapper.
+- **The model override** is hidden on `agy` rows via `agentCaps(agent).modelOverride` in `ProjectModelCell`.
+
+## §F. Guards (new and amended)
+
+- **The OFF-invariant guard is unchanged: 6 arms / 11 subjects.** M19 adds **no workflow surface**, so it owns **no seventh arm**. ⚠️ Do not count M19's guard as an arm.
+- **NEW `agentTierGuard`** (complementary, gate **ON**). For an `agy` row or workspace with the workflow gate on: `isWorkflowApplicable` is false; the picker row's `cellLines` contain no model or drive-mode line; `showSkillButtons` / `showRecycleButton` / the supervisor readout are false; and `workspaceSurfaces(…,"agy")` has `supervisor` and `turnJump` false. **Mutation-prove each subject individually** (flip each cap alone; arch.md: probe each arm individually).
+- **Caller guard for the caps table:** no source file outside the `agentCaps` / `agent_caps` modules compares an agent value to the literal `"agy"`. It is mutation-proven by planting one comparison.
+- **The Claude argv characterization test** (§B) and **the CC-unchanged positive control:** every existing test passes with no `agent` field present.
+- **Time analytics exclusion (R-6, NEW SCOPE):** `time_store`'s ingest drops any event with `agent` set (`timeAnalytics` cap false), so `agy` turns are never recorded as CC sessions. A test feeds an `agy` line and asserts that no row is written. (Its record is in [time-analytics](time-analytics.md).)
+- **Supervisor:** headless and keyed on turn-end. `agy` events never produce a turn-end (§C), and `workspaceSurfaces` gives `supervisor: false`. Both closures are asserted.
+
+## §G. The picker cell
+
+- **An agent line in `ProjectModelCell`** shows `agy` for `agy` rows. It is editable as a native `<select>` (closed set: claude / agy), shown **only when `agy` is available**.
+- **Availability** is resolved once at launch (`which agy` on the captured login PATH, plus **minimum `agy` 1.5.4**, ✅ WP1 R-7: the release that added `hookEventName` / `cwd` / `toolCall.id` to hook input) and delivered **with the project list payload**. ⚠️ Never a per-row IPC (pinned by `driveModeIpc.test.ts`).
+- A Claude row in a Claudesk without `agy` shows nothing new. An `agy` row whose `agy` disappeared still shows its agent line (read-only) so the refusal in §B is explainable.
+
+## §H. Probes (first WP) and what each one gates
+
+| Probe | Question | Gates |
+|---|---|---|
+| **P1** | Live hook capture on a scratch dir (`../claudesk-scratch/`), using a disposable named entry in `~/.gemini/config/hooks.json`, removed afterwards and the file restored byte-identical: event order across a turn, an `ask_question`, a background task and its completion; **env inheritance** into hook commands; the payload field names on 1.5.21 | §C ownership filter (or its fallback), R-2 behavior, minimum version |
+| **P2** | `agy`'s exit command; bracketed-paste acceptance | §B `exit_command`; Prompt panel IN or OUT (§E) |
+| **P3** | `agy -c` in a directory with no cache entry | whether the §D guard is load-bearing |
+
+A probe that refutes a design line is a **P6 back-loop**: record it here and revise. It is never patched by scraping.
+
+**✅ WP1 outcomes (2026-12-01, `agy` 1.5.21; evidence in `workflow-system/state/archive/m19-wp1-agy-probe.md` → "Probe results"):**
+- P1 CONFIRMED: env inheritance (§C filter); the event order; `ask_question` → AwaitingInput; BackgroundWork clears (R-2).
+- P1 REFUTED: `{}` as a `PreToolUse` no-op (it denies) → `{"decision":"allow"}`. NEW **R-9**: `PreToolUse` fails closed → §C point 4. NEW: `hooks.json` loads at session start only → §C point 5.
+- P2 CONFIRMED: `/exit` and bracketed paste (Prompt panel IN).
+- P3 REFUTED: `-c` falls back to an ancestor's conversation → §D uses `--conversation=<id>` from the exact key.
+- R-7: minimum 1.5.4.
+- Revised in place by the probe WP (each a technical correction within the designed shape; no product decision changed). The R-9 keep-or-drop rule is put to the operator at WP1 verify-human.
+- **Still open for WP6:** whether hook commands run through a shell (decides the `|| true` wrapper).
+
+## Data flow (M19)
+
+```
+picker row (agent: agy) ──open──▶ SessionRegistry::spawn
+   └─ agent_caps(agy): no profile/model/drive-mode env
+   └─ build_agent_argv → agy [--dangerously-skip-permissions] [--continue?]
+   └─ env + CLAUDESK_AGY_SOCK ──▶ PtyCcSession (PTY in project dir)
+agy ──hook (global ~/.gemini/config/hooks.json, entry "claudesk[-dev]")──▶ claudesk-agy-hook.pl
+   └─ owner filter (spawn env == command env) ──▶ hook.sock {agent:"agy", raw event}
+hook_socket ─▶ status_broadcaster: agy arm FIRST → state ─▶ resolve(origin,cwd,agent) ─▶ 3 surfaces
+          └─▶ time_store ingest: agent set → DROPPED
+```

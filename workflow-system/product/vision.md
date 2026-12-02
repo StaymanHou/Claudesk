@@ -1,7 +1,7 @@
 ---
 stage: vision
 state: complete
-updated: 2026-11-14  # /product-vision revisit: condensed + CC-cockpit direction + remote workspaces
+updated: 2026-12-01  # /product-vision revisit: a second agent CLI (agy), CC-first / others-basic
 ---
 
 # Vision — Claudesk
@@ -15,15 +15,23 @@ updated: 2026-11-14  # /product-vision revisit: condensed + CC-cockpit direction
 >
 > All six original success metrics are met (Group C exit, M13). Metric 7 below is new.
 
+> **Revision 2026-12-01 (`/product-vision` revisit: a second agent CLI).** The operator made four rulings:
+> 1. **Claudesk is CC-first, with other agent CLIs at a basic tier.** It is a cockpit for parallel *agent-CLI* sessions. Claude Code stays the first-class agent, and every CC-specific feature stays CC-only. A second CLI gets the core shell and nothing generalized from CC. The first one is Google's Antigravity CLI, `agy`.
+> 2. **The status dot comes only from an official signal, and a partial dot is fine.** `agy` 1.5.x has a command-hook system (`hooks.json`). The dot shows **whichever of the four states those hooks can report**, even if "awaiting input" is not one of them (operator, grilling 2026-12-01: *"partial dot is acceptable… it's better than nothing for something that I don't use that often"*). With **no** official channel, there is no dot (absent, not grey). The session-and-status bar in `a-workspace-is-its-cc-session` is relaxed for basic-tier agents. Terminal scraping stays forbidden.
+> 3. **The agent is a per-project setting on the picker row,** stored in `projects.json`. One project opens one workspace, using its agent.
+> 4. **An `agy` workspace keeps** the right-half IDE and the Sublime buttons, live filmstrip thumbnails, and a basic `--continue` on reopen after an unclean exit. **Everything else is absent:** the workflow layer, smart auto-resume's `.session.md` branch, drive mode, the skill and Recycle buttons, the supervisor, the model override, time analytics, and remote (SSH) hosts.
+
 ## Vision
 
 **The problem.** Starting work on any given project takes minutes of repetitive setup. You open a terminal, `cd`, and launch `claude`; you open Sublime Text and load the project; you open Sublime Merge and load it again; sometimes you open a second terminal and `cd` again. The cost is small once and ruinous in aggregate: 20+ projects rotate through the queue, 3–4 are in flight on any given day, and every context switch pays the setup tax again. A second tax sits on top of that one: with several projects in flight, finding the one waiting on input means clicking through windows or switching Spaces. **The scarce resource is the operator's attention across parallel CC sessions,** not keystrokes inside any one of them.
 
 **The newest form of the problem (2026-11-14).** Some projects can't run on the main box. A game project's engine, builds and CC session live on a spare Mac mini, because the main box has to stay light. Today that project is the one place where every tax comes back: an SSH terminal outside Claudesk, no status dot, no auto-resume, no drive mode, and no buttons.
 
-**The solution.** Claudesk is a macOS-only, single-user, open-source **cockpit for parallel Claude Code sessions**. It is one window with many workspaces inside it.
+**A second agent (2026-12-01).** Some work is done in Google's Antigravity CLI (`agy`), not Claude Code. That session lives in a terminal outside Claudesk and pays the whole setup tax: `cd`, launch, open the editor, and find the window again.
 
-- **One workspace = one CC session in one context.** The context is a local project directory, a CC profile (F-b), or (planned) a project on a remote host. The **left half** is always the CC session, a real PTY terminal in yolo mode by default (a no-yolo setting exists). The **right half** is a lite IDE (editor, diff viewer, second terminal, prompt panel, docs, media), attached where the context has a local working tree.
+**The solution.** Claudesk is a macOS-only, single-user, open-source **cockpit for parallel agent-CLI sessions, with Claude Code first-class**. It is one window with many workspaces inside it. *(Until 2026-12-01 this read "cockpit for parallel Claude Code sessions". Everything below that says "CC" still means Claude Code. The basic tier for other CLIs is described in "A second agent CLI" below.)*
+
+- **One workspace = one CC session in one context.** *(An `agy` workspace is one `agy` session in a local project directory; see below.)* The context is a local project directory, a CC profile (F-b), or (planned) a project on a remote host. The **left half** is always the CC session, a real PTY terminal in yolo mode by default (a no-yolo setting exists). The **right half** is a lite IDE (editor, diff viewer, second terminal, prompt panel, docs, media), attached where the context has a local working tree.
 - **A project picker.** Click a row and the whole environment is up in <10s, as a new workspace inside the existing window. Spawn-time choices live **on the picker row**: the model override, the drive mode, and the announced auto-resume action (with a `⊘` door that opens the workspace without firing it).
 - **A Mission Control layout.** The **center stage** holds the focused workspace at full size. A **top filmstrip** shows every open workspace in a user-arranged order: live ~1 fps mirrors, with the focused one shown as an active-marked placeholder so tile positions never renumber. Click a tile or press `⌘⇧`+digit to switch. The strip collapses to mini status tiles.
 - **Status surfaces that reach beyond the window.** Every workspace carries one of four states (idle, running, awaiting input, background work) plus an attention overlay that reads blue at every verify-human pause. The state shows on the filmstrip, on a display-only **PiP** NSPanel (Off / On / **Auto**, which summons itself when Claudesk loses focus), and on a **menu-bar** alarm with an actuator menu. All three read one broadcast stream. → `arch/status-channel-and-surfaces.md`
@@ -60,6 +68,25 @@ Built with Tauri 2: one WKWebView, one Rust process, and one PTY host owning N c
 5. Which seam a remote spawn plugs into. `CcSession` is the stated swap seam, and the spawn command is currently a constant in `cc_session`.
 6. Which standing guards bind a new workspace kind, for example the workflow-gate OFF invariant.
 
+### The direction from here: a second agent CLI (2026-12-01)
+
+**A project may run Google's Antigravity CLI (`agy`) in its left half instead of Claude Code.** These constraints are product-level:
+
+- **CC-first, others basic.** A basic-tier agent gets the **core shell**: the picker row, one-click open in <10s, a real PTY terminal already in the project directory with permissions auto-approved by default (`agy --dangerously-skip-permissions`, mirroring CC's yolo default), the workspace lifecycle (spawn, switch, close), and live filmstrip thumbnails. The right-half IDE and the Sublime buttons attach as usual, since they depend on the working tree, not the agent.
+- **Nothing CC-specific is generalized.** The workflow layer (docs viewer, drive mode, skill row, Recycle, supervisor), the model override, `.session.md` auto-resume, time analytics and remote hosts stay CC-only and are **absent** on an `agy` workspace (Core Principle 7). Making any of them agent-neutral is out of scope for this milestone and needs its own revisit.
+- **The agent is chosen on the picker row** (per project, stored in `projects.json`), following `set-a-spawn-time-choice-where-the-spawn-is-chosen`. With no value set, a project runs Claude Code, so existing projects behave exactly as before.
+- **Status only from an official signal; a partial dot is acceptable.** `agy`'s official hooks (`hooks.json`) drive the dot, showing whichever of the four states they can report. A state they cannot report is never shown (for example, no blue "awaiting input" if no hook marks it). With no official channel at all, the workspace has **no dot** on any surface. The close and quit guards act only on states that are actually reported. The blue attention overlay is workflow-only and absent. Inferring state from PTY output stays forbidden (Core Principle 2).
+- **Basic resume only.** Reopening after an unclean exit spawns `agy --continue`, mirroring CC's unclean-flag branch. There is no `.session.md` branch.
+- **Local only.** `agy` on a remote host is a Future Possibility.
+
+**Left for research and arch** (these are questions, not decisions):
+1. Does `agy` 1.5.x have an official, machine-readable state channel (hooks, ACP's `agy acp`, a `--log-file` format), and does it map onto the four states?
+2. Which seam carries the agent choice: a second `CcSession` implementation, or a parameterized spawn command inside `PtyCcSession`? What does the trait's CC-only surface (`state_events`, `recycle`) do for a basic agent?
+3. How the close/quit guards and the respawn guard behave for a workspace with no status.
+4. Whether `agy` needs the same GUI-PATH capture and env stripping that CC does, smoke-tested from an installed build.
+5. How `agy --continue` scopes "most recent conversation" (per directory or global?). If it is global, the basic resume may need `--conversation <id>`, or it may not be viable.
+6. Which standing guards (the workflow-gate OFF invariant, `workspaceSurfaces`) must learn the new agent axis.
+
 ## Target Audience
 
 **A single operator: the author.** This is a personal tool designed against one person's workflow: heavy Claude Code use, the companion workflow system at `~/.claude/skills/`, daily Sublime use, macOS, 20+ rotating projects, and now more than one Mac. It is open-sourced so anyone with a similar setup can use or adapt it.
@@ -81,11 +108,12 @@ Metrics name an **outcome**, never a mechanism or "every X". Both shapes were re
 5. ✅ **Returning to a project is one click however the last session ended,** and the active drive mode is visible on the picker row at the moment of that click.
 6. ✅ **The same <1 s glance works with Claudesk out of focus** (PiP Auto mode and the menu-bar alarm).
 7. **A project whose compute lives on another Mac is as one-click and as glanceable as a local one.** Picking it opens a workspace on its CC session. Metrics 4–6 hold for it unchanged. After a network drop or the remote sleeping, the operator is back in the **same** session without retyping anything. *(The open-time budget is set against metric 1's <10s once the probe has measured a warm connection; it is not asserted here.)*
+8. **(New 2026-12-01) A project the operator works in with `agy` no longer needs a terminal outside Claudesk.** Picking it opens a workspace with `agy` ready to type in the project directory in <10s (metric 1). It sits in the same filmstrip as the CC workspaces, and a CC project's behavior is unchanged. *(Its dot is as glanceable as `agy`'s official hooks allow: a partial state set is acceptable, and scraping is not.)*
 
 ## Core Principles
 
 1. **Lite over featureful.** If it isn't a daily friction, don't build it. Reject scope that turns this into a general-purpose IDE or a remote-development platform.
-2. **CC-process-aware and workflow-state-aware, never terminal-scraping.** Session state comes from CC's official hook channel, and workflow state from known files, read-only. This line separates Claudesk from "tmux with a nicer skin." It holds for remote workspaces too: their state crosses the network as hook events, never as parsed output.
+2. **CC-process-aware and workflow-state-aware, never terminal-scraping.** Session state comes from CC's official hook channel, and workflow state from known files, read-only. This line separates Claudesk from "tmux with a nicer skin." It holds for remote workspaces too: their state crosses the network as hook events, never as parsed output. It also holds for other agent CLIs: an agent with no official state signal shows **no status**, never status read from its output.
 3. **The Sublime *features* are sacred, and both Sublime apps stay one click away.** The in-app editor is the primary editing surface and must be a genuine replacement (multi-cursor, ⌘P, palette, project find/replace, splits, minimap). Sublime Text and Sublime Merge stay as permanent buttons, Merge for staging, blame, history and blob-at-revision.
 4. **One window, many workspaces, fewer prompt-level rituals.** Never manage OS windows for Claudesk itself. A state that affects how every skill runs is visible at a glance and changeable in one click: spawn-time choices on the picker row, skill buttons in the workspace header.
 5. **No per-project config burden.** Projects are added and removed in the UI. Nothing goes in the repo: no `.claudesk.json`, no launcher scripts. A remote workspace's host settings live in `projects.json` with everything else.
@@ -99,6 +127,7 @@ Metrics name an **outcome**, never a mechanism or "every X". Both shapes were re
 - Not cross-platform. macOS only, but avoid needlessly foreclosing a later Windows client.
 - Not multi-user; no team or sharing features. Teammates watch over screen sharing.
 - Not a Claude Code fork. Claudesk wraps the official CLI.
+- **Not an agent-agnostic abstraction layer** (2026-12-01). Other agent CLIs get the core shell. Claudesk does not generalize CC features, hooks or the workflow layer to them.
 - Not an extension ecosystem.
 - **Not multi-window for Claudesk itself.** The PiP and the menu-bar item are the only auxiliary surfaces. Sublime windows are external apps.
 - **The PiP is display-only.** Click-to-focus is a Future Possibility.
@@ -111,5 +140,6 @@ The architecture should leave room for these; none of them is on the roadmap.
 - **A visual view of workflow state**: the current state, valid next transitions, drive mode, pending SURFACE items and back-loop history. *(The enforcement half of the old "migrate the state machine into Claudesk" idea was absorbed by the M15 supervisor, which is headless and follows the "absorb the machine, not the skills" ruling. Only the visualization half remains here.)*
 - **The deferred remote rows:** editor, diff and file reach on a remote workspace; time analytics and the supervisor for remote sessions; and more than one remote host.
 - **Further workspace kinds,** if dogfooding asks for them.
+- **More for basic-tier agents:** `agy` on a remote host, the states `agy`'s hooks cannot report today, if they become officially observable later, and a third agent CLI on the same basic tier.
 
 *Shipped since the original list: time-tracking integration (M9, as the time-analytics panel). Resolved: all four 2026-06-15 open design questions (thumbnail cost → M1 probe PASS; PiP mechanics → M5 NSPanel; menu-bar item → M7 tray alarm, popover cut; tab shell → built from scratch in M1).*

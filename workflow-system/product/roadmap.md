@@ -1,13 +1,13 @@
 ---
 stage: roadmap
 state: complete
-updated: 2026-11-20  # M18 closed (release moved after M18); was: M17 closed (v0.9.0)
+updated: 2026-12-01  # M19 (basic-tier agy) added after the /product-vision revisit; was: M18 closed
 ---
 
 # Roadmap
 
 Claudesk grows in increments you can dogfood, and each one is usable on its own. **Every milestone
-through M16.5 has shipped** (M1–M16.5, both Group F asks, and the features inserted after them); M17 is
+through M18 has shipped** (M1–M18, both Group F asks, and the features inserted after them); M19 is
 next. This file holds three things: a one-line index of what shipped, the rulings that still bind
 future work, and what comes next.
 
@@ -102,13 +102,35 @@ Each ruling is one line here. Its full text is in the archive, under the heading
 
 ## Next
 
-✅ **M18 (remote workflow substrate) closed 2026-11-20** (WP1–WP8; entry archived with the cycle). **Next, outside the milestone list:** the release that carries M17's fixes since `v0.9.0` and all of M18 (`/release`, skip `brew audit` this once; then the installed-build acceptance, destructive rows waived), first thing next session. **The next milestone is not yet chosen** (`/product-vision` or `/product-roadmap` when ready). ✅ M17 closed 2026-11-17 (`v0.9.0`). Operational: the `tank-sim-lite-demo` workspace runs remote on the mini since 2026-11-18.
+✅ **M18 (remote workflow substrate) closed 2026-11-20.** Its release shipped as `v0.10.0`, and the 2026-11-27 paydown shipped in `v0.10.1`. **Still owed, outside the milestone list:** the installed-build acceptance of the current release (destructive rows waived), including the unlisten-fix positive control (`SURFACE-2026-11-27-UNLISTEN-FIX-INSTALLED-BUILD-POSITIVE-CONTROL`). Operational: the `tank-sim-lite-demo` workspace has run remote on the mini since 2026-11-18.
 
-**Held open, not scheduled:**
+### Milestone 19: A second agent CLI, basic tier (`agy`)
+
+**Goal:** a project the operator works in with Google's Antigravity CLI (`agy`) opens as a Claudesk workspace like any other, with `agy` in the left half instead of Claude Code. It gets only the core shell; nothing CC-specific is generalized (vision → "A second agent CLI", metric 8). `[PRIOR: cc-first-other-agents-basic]` and `[PRIOR: set-a-spawn-time-choice-where-the-spawn-is-chosen]` agree with this shape. Flag it if wrong.
+
+**Deliverables:**
+- **A per-project agent choice on the picker row** (`claude` / `agy`), stored in `projects.json`. A project with no value set runs Claude Code. The cell appears only when `agy` is found on the app's PATH.
+- **An `agy` spawn for a local workspace:** a PTY in the project directory, yolo by default (`--dangerously-skip-permissions`) with the existing no-yolo setting honored, using the GUI-PATH capture and the env handling a GUI-launched spawn needs. The spawn goes through the session seam; arch decides between a second `CcSession` implementation and a parameterized spawn.
+- **Surfaces for an `agy` workspace, through the existing `workspaceSurfaces` funnel.** IN: the terminal, the right-half IDE and Sublime buttons, and the live filmstrip thumbnail. **Absent** (never greyed out): the workflow layer (docs, drive mode, the skill row, Recycle, the supervisor, the attention overlay), the model override, `.session.md` auto-resume, time analytics and remote hosts.
+- **A status dot from `agy`'s official hooks (`hooks.json`).** It shows whichever of the four states those hooks can report, and a partial set is accepted (operator, grilling 2026-12-01). The hook is installed the way CC's is, with the dev/prod identifier split. It never infers state from PTY output. If research finds no usable official channel, this deliverable becomes "no dot".
+- **A basic resume:** reopening after an unclean exit spawns `agy` with `--continue`, or `--conversation <id>` if `--continue` is not scoped per directory. If neither can be scoped to the project, it is dropped.
+- **Guards learn the agent axis:** the workflow-gate OFF invariant, the close/quit and respawn guards (acting only on states that are actually reported), and `workspaceSurfaces`.
+
+**Exit Criteria:**
+- Metric 8 is met on an **installed build** launched from Finder: picking an `agy` project gives a ready `agy` prompt in the project directory in <10s, in the same filmstrip as the CC workspaces.
+- A CC project behaves exactly as before. Its surfaces and spawn are unchanged when no agent is set, which is proven by the existing tests plus a positive control.
+- Every surface listed as absent is absent on an `agy` workspace (hidden, never erroring). The dot reflects only states that `agy`'s hooks report.
+
+**Out of scope (vision → Future Possibilities):** `agy` on a remote host, generalizing any CC feature, and a third agent CLI.
+
+### Held open, not scheduled
+
 - The stale minimap (feature-sized; revive as its own feature when the `drawLine` rewrite is worth
   funding). The other QoL seeds and the paydown were absorbed into M16.5.
 
 ## Revisions
+
+- **2026-12-01** — **M19 (a second agent CLI, basic tier: `agy`) added** after a `/product-vision` revisit made Claudesk "CC-first, others basic" (prior `cc-first-other-agents-basic`, which amends `a-workspace-is-its-cc-session`). Scoped at a `/util-grill-me` pass: a partial status dot from `agy`'s official hooks is acceptable. The installed-build acceptance of `v0.10.1` stays owed outside the milestone list.
 
 - **2026-11-20** — **M18 closed** at `/product-finalize` (WP1–WP8, WP2.5 inserted), moved to Shipped, its entry archived verbatim to `archive/milestone-18-remote-workflow-substrate/roadmap-entry.md`. Exit criteria: met on dev builds; the "accepted on an installed build" criterion **moved after M18 with the release** (operator ruling: "the release will be after M18, not the last part of M18"), and WP8 shipped as the WP7-review paydown. Next: the release, then choose the next milestone.
 - **2026-11-17 (b)** — **M17 closed** at `/product-finalize` (WP1–WP8; `v0.9.0`), moved to Shipped, its entry archived verbatim to `archive/milestone-17-remote-workspaces/roadmap-entry.md`. Exit criteria: met on the installed build except remote Recycle (accepted known failure) and the drop / quit / live dev+prod checks the operator waived on the installed build (dev-build basis WP3–WP5). Next: M18.

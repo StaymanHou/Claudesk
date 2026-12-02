@@ -512,3 +512,6 @@ this section rather than to add one.
   skipped step is visible, a skipped step recorded as due diligence is not
   (`SURFACE-2026-08-10-A-PACING-INSTRUCTION-WAS-READ-AS-A-GATE-WAIVER`, high).
 
+## M19 — resume for a basic-tier agent (designed 2026-12-01, not built)
+
+The unclean-exit flag is reused unchanged (still through `key_for()`). `agy` gets **only** the first signal, delivered as `--conversation=<id>` from the **exact** canonical-path key in `~/.gemini/antigravity-cli/cache/last_conversations.json`. ⚠️ Never `agy -c`: WP1 P3 showed it falls back to an ancestor directory's conversation. The `.session.md` signal does not exist for `agy`, and `announce_actions` consults `agent_caps`. The picker gains an agent line (a native `<select>`, closed set, shown only when `agy` is available, delivered with the list payload, never per-row IPC). → [agent-clis](agent-clis.md) §D, §G.

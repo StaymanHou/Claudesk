@@ -14,3 +14,6 @@
 - ⚠️ **Mount scope must match data scope** — a component mounted wider than its data window reads stale.
 - **`time_tracking_enabled` (default OFF) is the write gate** — and it is the template M10.9's feature gate was modeled on.
 
+## M19 — `agy` events are excluded (designed 2026-12-01, not built)
+
+`time_store` ingest **drops every hook line that carries an `agent` field**: `agy` turns must never be recorded as CC sessions (the capture is machine-global). A test feeds an `agy` line and asserts no row is written. → [agent-clis](agent-clis.md) §F.

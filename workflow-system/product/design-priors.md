@@ -1,7 +1,7 @@
 ---
 stage: design-priors
 state: active
-updated: 2026-11-17
+updated: 2026-12-01
 ---
 
 # Design Priors — Claudesk
@@ -291,6 +291,8 @@ There is a second, sharper reason for the destructive half specifically: a user 
 - **No** → fix the session path first. IDE surfaces never make up for a second-class session.
 - Don't hold a kind back waiting for the IDE half to work there.
 
+**Amendment 2026-12-01 (basic-tier agents):** for a Claude Code workspace the rule above is unchanged. For a workspace running a **basic-tier agent CLI** (first: `agy`), the bar is *"is the session first-class here?"* Status comes **only from the CLI's official signal**. A **partial** state set is acceptable, and with no signal the dot is absent (never scraped). See [[cc-first-other-agents-basic]].
+
 **Why (⚠️ INFERRED; approved as proposed by the operator 2026-11-14, why not yet sharpened; directional + overridable):** Attention across parallel CC sessions is the scarce resource (`claudesk-philosophy`). Requiring IDE parity before admitting a new context would push useful contexts (profiles, media, remote hosts) back outside Claudesk, where every setup and status tax returns.
 
 **Origin:** the `/product-vision` revisit, 2026-11-14 (roadmap Next item 3). The operator ruled "non-coding workspaces" a product direction ("CC cockpit") and remote workspaces a general capability built against one host first. That was prompted by the `tank-sim-lite-demo` request, whose parity table keeps the session surfaces IN and the IDE surfaces OUT. Related: [[gate-substrate-dependent-feature-class-behind-default-off-opt-in]] (the same no-dead-affordances rule, applied to the workflow gate; this prior applies it to workspace kinds), [[new-surface-must-earn-its-place-against-existing-ones]].
@@ -371,3 +373,26 @@ There is a second, sharper reason for the destructive half specifically: a user 
 **Why (⚠️ INFERRED; approved as proposed by the operator 2026-11-17, why not yet sharpened; directional + overridable):** freshness only has value at the moment you look. Work done for a view nobody is watching costs something real (a remote exec every few seconds, an ssh session out of the host's `MaxSessions` budget, battery) and buys nothing that a catch-up on return does not. Consistent with `claudesk-philosophy` (attention and resources are spent where the operator is).
 
 **Origin:** M17 WP7 Phase 3 verify-human (2026-11-17). The spec had assumed the remote docs poller runs whenever a remote workspace is open (so a hidden Docs panel stays current and Recycle gets its signal). The operator rejected it: *"no need to poll unless the workspace and the particular Docs tab is active"*, then added the announced catch-up: *"a small toast indicating that an immediate poll has initiated and come back with the result too whether it's successful or failed. only the very first update after switching needs this"*. Related: [[a-display-prediction-may-be-stale-when-the-click-decides]] (the same "don't pay for freshness nobody is reading" thesis, applied to labels), [[a-silent-non-action-must-not-read-as-done]] (why the catch-up announces its failure too).
+
+## cc-first-other-agents-basic
+
+**Axis:** product identity (how far a non-Claude agent CLI is supported)
+
+**Lean:** Claude Code is the **first-class** agent. Another agent CLI (first: Google's Antigravity `agy`) is admitted at a **basic tier**:
+- **the core shell:** the picker row, a <10s open, a PTY terminal in the project directory, the workspace lifecycle, and a filmstrip thumbnail;
+- **the IDE half and the Sublime buttons**, which depend on the working tree, not the agent;
+- **status only from an official signal**: a **partial** state set is fine; with no signal the dot is **absent**.
+
+A basic-tier agent gets **good-enough** versions of what is in scope, not parity.
+
+**No CC feature is generalized for it:** not the hooks, the workflow layer, drive mode, `.session.md` resume or the model override.
+
+**Decision rule:** for a feature proposed for a non-CC agent, ask **"is this part of the core shell, or does it only work because of something CC-specific?"**
+- **Core shell, or bound to the working tree** → in.
+- **Needs CC's machinery or a CC-shaped substitute** → out for the basic tier. Making it agent-neutral is a vision-level change, not a feature-level one.
+
+**Why (⚠️ INFERRED; approved as proposed by the operator 2026-12-01, why not yet sharpened; directional + overridable):** the scarce resource is attention across parallel sessions (`claudesk-philosophy`), so getting a second agent *into the same window* is the win. Generalizing CC's machinery would cost far more than it returns for an agent used less.
+
+**Why (operator-stated, 2026-12-01 grilling, on whether a dot missing "awaiting input" should ship):** *"partial dot is acceptable in this case. it's better than nothing for something that I don't use that often."* The gap with the inferred why: the operator's why is about **usage frequency setting the quality bar** (rarely used → "better than nothing" wins), not only about the cost of generalizing. It argues for partial versions of in-scope surfaces, where the inferred why argued only for keeping things out of scope.
+
+**Origin:** the `/product-vision` revisit, 2026-12-01. The operator asked for `agy` support in the left panel: *"no need for the workflow system feature, nor many features primarily targeting claude code. just basics."* They then picked "CC-first, others basic" over "agy as a single exception" and "agent-agnostic", and "research hooks; else no dot" for status. Amends: [[a-workspace-is-its-cc-session]]. Related: [[set-a-spawn-time-choice-where-the-spawn-is-chosen]] (the agent is a picker-row setting), [[gate-substrate-dependent-feature-class-behind-default-off-opt-in]].
