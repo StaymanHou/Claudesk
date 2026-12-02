@@ -278,31 +278,48 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Priority:** low
 - **Status:** pending
 
-# m19-wp2-agent-axis — 2026-12-02
+# m19-wp3-agy-session — 2026-12-02
 
-*(feature-review-quality on ship commit `ae37719`, window `ae37719^..ae37719`; drive_mode=autopilot. 0 CRITICAL, 1 MAJOR, 2 MINOR, all auto-backlogged.)*
+*(feature-review-quality on ship commit `92aea81`, window `92aea81^..92aea81`; drive_mode=autopilot. 0 CRITICAL, 1 MAJOR, 5 MINOR, all auto-backlogged; the WIP-tree MINOR was fixed in place before finalize.)*
 
-## SURFACE-2026-12-02-QUALITY-AGENT-GUARD-BANS-ONLY-THE-NON-CLAUDE-SIDE
-- **Source:** feature-review-quality (M19 WP2, MAJOR)
-- **Type:** tech-debt (guard completeness + a false doc claim)
-- **Summary:** `agentCapsFunnelGuard.test.ts`'s header and arch `agent-clis.md` §F call "ban the `agy` value outside the funnel" a complete predicate. With two agents, `agent != Agent::Claude` / `!== AGENT_CLAUDE` means the same as "is agy", and the guard allows it. Production already uses that shape outside `agent/`: `config_store::set_project_agent` (`Agent::Claude => None, other => …`) and `Project::agent` (absent → Claude).
-- **Context:** WP3 (spawn), WP4 (surfaces) and WP5 (status) are where ad-hoc agent checks would be written; "skip X unless Claude" reads naturally and passes green. ⚠️ The operator ruled "keep confinement" at WP2 verify-human on an option text that called it "a complete predicate", so the claim fed a decision.
-- **Suggested action:** Before WP3 builds: move the absent-means-Claude storage encoding into `agent/` (`Agent::from_stored(Option<&str>)`, `Agent::to_stored() -> Option<&'static str>`), use it from `Project::agent` / `set_project_agent`, then add `Agent::Claude` (Rust) and `AGENT_CLAUDE` (TS) to the banned set outside the funnel, with a mutation proof for each. At minimum, correct the "complete" wording in the guard header and arch §F.
-- **Priority:** medium (pick up before WP3)
+## SURFACE-2026-12-02-QUALITY-CONTINUE-RULE-DUPLICATED-IN-ANNOUNCE
+- **Source:** feature-review-quality (M19 WP3, MAJOR)
+- **Type:** tech-debt (duplicated rule; unenforced label/argv agreement)
+- **Summary:** "A conversation-id agent's continue arm needs an exact key" is decided twice: in `cc_session::resolve_agent_resume` (spawn) and as a separate `match agent.cli().resume` in `announce::announce_actions_with`. The two read home from different sources (`app.path().home_dir()` vs `std::env::var_os("HOME")`), and the agy announce tests inject `has_conversation`, so nothing ties the label to what the click decides. The binding `unclean` there now means "the continue arm is earned", not "the flag is set".
+- **Context:** arch §D promises "the label never promises a resume the click would not perform"; today that rests on two hand-synced copies. A third agent or any change to the resume rule must edit both, and nothing fails if only one is edited.
+- **Suggested action:** One shared predicate in `cc_session` (e.g. `continue_arm_available(agent, flag_set, home, project)`) that both `spawn`'s resume step and `announce_actions_with` call, with ONE home source; rename the announce binding (`continue_signal`). Pair with `SURFACE-2026-12-02-ANNOUNCE-NO-STAT-PROPERTY-UNTESTED` (same function).
+- **Priority:** medium
 - **Status:** pending
 
-## SURFACE-2026-12-02-QUALITY-AGENT-ALL-NOT-TIED-TO-THE-ENUM
-- **Source:** feature-review-quality (M19 WP2, MINOR)
-- **Type:** tech-debt (test completeness)
-- **Summary:** Nothing checks `Agent::ALL` or `Agent::from_wire`'s arms against the enum. The round-trip test loops over a hand-written list, and TS `AGENTS` vs `type Agent` has the same gap. A third agent that forgets `ALL` or its `from_wire` arm compiles and passes the tests, then reads as unknown and gets refused.
-- **Suggested action:** Add one exhaustive-`match` helper (no `_` arm), asserted against `ALL.len()`, and iterate `ALL` in the round-trip test. TS: a `satisfies Record<Agent, …>` over `AGENTS`.
+## SURFACE-2026-12-02-QUALITY-FROM-STORED-NONE-DEAD-ERROR-PATHS
+- **Source:** feature-review-quality (M19 WP3, MINOR)
+- **Type:** tech-debt (dead error mapping)
+- **Summary:** `Agent::from_stored(None)` cannot fail, yet `cc_session::resolve_spawn_agent`'s `absent` closure and `config_store::read_project_agent` map an impossible `Err` (one with an "unknown agent …" message). A side effect of the guard banning `Agent::Claude` outside `agent/`.
+- **Suggested action:** A public infallible `Agent::for_absent_key()` in `agent/`; drop the dead mappings. Does not weaken the guard.
 - **Priority:** low
 - **Status:** pending
 
-## SURFACE-2026-12-02-QUALITY-AGENTCAPS-COMMENT-CARRIES-A-WP-SCHEDULE
-- **Source:** feature-review-quality (M19 WP2, MINOR)
-- **Type:** tech-debt (stale-prone comment)
-- **Summary:** The comment above `agent::AgentCaps` lists which future WP reads each field (WP3/WP4/WP5). That is a work schedule in code, and it goes stale as each WP lands.
-- **Suggested action:** Keep only the durable reason: no `#[allow(dead_code)]` is needed because the derived `PartialEq` reads every field.
+## SURFACE-2026-12-02-QUALITY-SPAWN-RE-RESOLVES-HOME-AND-DATA-DIR
+- **Source:** feature-review-quality (M19 WP3, MINOR)
+- **Type:** tech-debt (duplication in a long function)
+- **Summary:** `SessionRegistry::spawn` resolves `home` once for the conversation lookup but the adjacent transcript closure calls `app.path().home_dir()` again; `app_data_dir()` is read twice (agent resolution, then `data_dir`). `spawn` is ~260 lines with a 25-line inline closure.
+- **Suggested action:** Reuse `home` / `data_dir`; lift the transcript closure into a named helper. Mind the dense-text caller guards that pin `spawn`'s call text.
 - **Priority:** low
 - **Status:** pending
+
+## SURFACE-2026-12-02-QUALITY-ARCH-RESUMEFLAG-AND-RENAME-DRIFT
+- **Source:** feature-review-quality (M19 WP3, MINOR)
+- **Type:** doc drift
+- **Summary:** arch `agent-clis.md` §B's as-built note gives `ResumeFlag::{Continue, ConversationId(prefix)}`; the real variant is `ConversationId { flag_prefix, cache_from_home }`. The repo-wide `build_cc_argv` → `build_agent_argv` rename turned a historical `remote-workspaces.md` line into "`build_agent_argv` is unchanged and becomes the inner argv", which is false.
+- **Suggested action:** Correct both lines (the arch set is the as-built authority). Candidate for `/product-finalize`'s arch resync if not done sooner.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-02-QUALITY-RUNTIMES-PRIOR-BULLETS-PER-RUN
+- **Source:** feature-review-quality (M19 WP3, MINOR)
+- **Type:** doc drift (schema)
+- **Summary:** WP3 added 9 `**Prior:**` bullets to `runtimes.md` → `## pnpm verify:auto`, one per run; the file's own header says ONE bullet per feature/WP and exactly one `**Use timeout:**` / `**History:**` per command. The pattern pre-dates WP3 (89 lines).
+- **Suggested action:** Collapse WP3's bullets to one; consider a one-time sweep of the entry back to its documented schema.
+- **Priority:** low
+- **Status:** pending
+

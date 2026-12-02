@@ -4,6 +4,11 @@
 
 - **Feature shipped:** M19 WP2 gives every project row an agent axis: an optional `agent` field (absent = Claude Code, so existing rows stay byte-identical; an unknown value refuses only its own row), the "agy is local-only and profile-free" invariants enforced in the store and both setters, a `project_set_agent` command that clears the row's unclean-exit flag on a change, and one `agent_caps`/`agentCaps` capability funnel (Rust and TS, held in sync by a mirror test) guarded so the `agy` value appears nowhere else, with no UI or spawn change yet.
 - **Milestone:** WP2: The agent axis: row field, invariants, and the `agent_caps` funnel
+- **Feature shipped:** M19 WP3 makes the left half run the row's agent: an `agy` row opens `agy` in the project folder (the bypass flag only in bypass mode, no model or workflow env, Claudesk's hook socket in its env), closes it with `/exit` inside per-agent teardown windows, and after a crash reopens the same conversation with `--conversation=<id>` read from `agy`'s exact cache key (never `-c`), while Claude's spawn stays byte-identical under an 864-case golden and a failed start no longer loses its resume flag.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-AGENT-GUARD-BANS-ONLY-THE-NON-CLAUDE-SIDE — the funnel guard now confines both agents (absent-means-Claude moved into `Agent::from_stored`/`to_stored`), mutation-proven, with its "complete predicate" claim corrected.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-AGENT-ALL-NOT-TIED-TO-THE-ENUM — `Agent::ALL` is checked against the enum's variant count and TS `AGENTS` is derived from a `satisfies Record<Agent, true>` set.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-AGENTCAPS-COMMENT-CARRIES-A-WP-SCHEDULE — the WP schedule was dropped from the `AgentCaps` comment, keeping only the no-dead-code reason.
+- **Milestone:** WP3: The `agy` session: parameterized spawn, teardown, and resume
 
 ## 2026-12-01
 

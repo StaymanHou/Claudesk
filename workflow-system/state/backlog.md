@@ -627,14 +627,14 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Status:** pending
 - **Pickup shape:** one cleanup task (the guard forms + the two doc fixes + the drain-loop handle).
 
-## Code-quality findings — m19-wp2-agent-axis (2026-12-02)
+## Code-quality findings — m19-wp3-agy-session (2026-12-02)
 
-- **Pointer:** **1 MAJOR + 2 MINOR** from the review of `ae37719` (0 CRITICAL). MAJOR: the agent caller guard bans only the `agy` side, so with two agents an `!= Claude` check slips past it, and its "complete predicate" claim is false. MINOR: `Agent::ALL` / `from_wire` are not tied to the enum; the `AgentCaps` comment carries a WP schedule.
+- **Pointer:** **1 MAJOR + 4 MINOR** open from the review of `92aea81` (0 CRITICAL; a 5th MINOR, the WIP Phase 2 tree, was fixed before finalize). MAJOR: the "conversation-id agent needs an exact key" continue rule is duplicated between `resolve_agent_resume` (spawn) and `announce_actions_with`, with two home sources and no test tying label to click. MINOR: `from_stored(None)` dead error paths; `spawn` re-resolves home/data dir; arch §B/remote-workspaces drift; `runtimes.md` per-run bullets.
 
-  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp2-agent-axis — 2026-12-02`.
-- **Priority:** medium (MAJOR: pick up before M19 WP3 writes agent-dependent call sites); low (the 2 MINOR)
+  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp3-agy-session — 2026-12-02`.
+- **Priority:** medium (MAJOR: before WP4 adds more agent-aware picker logic); low (the 4 MINOR)
 - **Status:** pending
-- **Pickup shape:** one small refactor before WP3: `Agent::from_stored`/`to_stored`, ban `Agent::Claude`/`AGENT_CLAUDE` outside the funnel (mutation-proven), fix the wording, plus the two MINOR in passing.
+- **Pickup shape:** one small refactor: a shared `continue_arm_available` predicate in `cc_session` with one home source (fold in `SURFACE-2026-12-02-ANNOUNCE-NO-STAT-PROPERTY-UNTESTED`), `Agent::for_absent_key()`, the two arch lines, the runtimes collapse.
 
 ## SURFACE-2026-11-27-UNIDENTIFIED-RUST-LIB-TEST-FLAKE
 - **Source:** task:verify (hook-socket-closed-peer-test-flaky)
@@ -645,3 +645,14 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Suggested action:** Next time a `cargo test` step goes red, capture the `^test .* FAILED` line and the panic. Or loop the lib binary ~50× printing only failing test names, then de-flake whatever turns up.
 - **Priority:** low
 - **Status:** pending
+
+## SURFACE-2026-12-02-ANNOUNCE-NO-STAT-PROPERTY-UNTESTED
+- **Source:** feature:verify-self (M19 WP3 Phase 3)
+- **Target level:** product:wbs
+- **Type:** tech-debt (test gap)
+- **Summary:** No test holds the property "an OFF gate, or a row without the `session_restore_signal` cap (an `agy` row), does no `.session.md` stat in `announce::announce_actions_with`". The guard `the_gate_guards_every_session_md_stat` only checks that every `has_session_md(` call sits behind `arm_available(`, not what that call is given: a mutant `arm_available(ACTION_RESTORE, project_gate || true) && has_session_md(…)` kept all 37 `announce::` tests green (the announced result is unchanged, only the IO).
+- **Context:** The property is true in the code today (the cap is folded into `project_gate`, which short-circuits the stat). It matters because the M12 design promises an OFF gate does no project-dir IO, and WP3 extends the same promise to `agy` rows.
+- **Suggested action:** Inject the stat (`has_session_md` as a `&dyn Fn(&Path) -> bool`, like `has_conversation`) into `announce_actions_with`, and assert it is never called for an OFF-gate row and for an `agy` row; mutation-prove both.
+- **Priority:** low
+- **Status:** pending
+

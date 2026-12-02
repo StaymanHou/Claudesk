@@ -57,22 +57,22 @@ updated: 2026-12-02
 
 ---
 
-### WP3: The `agy` session: parameterized spawn, teardown, and resume
+### WP3: The `agy` session: parameterized spawn, teardown, and resume ✅ SHIPPED 2026-12-02 (commit 92aea81)
 **Description:** `arch/agent-clis.md` §B + §D.
 - ⚠️ **First, from WP2's review (MAJOR, backlog `SURFACE-2026-12-02-QUALITY-AGENT-GUARD-BANS-ONLY-THE-NON-CLAUDE-SIDE`):** the caller guard bans only the `agy` side, so `!= Agent::Claude` slips past it. Before writing spawn call sites, move the absent-means-Claude encoding into `agent/` (`Agent::from_stored` / `to_stored`) and ban `Agent::Claude` / `AGENT_CLAUDE` comparisons outside the funnel (mutation-proven). Per-agent spawn data (binary name, exit command) are `Agent` methods (WP2 ruling: confinement).
 - `build_cc_argv` → `build_agent_argv(agent, mode, model, resume: ResumeArg)`. Agy: `[--dangerously-skip-permissions iff BypassPermissions] [--conversation=<id>]`, **never `--continue`** (arch §B/§D).
 - Per-agent `exit_command` (`/exit` for both, WP1 P2), not-found message and env-removal list. The spawn env carries `CLAUDESK_AGY_SOCK` (env inheritance confirmed, WP1 P1).
-- `RegisteredSession.agent`.
+- `RegisteredSession.agent`. ⏳ **Moved to WP4** at WP3 build: it has no reader until WP4's `cc_inject` caps gate, and an unread field fails `clippy -D warnings`.
 - Refuse the open on an unknown agent, a missing `agy` or a forbidden combination. Never fall back to `claude`.
 - The per-agent resume: ⚠️ for `agy`, `--conversation=<id>` from the **exact** canonical-path key in `last_conversations.json`, **never `-c`** (WP1 P3: `-c` falls back to an ancestor dir's conversation). `announce_actions` consults the caps.
 **Milestone:** M19
 **Dependencies:** WP1, WP2
 **Size:** M
 **Tasks:**
-- [ ] 3.1 A **characterization test first:** pin the Claude argv and env for every existing combination (each mode × model × resume × profile) **before** the refactor, so the refactor provably changes nothing for Claude.
-- [ ] 3.2 `build_agent_argv`, the per-agent constants, the `SessionRegistry::spawn` agent resolution (skip profile, model and drive-mode env for `agy`), and the refusal paths.
-- [ ] 3.3 The `agy` exact-key `--conversation=<id>` resume (tests: exact key → id; ancestor-only key → no flag; unreadable file → no flag), plus `announce_actions` for `agy` rows (the resume arm only). The unclean flag stays reused through `key_for()`.
-- [ ] 3.4 Live check on the dev build (scratch project with `agent: "agy"` hand-set in the **dev** `projects.json`): the open spawns `agy` in the project dir; close sends `/exit` and leaves the flag clean; a killed session reopens with `--conversation=<the exact-key id>` (read the spawned argv) and **never `--continue`**. Also check whether `agy` keys `last_conversations.json` by realpath or by `$PWD` (a symlinked scratch path), and that the guard matches it.
+- [x] 3.1 A **characterization test first:** pin the Claude argv and env for every existing combination (each mode × model × resume × profile) **before** the refactor, so the refactor provably changes nothing for Claude.
+- [x] 3.2 `build_agent_argv`, the per-agent constants, the `SessionRegistry::spawn` agent resolution (skip profile, model and drive-mode env for `agy`), and the refusal paths.
+- [x] 3.3 The `agy` exact-key `--conversation=<id>` resume (tests: exact key → id; ancestor-only key → no flag; unreadable file → no flag), plus `announce_actions` for `agy` rows (the resume arm only). The unclean flag stays reused through `key_for()`.
+- [x] 3.4 Live check on the dev build (scratch project with `agent: "agy"` hand-set in the **dev** `projects.json`): the open spawns `agy` in the project dir; close sends `/exit` and leaves the flag clean; a killed session reopens with `--conversation=<the exact-key id>` (read the spawned argv) and **never `--continue`**. Also check whether `agy` keys `last_conversations.json` by realpath or by `$PWD` (a symlinked scratch path), and that the guard matches it.
 
 **WP3 → WP4 rationale:** the session path is the kind's irreducible core (the amended prior). Prove it before building the surfaces that present it.
 
@@ -93,7 +93,7 @@ updated: 2026-12-02
 - [ ] 4.1 `workspaceSurfaces` `AGY` + the Rust mirror; the funnel's fourth input in both mirrors; the model-line hide.
 - [ ] 4.2 The **`agentTierGuard`** (gate ON, `agy` row): no workflow surface, no model or drive-mode line, no skill row, Recycle or supervisor readout, and `supervisor` / `turnJump` false. Mutation-prove each subject alone. Assert that the **OFF-invariant stays 6 arms / 11 subjects** (M19 owns no arm).
 - [ ] 4.3 `agy` availability at launch (PATH + the minimum version from WP1) in the list payload; the picker agent `<select>`, with no per-row IPC (`driveModeIpc.test.ts` keeps holding).
-- [ ] 4.4 The Prompt panel IN for `agy` (bracketed paste, per WP1 P2), with `cc_inject` gated by the caps.
+- [ ] 4.4 The Prompt panel IN for `agy` (bracketed paste, per WP1 P2), with `cc_inject` gated by the caps. Adds `RegisteredSession.agent` (moved from WP3; its first reader).
 - [ ] 4.5 Live check: switch a scratch row to `agy` in the picker, then open it. The IDE half is present; every listed absent surface is absent (hidden, not greyed out); and a CC row next to it is unchanged.
 
 **WP4 → WP5 rationale:** after WP4, an `agy` workspace is usable end to end without a dot. Status is additive, so it comes last: if it slipped, the milestone would still deliver metric 8's open-and-type half.

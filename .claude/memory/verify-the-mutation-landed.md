@@ -1,6 +1,6 @@
 ---
 name: verify-the-mutation-landed
-description: A mutation test must confirm the MUTATION actually changed executable code, not just that the test ran — two attempts in one session reported "the guard does not bite" having modified nothing (a whitespace-mismatched pattern, then a doc comment quoting the predicate). Read the mutated line back before believing a pass.
+description: A mutation test must confirm the MUTATION actually changed executable code (and ONLY that line), not just that the test ran — misses so far: a whitespace-mismatched pattern, a doc comment quoting the predicate, and a whole-file substitution that also rewrote a source-text guard's own expected string. Anchor to one production line and diff before believing a pass.
 metadata:
   type: project
 ---
@@ -54,4 +54,15 @@ false "guard hole" this memory warns about. It was caught only because a passing
 a `Tests N passed` line. **Rule:** each mutant's output must contain a positive `Tests N …` summary
 before its verdict means anything. Drop the wrapper (vitest has its own timeouts), or use a `perl alarm`
 watchdog (see [[perl-alarm-watchdog-orphans-cargo-test-binary]] for its cargo caveat).
+
+**The third trap: the mutant also rewrote the GUARD (M19 WP3, 2026-12-02).** This repo's caller guards
+are source-text guards that quote the production line verbatim inside the test module (e.g. a dense
+`"fnkill(&self)->…{self.run_teardown(&kill_steps(self.kill_timing))}"`). A whole-file
+`perl -pi -e 's/kill_steps\(self\.kill_timing\)/kill_steps(DEFAULT_KILL_TIMING)/'` rewrote BOTH the code
+and the guard's expected string, so the guard checked the mutant against itself and stayed green: a
+false "guard hole". `grep -c` on the mutated pattern still said 1 (the guard line ends in `}"`, not
+the anchor), so a landed-check alone did not catch it. **Rule:** anchor the substitution to the ONE
+production line (`perl -pi -e '… if $. == N'`, or a `^(\s+)` prefix only production indentation
+matches), then `diff <aside-copy> <file>` and require exactly one changed hunk at that line. A mutant
+that does not compile is also invalid (a test run with no `test result` line proves nothing).
 

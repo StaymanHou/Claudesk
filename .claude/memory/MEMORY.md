@@ -11,7 +11,7 @@
 - [Skills are mccc symlinks](installed-skills-are-symlinks-into-the-mccc-repo.md) — Editing `~/.claude/skills/` dirties the mccc repo; `cp -RL`, check its status.
 - [No git checkout restores](git-checkout-no-ops-on-untracked-file.md) — Restore mutants by `cp` aside + `shasum`, `|| exit` if the aside copy fails; never pipe the run into `head`.
 - [Redaction: check what remains](verify-redaction-by-what-remains.md) — Ask what is STILL unredacted across the whole artifact, not field by field.
-- [Mutation landed?](verify-the-mutation-landed.md) — Confirm the mutant changed EXECUTABLE code; require a `Tests N` line per run.
+- [Mutation landed?](verify-the-mutation-landed.md) — Confirm the mutant changed EXECUTABLE code, only that line (a whole-file substitution can rewrite a source guard's expected string too); require a `Tests N` line per run.
 - [projects.json re-sorted](projects-json-resorted-on-every-launch.md) — Every launch rewrites it; compare row sets, never a shasum across a launch.
 - [Live app may run a mutant](live-dev-app-may-run-a-mutant.md) — `tauri:dev` rebuilds from a Rust mutant; check PID start + binary mtime.
 - [Equivalent mutant](behavioral-test-can-still-be-an-equivalent-mutant.md) — Both paths give identical observables; find the discriminating input.
@@ -67,6 +67,7 @@
 - [read_logs console empty](read-logs-console-captures-nothing.md) — Captures nothing for this app; empty is a false green.
 - [Agent-launched dev app](agent-launched-app-cannot-verify-continue.md) — Needs the Claude-marker `env -u` strip; send text, then a separate `\r`; the session id is `workspace.cc_session_id` (fiber props).
 - [--continue needs clear flag](turn-respawn-continue-needs-a-clear-unclean-flag.md) — Proves a turn-respawn only with the flag clear; `/exit` leaves it set.
+- [Live resume needs an app crash](live-resume-check-needs-an-app-crash.md) — SIGKILL the dev app PID, not the agent: a tile close clears the flag.
 - [⚠️ Never touch prod](never-touch-the-prod-app-or-its-listener.md) — Kill only PIDs you launched (read the command line); prod carries every session's dots; a dot loss gets a status-channel.log timeline.
 - [Dev vs prod name collision](verify-self-dev-vs-prod-process-name-collision.md) — osascript/bundle-id hits PROD; drive dev via the bridge, kill by PID.
 - [lsof misses IPv6 Vite](lsof-ti-tcp-misses-ipv6-vite.md) — Never kill a `target/debug/claudesk` you didn't launch.
