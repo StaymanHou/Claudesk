@@ -629,12 +629,12 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 
 ## Code-quality findings — m19-wp3-agy-session (2026-12-02)
 
-- **Pointer:** **1 MAJOR + 4 MINOR** open from the review of `92aea81` (0 CRITICAL; a 5th MINOR, the WIP Phase 2 tree, was fixed before finalize). MAJOR: the "conversation-id agent needs an exact key" continue rule is duplicated between `resolve_agent_resume` (spawn) and `announce_actions_with`, with two home sources and no test tying label to click. MINOR: `from_stored(None)` dead error paths; `spawn` re-resolves home/data dir; arch §B/remote-workspaces drift; `runtimes.md` per-run bullets.
+- **Pointer:** **1 MAJOR + 2 MINOR** open from the review of `92aea81` (0 CRITICAL; a 5th MINOR was fixed before WP3's finalize, and 2 MINOR were resolved by M19 WP4: `from_stored` dead error paths, the arch `ResumeFlag`/rename drift). MAJOR: the "conversation-id agent needs an exact key" continue rule is duplicated between `resolve_agent_resume` (spawn) and `announce_actions_with`, with two home sources and no test tying label to click. MINOR: `spawn` re-resolves home/data dir; `runtimes.md` per-run bullets.
 
   Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp3-agy-session — 2026-12-02`.
-- **Priority:** medium (MAJOR: before WP4 adds more agent-aware picker logic); low (the 4 MINOR)
+- **Priority:** medium (the MAJOR); low (the 2 MINOR)
 - **Status:** pending
-- **Pickup shape:** one small refactor: a shared `continue_arm_available` predicate in `cc_session` with one home source (fold in `SURFACE-2026-12-02-ANNOUNCE-NO-STAT-PROPERTY-UNTESTED`), `Agent::for_absent_key()`, the two arch lines, the runtimes collapse.
+- **Pickup shape:** one small refactor: a shared `continue_arm_available` predicate in `cc_session` with one home source (fold in `SURFACE-2026-12-02-ANNOUNCE-NO-STAT-PROPERTY-UNTESTED`), then the runtimes collapse.
 
 ## SURFACE-2026-11-27-UNIDENTIFIED-RUST-LIB-TEST-FLAKE
 - **Source:** task:verify (hook-socket-closed-peer-test-flaky)
@@ -645,6 +645,15 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Suggested action:** Next time a `cargo test` step goes red, capture the `^test .* FAILED` line and the panic. Or loop the lib binary ~50× printing only failing test names, then de-flake whatever turns up.
 - **Priority:** low
 - **Status:** pending
+
+## Code-quality findings — m19-wp4-agy-surfaces-picker (2026-12-02)
+
+- **Pointer:** **2 MAJOR + 5 MINOR** from the review of `df43da8` (0 CRITICAL). MAJOR: an agent switch drops a `restore` announcement too (only `continue` is retired backend-side), so Claude → agy → Claude in one picker mount skips the next `/session-restore`; and comments still state the reversed unknown-agent refusal (incl. a now-false `apply_project_agent` doc). MINOR: lossy caps→surfaces mapping named after one agent; the `"core"` guard excludes `autoResumeFire.ts`; a contradictory transcript-gate comment; switch losses computed twice; `RightPanelHost` passes `undefined` while holding the agent.
+
+  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp4-agy-surfaces-picker — 2026-12-02`.
+- **Priority:** medium (the 2 MAJOR: the restore drop is a behaviour bug); low (the 5 MINOR)
+- **Status:** pending
+- **Pickup shape:** one small paydown task: narrow `withoutAnnouncement` to `continue` (+ a live picker test), sweep the unknown-agent prose, then the MINOR polish.
 
 ## SURFACE-2026-12-02-ANNOUNCE-NO-STAT-PROPERTY-UNTESTED
 - **Source:** feature:verify-self (M19 WP3 Phase 3)

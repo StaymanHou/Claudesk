@@ -9,6 +9,10 @@
 - **Backlog resolved:** SURFACE-2026-12-02-QUALITY-AGENT-ALL-NOT-TIED-TO-THE-ENUM — `Agent::ALL` is checked against the enum's variant count and TS `AGENTS` is derived from a `satisfies Record<Agent, true>` set.
 - **Backlog resolved:** SURFACE-2026-12-02-QUALITY-AGENTCAPS-COMMENT-CARRIES-A-WP-SCHEDULE — the WP schedule was dropped from the `AgentCaps` comment, keeping only the no-dead-code reason.
 - **Milestone:** WP3: The `agy` session: parameterized spawn, teardown, and resume
+- **Feature shipped:** M19 WP4 puts `agy` behind the existing funnels and on the picker row: an `agy` workspace keeps the IDE half and the Prompt panel while every Claude-only surface (skill row, drive mode, Recycle, supervisor, turn jump, model and profile lines) is absent, the agent line leads the picker cell (offered only when a usable `agy` ≥ 1.5.4 is installed, read-only while open, confirming any switch that would lose a profile or a pending resume), an unknown stored agent now runs Claude Code, and `cc_inject` refuses workflow commands into an agent without the workflow cap.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-FROM-STORED-NONE-DEAD-ERROR-PATHS — `Agent::from_stored` became infallible (an unknown value reads as Claude Code) and `Agent::for_absent_key()` replaced the dead error mappings.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-ARCH-RESUMEFLAG-AND-RENAME-DRIFT — arch `agent-clis.md` §B now names `ResumeFlag::ConversationId { flag_prefix, cache_from_home }` and `remote-workspaces.md` no longer claims a renamed builder was unchanged.
+- **Milestone:** WP4: Surfaces and the picker: `AGY` surfaces, the fourth funnel input, the agent line
 
 ## 2026-12-01
 

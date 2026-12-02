@@ -98,8 +98,8 @@ workspace.
 `PtyCcSession` already owns everything a remote terminal needs: a PTY, `send_input`, and `resize`
 (SIGWINCH crosses ssh and tmux; probed 100×29 → 140×39). What differs is only *what the PTY runs*.
 
-- **`SpawnTarget::{Local { cwd }, Remote { target }}`.** `build_agent_argv` is unchanged and becomes the
-  **inner** argv.
+- **`SpawnTarget::{Local { cwd }, Remote { target }}`.** The argv builder (then `build_cc_argv`, renamed
+  `build_agent_argv` at M19 WP3) is unchanged and becomes the **inner** argv.
   - **As built (paydown-2026-11-27 WP9):** `SessionRegistry::spawn` builds ONE `cc_argv` and dispatches
     on the target itself: `Local` → `PtyCcSession::spawn`, `Remote` → `RemoteCcSession::spawn_cc`. A remote
     open is one value, `RemoteOpen::{Start, Attach(SessionMode)}`, where `remote_cmd::SessionMode::{Unknown,

@@ -11,12 +11,14 @@
 - [Skills are mccc symlinks](installed-skills-are-symlinks-into-the-mccc-repo.md) — Editing `~/.claude/skills/` dirties the mccc repo; `cp -RL`, check its status.
 - [No git checkout restores](git-checkout-no-ops-on-untracked-file.md) — Restore mutants by `cp` aside + `shasum`, `|| exit` if the aside copy fails; never pipe the run into `head`.
 - [Redaction: check what remains](verify-redaction-by-what-remains.md) — Ask what is STILL unredacted across the whole artifact, not field by field.
-- [Mutation landed?](verify-the-mutation-landed.md) — Confirm the mutant changed EXECUTABLE code, only that line (a whole-file substitution can rewrite a source guard's expected string too); require a `Tests N` line per run.
+- [Mutation landed?](verify-the-mutation-landed.md) — Confirm the mutant changed EXECUTABLE code, only that line (a whole-file substitution can rewrite a source guard's expected string too); require a `Tests N` line per run AND a GREEN subject before mutating.
+- [Dictated wrapper is ours](prompt-panel-dictated-wrapper-is-claudesks.md) — The Prompt panel's default-on toggle wraps sends; check the sender before blaming the receiving CLI.
 - [projects.json re-sorted](projects-json-resorted-on-every-launch.md) — Every launch rewrites it; compare row sets, never a shasum across a launch.
 - [Live app may run a mutant](live-dev-app-may-run-a-mutant.md) — `tauri:dev` rebuilds from a Rust mutant; check PID start + binary mtime.
 - [Equivalent mutant](behavioral-test-can-still-be-an-equivalent-mutant.md) — Both paths give identical observables; find the discriminating input.
 - [Kill before the fork](signal-test-kill-can-land-before-the-fork.md) — A kill on the sentinel line can precede the child: delay it inside the step; zsh resets an ignored trap in `( … )`.
 - [React 19 unmount setState silent](react19-unmounted-setstate-is-silent.md) — A console.error spy is a false green; assert no work starts after unmount.
+- [React Compiler between hooks](react-compiler-skips-on-computation-between-hooks.md) — A plain `const` between hook calls skips the whole component; errors blame unrelated callbacks.
 - [Unreachable mutant line](mutant-survives-because-its-line-never-executes.md) — A gate short-circuits above it; check the arm is reachable first.
 - [Caller guard for plan*](extracted-machine-needs-a-live-caller-guard.md) — A pure module's tests can't see it has no callers; guard each exported `plan*`.
 - [jsdom whole-app boot](whole-app-jsdom-boot-via-tauri-mockipc.md) — Real `main.tsx` via `mockIPC` + `shouldMockEvents` + `mockWindows` (`appBoot.test.tsx`).
@@ -118,6 +120,7 @@
 - [Key on the property](classifier-must-key-on-the-classified-property.md) — A correlate fails as a silent under-report.
 - [Status map collapses](workspace-status-map-collapses-consecutive-events.md) — Per-event consumers read the RAW stream.
 - [No CSS token layer](no-css-custom-property-layer.md) — `var(--x)` resolves to nothing; copy hex from `.panel-tab`.
+- [ConfirmModal in a row: portal](confirm-modal-inside-a-row-needs-a-portal.md) — Its absolute backdrop fills the row; portal into a fixed `.picker-dialog-layer`.
 - [Philosophy](claudesk-philosophy.md) — Opinionated, Claude-specific, parallel; attention is the scarce resource.
 - [No CSP](app-ships-with-no-csp.md) — `"csp": null`, full `__TAURI_INTERNALS__`; a sanitizer is the only defense.
 - [Docs viewer intent](m7-docs-viewer-intent.md) — An attention/re-orientation feature, not a doc reader.

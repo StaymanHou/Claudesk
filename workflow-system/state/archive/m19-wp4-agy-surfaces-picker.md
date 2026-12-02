@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: M19 WP4 — `agy` surfaces and the picker agent line
 
 **Workflow:** feature
-**State:** verify-codify (all phases complete)
+**State:** Completed 2026-12-02 — shipped `df43da8` (pushed), finalized
 **Created:** 2026-12-02
 
 ## Problem Statement
@@ -214,11 +214,52 @@ After WP3 an `agy` row spawns `agy`, tears it down and resumes it, but the surfa
     — evidence: `pnpm verify:auto` → EXIT=0 (57s): vitest 340 / 4386, cargo test 1605, clippy clean.
 
 ## Current Node
-- **Path:** Feature > ship
-- **Active scope:** ship (all three phases complete)
+- **Path:** Feature > done (finalized 2026-12-02)
+- **Active scope:** none
 - **Blocked:** none
-- **Unvisited:** ship → review-quality → finalize
+- **Unvisited:** none
 - **Open discoveries:** none
+
+## Retrospect
+- **What changed in our understanding:** the agent is the row's ROOT choice, not a peer of the profile/model/drive-mode values: it leads the cell, and picking it resets what it makes irrelevant (operator). The operator also preferred "unknown runs Claude Code" over WP2's careful refusal, and asked for a confirm on any irreversible loss. Two priors came out of it (`a-choice-that-decides-relevance-leads-and-resets-its-dependents`, `confirm-before-an-irreversible-loss`) and one roadmap item (M20: choose a new project's settings at first open).
+- **Assumptions that held:** the two funnels (`workspaceSurfaces`, `isWorkflowApplicable`) absorbed the agent with no per-site checks; the Prompt panel's bracketed paste lands in `agy` as one prompt; the caps-gated `cc_inject` purpose split covers every injection site; the OFF-invariant stayed 6 / 11.
+- **Assumptions that were wrong:** (1) reading the workspace agent over IPC per mount — it cost a CC workspace its turn jump on first paint, so the arch's "from the row at open time" won; (2) a dialog rendered inside the picker cell — its absolute backdrop filled the ROW and its text ran out of the box (portaled); (3) the React Compiler tolerates plain computations between hook calls — it skipped the whole cell until they moved below the hooks; (4) I attributed the Prompt panel's "Dictated via speech recognition" wrapper to `agy` — it is Claudesk's own panel toggle (corrected to the operator at codify); (5) a guard edit "applied" when Prettier had already re-wrapped the target — the first mutation results were meaningless until the edit was confirmed.
+- **Approach delta:** Phase 2 took two verify-human back-loops (line order, profile reset, unknown → Claude, announcement reset; then the lossy-switch confirm) plus one in-loop verify-self fix (the portal). Availability is a separate once-per-mount read, not on the list payload (accepted deviation). The purpose values are `core` / `workflow` (the plan said `prompt`). The review's MAJOR shows the announcement reset is wider than the backend flag-clear it mirrors (backlogged).
+
+**Closure (communicate):** Requester = operator — closure notice for self-record.
+> **Feature complete:** M19 WP4 has shipped. An `agy` project is now chosen on the picker row (agent line first, confirm on a lossy switch) and opens with the IDE half and the Prompt panel while every Claude-only surface stays absent; workflow commands can no longer be injected into it. See it by picking `agy` on a scratch row in the dev build.
+
+## Code-Quality Review — m19-wp4-agy-surfaces-picker
+
+Reviewed: `df43da8` (single-commit feature on main). 0 CRITICAL · 2 MAJOR · 5 MINOR. Auto-backlogged per drive_mode=autopilot → `backlog-quality-findings.md` → `# m19-wp4-agy-surfaces-picker — 2026-12-02` (pointer in `backlog.md`).
+
+### Strengths
+- The agent enters both workflow funnels as their 4th input, asked only through `agentCaps(agent).workflow`; both truth tables loop `Agent::ALL`, so the Rust/TS mirrors stay row-for-row.
+- `cc_inject`'s caps gate fails closed (`purpose` defaults to `"workflow"`; the check runs before any prepare/write); the test proves nothing written and nothing recorded, with a `core` path and a Claude positive control; `injectionFunnelGuard` confines `"core"`.
+- `agent/availability.rs`: pure `is_available` / `resolve_all` with an injected probe, a `OnceLock` cache warmed on a worker after the login PATH, an async IPC on `on_blocking_worker`, and its `ASYNC_COMMANDS` entry in the same commit.
+- The picker rules live in pure modules (`agentLineFor`, `agentSwitchLosses`, `agentSwitchSpec`); `cellLines` gained a REQUIRED `modelOverride` (a forgotten caller fails closed); `pickerOnOpenArity` pins `agent` at every link.
+- The unknown-agent reversal removed code cleanly (`UnknownAgentWire`, `AgentRead`, the refusing spawn path, `announce`'s `let Ok(..) else continue`), with each rewritten test triaged.
+
+### Issues
+**CRITICAL**
+- (none)
+
+**MAJOR**
+- [`ProjectPicker.tsx` `handleAgentCommitted`] drops the row's whole announce entry on any agent change; only `continue` is retired backend-side, so a `.session.md` `restore` label is lost within the picker session and the next open fires no `/session-restore` until remount. → `SURFACE-2026-12-02-QUALITY-AGENT-SWITCH-DROPS-RESTORE-ANNOUNCEMENT`
+- [`workspace.ts`, `workflowApplicable.ts`, `ProjectModelCell.tsx`, `announce_actions_with` doc, `apply_project_agent` doc] comments still state the reversed unknown-agent refusal (the `apply_project_agent` claim is now false). → `SURFACE-2026-12-02-QUALITY-UNKNOWN-AGENT-REVERSAL-STALE-COMMENTS`
+
+**MINOR**
+- [`workspaceSurfaces.ts`] lossy caps→surfaces mapping, the basic-tier set named `AGY`. → `…-SURFACES-CAPS-MAPPING-LOSSY`
+- [`injectionFunnelGuard.test.ts`] `corePassers()` excludes all of `autoResumeFire.ts`. → `…-CORE-PASSER-GUARD-EXCLUDES-AUTORESUMEFIRE`
+- [`transcript/commands.rs`] the call-site comment contradicts `session_supervisable`'s fail-open doc. → `…-TRANSCRIPT-GATE-COMMENT-CONTRADICTS`
+- [`ProjectModelCell.tsx`] `agentSwitchLosses` computed twice. → `…-SWITCH-LOSSES-COMPUTED-TWICE`
+- [`RightPanelHost.tsx`] `workspaceSurfaces(projectPath, undefined)` while holding `workspaceAgent`. → `…-RIGHTPANEL-SURFACES-UNDEFINED-AGENT`
+
+### Assessment
+The implementation follows the repo's structural rules: every "does this agent get X" goes through `agentCaps` / `agent_caps`, the workflow funnel took the agent as an input instead of per-site checks, the inject gate and the availability probe fail closed and are pinned with positive controls, and the mirrors moved in lockstep. The Phase 2 reversal's cost shows in two places: the announce reset is wider than the backend flag-clear it mirrors (a `restore` can be lost in one picker session), and the unknown→Claude rule landed in code but not in several invariant comments. Both are cheap, neither needs a refactor pass.
+
+### If you disagree
+Mark a finding `[DISMISSED]` in this section before `feature-finalize` archives the WIP.
 
 ## Test Triage — announce::tests::an_unknown_agent_row_announces_nothing (+ the WP2/WP3 unknown-agent tests)
 Classification: Obsolete test — the operator's Phase 2 verify-human ruling reverses what it checked (an unknown stored agent was refused; it now runs Claude Code)

@@ -66,3 +66,10 @@ production line (`perl -pi -e '… if $. == N'`, or a `^(\s+)` prefix only produ
 matches), then `diff <aside-copy> <file>` and require exactly one changed hunk at that line. A mutant
 that does not compile is also invalid (a test run with no `test result` line proves nothing).
 
+
+**The fourth trap: the subject test was already RED (M19 WP4, 2026-12-02).** A python string-replace
+edit to `injectionFunnelGuard.test.ts` silently did nothing (`assert` fired, but the run continued):
+Prettier had already re-wrapped the target text. The guard stayed failing, and the next two mutants
+both reported a failing subject: "killed", meaninglessly. **Rule:** before planting any mutant, run the
+subject test on the unmutated tree and require it GREEN (a `Tests N passed`, 0 failed); after a scripted
+edit to the TEST file, re-read the edited lines (or re-run it) before trusting the baseline.

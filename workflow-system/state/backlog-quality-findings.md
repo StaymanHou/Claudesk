@@ -291,14 +291,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Priority:** medium
 - **Status:** pending
 
-## SURFACE-2026-12-02-QUALITY-FROM-STORED-NONE-DEAD-ERROR-PATHS
-- **Source:** feature-review-quality (M19 WP3, MINOR)
-- **Type:** tech-debt (dead error mapping)
-- **Summary:** `Agent::from_stored(None)` cannot fail, yet `cc_session::resolve_spawn_agent`'s `absent` closure and `config_store::read_project_agent` map an impossible `Err` (one with an "unknown agent …" message). A side effect of the guard banning `Agent::Claude` outside `agent/`.
-- **Suggested action:** A public infallible `Agent::for_absent_key()` in `agent/`; drop the dead mappings. Does not weaken the guard.
-- **Priority:** low
-- **Status:** pending
-
 ## SURFACE-2026-12-02-QUALITY-SPAWN-RE-RESOLVES-HOME-AND-DATA-DIR
 - **Source:** feature-review-quality (M19 WP3, MINOR)
 - **Type:** tech-debt (duplication in a long function)
@@ -307,19 +299,72 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Priority:** low
 - **Status:** pending
 
-## SURFACE-2026-12-02-QUALITY-ARCH-RESUMEFLAG-AND-RENAME-DRIFT
-- **Source:** feature-review-quality (M19 WP3, MINOR)
-- **Type:** doc drift
-- **Summary:** arch `agent-clis.md` §B's as-built note gives `ResumeFlag::{Continue, ConversationId(prefix)}`; the real variant is `ConversationId { flag_prefix, cache_from_home }`. The repo-wide `build_cc_argv` → `build_agent_argv` rename turned a historical `remote-workspaces.md` line into "`build_agent_argv` is unchanged and becomes the inner argv", which is false.
-- **Suggested action:** Correct both lines (the arch set is the as-built authority). Candidate for `/product-finalize`'s arch resync if not done sooner.
-- **Priority:** low
-- **Status:** pending
-
 ## SURFACE-2026-12-02-QUALITY-RUNTIMES-PRIOR-BULLETS-PER-RUN
 - **Source:** feature-review-quality (M19 WP3, MINOR)
 - **Type:** doc drift (schema)
 - **Summary:** WP3 added 9 `**Prior:**` bullets to `runtimes.md` → `## pnpm verify:auto`, one per run; the file's own header says ONE bullet per feature/WP and exactly one `**Use timeout:**` / `**History:**` per command. The pattern pre-dates WP3 (89 lines).
 - **Suggested action:** Collapse WP3's bullets to one; consider a one-time sweep of the entry back to its documented schema.
+- **Priority:** low
+- **Status:** pending
+
+# m19-wp4-agy-surfaces-picker — 2026-12-02
+
+## SURFACE-2026-12-02-QUALITY-AGENT-SWITCH-DROPS-RESTORE-ANNOUNCEMENT
+- **Source:** feature-review-quality (M19 WP4, MAJOR)
+- **Type:** bug
+- **Summary:** `ProjectPicker`'s `handleAgentCommitted` drops the row's WHOLE announce-map entry on any agent change (`withoutAnnouncement`). Only the flag-based `continue` is retired by the backend (`apply_project_agent` clears the unclean flag); a `restore` announcement comes from `.session.md`, which the switch leaves in place. Claude → agy → Claude within one picker mount loses the `↻ restore` label, and the next open fires NO `/session-restore` (`handleOpenRecent` derives the action from `announceMap`) until the picker remounts.
+- **Context:** A silently missed auto-resume, the failure direction the resume code guards against. Introduced by the P2.verify-human.6 fix ("the ↻ continue state should just be reset and gone") being wider than the flag-clear it mirrors.
+- **Suggested action:** drop only a `continue` entry (or re-read `picker_announce_actions` for the row after the commit), with a live picker test: a row announced `restore`, switched away and back, still opens with the `/session-restore` inject.
+- **Priority:** medium
+- **Status:** pending
+
+## SURFACE-2026-12-02-QUALITY-UNKNOWN-AGENT-REVERSAL-STALE-COMMENTS
+- **Source:** feature-review-quality (M19 WP4, MAJOR)
+- **Type:** tech-debt (docs in code)
+- **Summary:** Comments still state the WP2/WP3 unknown-agent REFUSAL that WP4 reversed (unknown → Claude Code): `src/state/workspace.ts` (⚠️ block: "The picker refuses to open a row whose stored agent is unknown"), `src/state/workflowApplicable.ts` ("an unknown stored value" as an `undefined` source), `ProjectModelCell.tsx` ("`undefined` = unknown → closed"), `announce_actions_with`'s doc ("an UNKNOWN stored agent announces nothing"), and `apply_project_agent`'s doc ("A previously UNKNOWN stored value counts as a change", now false: `read_project_agent` reads it as Claude, so setting Claude does not clear the flag).
+- **Context:** The WP's post-reversal sweep grepped identifiers, not the retracted claim in prose; in this repo comments carry the invariants (`doc-correction-scope-list-is-a-floor`).
+- **Suggested action:** grep the retracted claim repo-wide ("unknown" + "refus"/"agent") and rewrite each; decide whether an unknown→Claude switch SHOULD clear the flag (then make `apply_project_agent` compare the raw stored string) or fix the doc.
+- **Priority:** medium
+- **Status:** pending
+
+## SURFACE-2026-12-02-QUALITY-SURFACES-CAPS-MAPPING-LOSSY
+- **Source:** feature-review-quality (M19 WP4, MINOR)
+- **Type:** tech-debt
+- **Summary:** `workspaceSurfaces` maps caps to surfaces lossily (`caps.supervisor && caps.turnMarkers ? LOCAL : AGY`) and names the basic-tier set after one agent. Derive `{ ...LOCAL, supervisor: caps.supervisor, turnJump: caps.turnMarkers }` and call the `undefined` fallback `BASIC_TIER`.
+- **Context:** A third agent with only one of the two caps would silently lose the other surface.
+- **Suggested action:** as above, with the `workspaceSurfaces.test.ts` rows per cap.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-02-QUALITY-CORE-PASSER-GUARD-EXCLUDES-AUTORESUMEFIRE
+- **Source:** feature-review-quality (M19 WP4, MINOR)
+- **Type:** gap (guard precision)
+- **Summary:** `injectionFunnelGuard`'s `corePassers()` excludes the whole of `autoResumeFire.ts` because the `InjectPurpose` type spells `"core"`; a future `injectCommand(..., "core")` in that module (the auto-resume fire's home) would pass the guard.
+- **Suggested action:** strip the type declaration before matching instead of excluding the file; mutation-prove with a planted `"core"` call there.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-02-QUALITY-TRANSCRIPT-GATE-COMMENT-CONTRADICTS
+- **Source:** feature-review-quality (M19 WP4, MINOR)
+- **Type:** tech-debt (docs in code)
+- **Summary:** `transcript_tail`'s call-site comment says withholding is "the binding failure direction here", while `session_supervisable` deliberately returns `true` (reads) for no id / unknown id / a poisoned lock.
+- **Suggested action:** reword the call-site comment to the documented rule (only a KNOWN capless agent withholds).
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-02-QUALITY-SWITCH-LOSSES-COMPUTED-TWICE
+- **Source:** feature-review-quality (M19 WP4, MINOR)
+- **Type:** tech-debt
+- **Summary:** `ProjectModelCell` computes `agentSwitchLosses` in the select's `onChange` (to decide) and again when the modal renders; the dialog's text could in principle differ from the decision that opened it.
+- **Suggested action:** hold `{ to, losses }` in `pendingSwitch`.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-02-QUALITY-RIGHTPANEL-SURFACES-UNDEFINED-AGENT
+- **Source:** feature-review-quality (M19 WP4, MINOR)
+- **Type:** tech-debt
+- **Summary:** `RightPanelHost` calls `workspaceSurfaces(projectPath, undefined).fsWatch` although it holds `workspaceAgent`; harmless today (fsWatch is agent-independent) but blurs the "pass `undefined` only when no agent is held" rule.
+- **Suggested action:** pass `workspaceAgent`.
 - **Priority:** low
 - **Status:** pending
 

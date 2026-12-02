@@ -78,7 +78,7 @@ updated: 2026-12-02
 
 ---
 
-### WP4: Surfaces and the picker: `AGY` surfaces, the fourth funnel input, the agent line
+### WP4: Surfaces and the picker: `AGY` surfaces, the fourth funnel input, the agent line ✅ SHIPPED 2026-12-02 (commit df43da8)
 **Description:** `arch/agent-clis.md` §E + §F (the `agentTierGuard`) + §G.
 - `workspaceSurfaces(path, agent)` with an `AGY` frozen object (TS + the Rust mirror). The open workspace carries its agent.
 - `workflow_applicable` / `isWorkflowApplicable` take the agent as their fourth input.
@@ -86,15 +86,16 @@ updated: 2026-12-02
 - The Prompt panel is IN (WP1 P2: bracketed paste works); `cc_inject` refuses when the caps say no.
 - The picker agent line: a native `<select>`, shown only when `agy` is available, with availability resolved once at launch and delivered with the list payload.
 - Operator note (WP2 verify-human, 2026-12-02): *"I don't expect myself to change the agent mid project."* The agent is effectively chosen when the project is added, so the edit affordance can stay low-prominence. `project_set_agent` already exists; WP4 adds its first `invoke` (then `invokedCommandsAreRegistered.test.ts` covers its registration).
+- ⚙️ **As shipped (operator rulings at Phase 2 verify-human):** the agent line is FIRST in the cell; picking `agy` on a profile row RESETS the profile (no disabled option); an UNKNOWN stored agent runs Claude Code (reverses WP2's refusal); a switch that loses a profile or a pending resume confirms first; availability is read once per picker mount, not on the list payload. `cc_inject` purpose is `core` (Prompt panel, `clear`) / `workflow`. Details: `arch/agent-clis.md` §A/§B/§E/§G as-built notes; WIP `workflow-system/state/archive/m19-wp4-agy-surfaces-picker.md`.
 **Milestone:** M19
 **Dependencies:** WP2, WP3
 **Size:** M
 **Tasks:**
-- [ ] 4.1 `workspaceSurfaces` `AGY` + the Rust mirror; the funnel's fourth input in both mirrors; the model-line hide.
-- [ ] 4.2 The **`agentTierGuard`** (gate ON, `agy` row): no workflow surface, no model or drive-mode line, no skill row, Recycle or supervisor readout, and `supervisor` / `turnJump` false. Mutation-prove each subject alone. Assert that the **OFF-invariant stays 6 arms / 11 subjects** (M19 owns no arm).
-- [ ] 4.3 `agy` availability at launch (PATH + the minimum version from WP1) in the list payload; the picker agent `<select>`, with no per-row IPC (`driveModeIpc.test.ts` keeps holding).
-- [ ] 4.4 The Prompt panel IN for `agy` (bracketed paste, per WP1 P2), with `cc_inject` gated by the caps. Adds `RegisteredSession.agent` (moved from WP3; its first reader).
-- [ ] 4.5 Live check: switch a scratch row to `agy` in the picker, then open it. The IDE half is present; every listed absent surface is absent (hidden, not greyed out); and a CC row next to it is unchanged.
+- [x] 4.1 `workspaceSurfaces` `AGY` + the Rust mirror; the funnel's fourth input in both mirrors; the model-line hide.
+- [x] 4.2 The **`agentTierGuard`** (gate ON, `agy` row): no workflow surface, no model or drive-mode line, no skill row, Recycle or supervisor readout, and `supervisor` / `turnJump` false. Mutation-prove each subject alone. Assert that the **OFF-invariant stays 6 arms / 11 subjects** (M19 owns no arm).
+- [x] 4.3 `agy` availability at launch (PATH + the minimum version from WP1) in the list payload; the picker agent `<select>`, with no per-row IPC (`driveModeIpc.test.ts` keeps holding).
+- [x] 4.4 The Prompt panel IN for `agy` (bracketed paste, per WP1 P2), with `cc_inject` gated by the caps. Adds `RegisteredSession.agent` (moved from WP3; its first reader).
+- [x] 4.5 Live check: switch a scratch row to `agy` in the picker, then open it. The IDE half is present; every listed absent surface is absent (hidden, not greyed out); and a CC row next to it is unchanged.
 
 **WP4 → WP5 rationale:** after WP4, an `agy` workspace is usable end to end without a dot. Status is additive, so it comes last: if it slipped, the milestone would still deliver metric 8's open-and-type half.
 
