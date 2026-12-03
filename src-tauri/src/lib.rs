@@ -349,12 +349,17 @@ pub fn run() {
             // M19 WP4 — warm the agent-availability cache on a worker, now that PATH is the
             // login shell's: the probe execs `<cli> --version`, which must never run on the main
             // thread, and the picker's one read then usually finds it resolved.
+            // M19 WP6 — then, on the same worker, register the status hook of every agent CLI
+            // that is available (`agy`'s `~/.gemini/config/hooks.json` entry). An unavailable
+            // agent gets no file. Failures are logged and emitted as `hook-install-error`.
             {
                 let availability = std::sync::Arc::clone(
                     &app.state::<std::sync::Arc<agent::availability::AgentAvailability>>(),
                 );
+                let worker_handle = handle.clone();
                 std::thread::spawn(move || {
-                    availability.get_or_resolve();
+                    let resolved = availability.get_or_resolve();
+                    hook_install::commands::install_agent_hooks_on_launch(&worker_handle, resolved);
                 });
             }
             // Native application menu (the menu bar). Build + set app-wide (macOS

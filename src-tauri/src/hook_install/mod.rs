@@ -40,6 +40,7 @@
 //!   `~/.claude/settings.json`, copying the script, chmod) lives in `commands`.
 
 pub mod commands;
+pub mod named_entry;
 
 use std::path::Path;
 

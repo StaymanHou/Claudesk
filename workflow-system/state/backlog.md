@@ -571,6 +571,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Summary:** `src/__tests__/appBoot.test.tsx` › "src/pip/main.tsx mounts the PiP surface" failed once in a full gate: `expected [ 'profiles_list', …(16) ] to include 'pip_get_layout'`, with 8 unhandled `window.__TAURI_INTERNALS__.transformCallback is not a function` errors from `useTauriListen` → `listen`. WP10 changed no frontend file. The test passed 3/3 run alone, and the full `vitest run` re-run passed 4225/4225.
 - **Context:** The unhandled `transformCallback` errors suggest a listener effect from one boot case (or a StrictMode re-mount) running after that case's `mockIPC` teardown or before the next case's setup, so the PiP case reads an IPC log missing its `pip_get_layout`. Like the `hook_socket` flake, a red gate on a timing race trains re-runs.
 - **Suggested action:** Reproduce under load (e.g. `vitest run` with the whole suite, or `--pool=forks --poolOptions.forks.singleFork`); check that each boot case awaits its mount and unmounts before `clearMocks()`, and that the `pip_get_layout` assertion waits for the call instead of reading the log once. Mutation-prove the fixed test still fails when the PiP entry skips `pip_get_layout`.
+- **Recurrence (2026-12-02, M19 WP6 Phase 3 verify-auto):** the same signature again (`expected [ 'agent_availability', …(18) ] to include 'pip_get_layout'` + 8 unhandled `transformCallback is not a function`), in a 34 s full gate with no frontend file changed (a Rust-only phase). 5/5 green alone. Second sighting in a week, so it now recurs at roughly one gate in ~15.
 - **Priority:** low
 - **Status:** pending
 
@@ -694,3 +695,34 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Priority:** medium (the MAJOR); low (the 5 MINOR)
 - **Status:** pending
 - **Pickup shape:** the MAJOR fits a small paydown task (typed agent tag at `HookEvent` parse, the four consumers switched to it, existing tests as the net); the fixture-copy MINOR belongs to WP6; the rest are one-line polish.
+
+## SURFACE-2026-12-02-AGY-HOOK-COSMETIC-GUARD-GAPS
+- **Source:** feature:verify-self (M19 WP6 Phase 2, re-verify #4)
+- **Target level:** product:arch
+- **Type:** gap (test fidelity)
+- **Summary:** Three edits to `resources/claudesk-agy-hook.pl` that keep `tests/agy_hook_pl_output.rs` green without breaking R-9 or a stated outcome: (1) a compile-time `use JSON::PP;` above `use strict;` (loads modules before the alarm, contradicting header point 3); (2) dropping `$sock_path eq '' ||` makes a both-empty run write a trace into the CWD; (3) a forked socket writer that outlives the parent holds stderr past the bound (whether `agy` waits on the hook's stderr/process group is unprobed). (A fourth, trace privacy, was resolved in the same WP's Phase 2 verify-codify.)
+- **Context:** The R-9 bound and the §C line are pinned behaviorally; these are second-order.
+- **Suggested action:** optionally assert no file appears in the CWD on the both-empty run; the other two only if `agy`'s process-group behavior is ever probed.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-02-HOOK-INSTALL-REPLACES-A-SYMLINKED-HOOKS-FILE
+- **Source:** feature:verify-self (M19 WP6 Phase 3, runner probe)
+- **Target level:** product:arch
+- **Type:** gap
+- **Summary:** Both hooks-file writers (`hook_install::named_entry::write_root` for `~/.gemini/config/hooks.json`, and the original `hook_install::write_settings` for `~/.claude/settings.json`) write by tmp + rename. When the file is a SYMLINK (a dotfiles-managed config), the rename replaces the link with a regular file: the user's entries are carried over (no data loss), but the link to the dotfiles repo is silently cut, and the dotfiles copy no longer gets Claudesk's entry.
+- **Context:** Shown live in a scratch run (link → regular file; target unchanged). The operator's own files are not symlinks today, so nothing is affected now; this matters for a dotfiles user of the open-source app. The shipped CC writer has behaved this way since M3.
+- **Suggested action:** resolve the path with `canonicalize` before the write (write the temp beside the TARGET and rename over the target), for both writers; a test with a symlinked file asserting it is still a symlink and the target holds the entry.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-03-TIME-NATIVE-ROWS-RECORDED-FOR-AN-AGY-WORKSPACE
+- **Source:** feature:build (M19 WP6 Phase 4, P4.2 live run)
+- **Target level:** product:arch
+- **Type:** gap
+- **Summary:** With time tracking on, typing into an `agy` workspace writes `claudesk-native` `KeystrokeActivity` rows (and an `ActiveSurface` row) keyed by the workspace's PTY session id (`cc-1`), with `workspace_id` and the scratch `cwd` in `meta`. The R-6 exclusion (`time_store::write_gated` refuses a hook line whose agent lacks `time_analytics`) covers only the HOOK path; the native input tap never asks the caps.
+- **Context:** Seen live 2026-12-03 (12 + 1 rows during a short `agy` session; 0 hook rows, so the WP5 exclusion itself holds). Arch §F says `agy` turns are never recorded as CC sessions; a native row is human input, not an `agy` turn, so whether it should count (time spent in Claudesk, any agent) or be dropped (the cap says no time analytics for that agent) is a product decision. A report that groups native rows by session id may show an `agy` workspace as an unpaired CC-like session.
+- **Suggested action:** decide; if dropped, gate the native writers (`time_set_active_context` / the keystroke path) on the active workspace's agent through `agent_caps(..).time_analytics`, with a test on the write gate and a positive control for a CC workspace.
+- **Priority:** low
+- **Status:** pending
+

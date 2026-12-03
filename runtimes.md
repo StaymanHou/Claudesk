@@ -1,6 +1,6 @@
 ---
 shape: runtime-registry
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # Runtime Registry
@@ -31,7 +31,15 @@ real chronology.
 
 ## pnpm verify:auto
 
-- **Last:** 60s (2026-12-02, m19-wp5-agy-status-backend Phase 3 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Last:** 75s (2026-12-03, m19-wp6-agy-hooks-install Phase 4 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 73s (2026-12-03, m19-wp6-agy-hooks-install Phase 4 verify-auto (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 75s (2026-12-03, m19-wp6-agy-hooks-install Phase 3 verify-codify (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 67s (2026-12-02, m19-wp6-agy-hooks-install Phase 3 verify-auto (full, re-run), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 34s (2026-12-02, m19-wp6-agy-hooks-install Phase 3 verify-auto (full), EXIT=1 at vitest: the known `appBoot` PiP flake; stopped before cargo)
+- **Prior:** 66s (2026-12-02, m19-wp6-agy-hooks-install Phase 2 verify-codify (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 55s (2026-12-02, m19-wp6-agy-hooks-install Phase 2 verify-auto (full, third run after two formatting F9s), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 49s (2026-12-02, m19-wp6-agy-hooks-install Phase 1 verify-codify (full; docs + fixture only), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 60s (2026-12-02, m19-wp5-agy-status-backend Phase 3 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 61s (2026-12-02, m19-wp5-agy-status-backend Phase 3 verify-auto (full), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 60s (2026-12-02, m19-wp5-agy-status-backend Phase 2 verify-codify (full), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 57s (2026-12-02, m19-wp5-agy-status-backend Phase 2 verify-auto (full), EXIT=0; incremental, timeout kept at the cold-run value)

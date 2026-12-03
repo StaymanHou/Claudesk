@@ -217,9 +217,32 @@ pub fn format_event_detail(
     format!(" bg={} bg_types={types}", bg_count.unwrap_or(0))
 }
 
+/// M19 WP6 — the agent tail of a STATUS line: ` agent=<tag>` for a line that carries an agent tag
+/// (an `agy` hook line), the empty string for an untagged one (every CC line), so a CC line stays
+/// byte-identical. Pure.
+pub fn format_agent_detail(agent_tag: Option<&str>) -> String {
+    agent_tag.map_or_else(String::new, |tag| format!(" agent={tag}"))
+}
+
+/// M19 WP6 — the `Stop` tail for an agent whose turn end carries `fully_idle` instead of CC's
+/// background-task count: ` fully_idle=<true|false|->` (`-` when the line has none, which reads
+/// as Idle). The empty string off `Stop`. Pure.
+pub fn format_fully_idle_detail(event_name: &str, fully_idle: Option<bool>) -> String {
+    if event_name != "Stop" {
+        return String::new();
+    }
+    let value = fully_idle.map_or_else(|| "-".to_string(), |v| v.to_string());
+    format!(" fully_idle={value}")
+}
+
 /// Format one registry-mutation telemetry line (register / deregister). Pure.
 ///
-/// Shape: `<ts_ms> REGISTRY op=<register|deregister> id=<workspace_id|-> raw=<path> key=<canonical_key>`
+/// Shape: `<ts_ms> REGISTRY op=<register|deregister> id=<workspace_id|-> raw=<path> key=<canonical_key>[ agent=<wire>]`
+///
+/// M19 WP6: a register line carries the registered agent, because routing is agent-matched
+/// (WP5): `STATUS … resolved=none` then has three causes (no workspace, a cwd miss, an agent
+/// mismatch), and only the agent on the register line tells the third apart. A deregister has
+/// none to print.
 ///
 /// The `key` is the canonicalized registry key — surfacing it on the register side
 /// (and the resolve side via [`format_event_line`]'s `resolved`) makes a
@@ -235,9 +258,11 @@ pub fn format_registry_line(
     workspace_id: Option<&str>,
     raw_path: &str,
     key: &str,
+    agent: Option<&str>,
 ) -> String {
     let id = workspace_id.unwrap_or("-");
-    format!("{ts_ms} REGISTRY op={op} id={id} raw={raw_path} key={key}")
+    let agent = agent.map_or_else(String::new, |a| format!(" agent={a}"));
+    format!("{ts_ms} REGISTRY op={op} id={id} raw={raw_path} key={key}{agent}")
 }
 
 /// Format the line the hook listener writes when it closes a connection that went silent
@@ -351,14 +376,33 @@ mod tests {
                 "register",
                 Some("ws-1"),
                 "/raw/path",
-                "/canon/path"
+                "/canon/path",
+                Some("agy")
             ),
-            "1795791069425 REGISTRY op=register id=ws-1 raw=/raw/path key=/canon/path"
+            "1795791069425 REGISTRY op=register id=ws-1 raw=/raw/path key=/canon/path agent=agy"
         );
         assert_eq!(
-            format_registry_line(7, "deregister", None, "/raw/path", "/canon/path"),
+            format_registry_line(7, "deregister", None, "/raw/path", "/canon/path", None),
             "7 REGISTRY op=deregister id=- raw=/raw/path key=/canon/path"
         );
+    }
+
+    #[test]
+    /// M19 WP6 — the agent and `fully_idle` tails: present only when the line carries them, so
+    /// an untagged CC line gains nothing.
+    fn agent_and_fully_idle_details() {
+        assert_eq!(format_agent_detail(None), "");
+        assert_eq!(format_agent_detail(Some("agy")), " agent=agy");
+        assert_eq!(
+            format_fully_idle_detail("Stop", Some(false)),
+            " fully_idle=false"
+        );
+        assert_eq!(
+            format_fully_idle_detail("Stop", Some(true)),
+            " fully_idle=true"
+        );
+        assert_eq!(format_fully_idle_detail("Stop", None), " fully_idle=-");
+        assert_eq!(format_fully_idle_detail("PreInvocation", Some(true)), "");
     }
 
     #[test]

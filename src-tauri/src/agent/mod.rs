@@ -159,7 +159,88 @@ pub struct AgentCli {
     pub hook_socket_env: Option<&'static str>,
     /// M19 WP4 — how the picker decides this CLI is usable (`availability`, arch §G).
     pub availability: availability::Availability,
+    /// M19 WP6 — the hooks file Claudesk registers this CLI's status hook in, when the CLI has
+    /// one of its own (`arch/agent-clis.md` §C). Claude Code has none HERE: its registration is
+    /// `hook_install`'s original `~/.claude/settings.json` path, unchanged since M3.
+    pub hook_registration: Option<HookRegistration>,
 }
+
+/// M19 WP6 — one agent CLI's status-hook registration in a hooks file whose root is an object of
+/// NAMED entries (`agy`'s `hooks.json`: `{ "<name>": { "<Event>": [ … ] } }`). Per-agent DATA,
+/// here because the funnel guard confines the agent's name to this module; the merge itself is
+/// `hook_install::named_entry` and knows no agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HookRegistration {
+    /// The hooks file, relative to `$HOME`. It is GLOBAL: every session of the CLI on this Mac
+    /// loads it (arch §C, R-9).
+    pub file_from_home: &'static str,
+    /// The bundled script, as a Tauri resource path (`tauri.conf.json` `bundle.resources`).
+    pub script_resource: &'static str,
+    /// What the production identity registers as.
+    pub prod: RegistrationNames,
+    /// What the dev identity (`com.claudesk.app.dev`) registers as. Distinct from `prod` in
+    /// BOTH names, so a dev build and an installed build each own one entry and one deployed
+    /// script, and never touch the other's.
+    pub dev: RegistrationNames,
+    /// The registered events, in the order they are written.
+    pub events: &'static [HookEventSpec],
+    /// Each handler's `timeout`, in SECONDS (WP6 P1: `agy` reads seconds).
+    pub timeout_secs: u64,
+}
+
+/// The entry name and the deployed script basename for one identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegistrationNames {
+    /// The named entry's key in the hooks file.
+    pub entry: &'static str,
+    /// The script's file name in the app-data dir.
+    pub script: &'static str,
+}
+
+/// One registered event. ⚠️ The shape is PER EVENT (WP6 P1, confirmed by `agy`'s own
+/// `hooks.md`): an event with a `matcher` takes groups `[{matcher, hooks:[handler]}]`; one
+/// without takes a FLAT list `[handler]`. `agy` refuses the grouped shape on a flat event
+/// ("command hook must specify 'command'").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HookEventSpec {
+    pub event: &'static str,
+    pub matcher: Option<&'static str>,
+}
+
+impl HookRegistration {
+    /// The names THIS identity registers under: `dev` for the dev build, `prod` otherwise. The
+    /// caller passes the one dev/prod decision (`hook_install::commands::is_dev_identity`), so
+    /// every per-identity name in the app follows from the same rule.
+    pub const fn names(&self, dev: bool) -> RegistrationNames {
+        if dev {
+            self.dev
+        } else {
+            self.prod
+        }
+    }
+}
+
+/// `agy`'s registered events (arch §C): the turn start and end, plus the `ask_question` pair.
+/// ⚠️ The matcher stays `^ask_question$`, never `.*`: a `PreToolUse` hook fails CLOSED, and
+/// the file is global, so the blast radius is one tool (R-9).
+const AGY_HOOK_EVENTS: &[HookEventSpec] = &[
+    HookEventSpec {
+        event: "PreInvocation",
+        matcher: None,
+    },
+    HookEventSpec {
+        event: "PreToolUse",
+        matcher: Some("^ask_question$"),
+    },
+    HookEventSpec {
+        event: "PostToolUse",
+        matcher: Some("^ask_question$"),
+    },
+    HookEventSpec {
+        event: "Stop",
+        matcher: None,
+    },
+];
 
 const CLAUDE_CLI: AgentCli = AgentCli {
     binary: "claude",
@@ -175,6 +256,7 @@ Install docs: https://docs.claude.com/en/docs/claude-code/setup",
     hook_socket_env: None,
     // CC-first: never probed. A missing `claude` is reported at spawn, as it always was.
     availability: availability::Availability::Assumed,
+    hook_registration: None,
 };
 
 const AGY_CLI: AgentCli = AgentCli {
@@ -197,9 +279,23 @@ Claudesk never starts Claude Code in its place.",
         cache_from_home: ".gemini/antigravity-cli/cache/last_conversations.json",
     },
     hook_socket_env: Some("CLAUDESK_AGY_SOCK"),
-    // ✅ WP1 R-7: 1.5.4 added `hookEventName` / `cwd` / `toolCall.id` to hook input. (Whether
-    // `Stop.fullyIdle` and the `ask_question` name exist at 1.5.4 is WP6.0's check.)
+    // ✅ WP1 R-7: 1.5.4 added `hookEventName` / `cwd` / `toolCall.id` to hook input.
     availability: availability::Availability::VersionAtLeast(1, 5, 4),
+    // ✅ WP6 P1 (1.5.22): `fullyIdle` and `ask_question` need nothing newer, so the floor stays.
+    hook_registration: Some(HookRegistration {
+        file_from_home: ".gemini/config/hooks.json",
+        script_resource: "resources/claudesk-agy-hook.pl",
+        prod: RegistrationNames {
+            entry: "claudesk",
+            script: "claudesk-agy-hook.pl",
+        },
+        dev: RegistrationNames {
+            entry: "claudesk-dev",
+            script: "claudesk-agy-hook-dev.pl",
+        },
+        events: AGY_HOOK_EVENTS,
+        timeout_secs: 5,
+    }),
 };
 
 impl Agent {
@@ -496,6 +592,47 @@ mod tests {
         );
         assert!(a.not_found.contains("`agy`"));
         assert!(!a.not_found.contains("`claude`"));
+    }
+
+    #[test]
+    /// M19 WP6 — the `agy` hook registration (arch §C). Claude Code registers through its own
+    /// `~/.claude/settings.json` path, so it carries none here.
+    fn hook_registrations_match_the_design() {
+        assert_eq!(Agent::Claude.cli().hook_registration, None);
+        let r = Agent::Agy
+            .cli()
+            .hook_registration
+            .expect("agy registers a status hook");
+        assert_eq!(r.file_from_home, ".gemini/config/hooks.json");
+        assert_eq!(r.script_resource, "resources/claudesk-agy-hook.pl");
+        assert_eq!(
+            r.names(false),
+            RegistrationNames {
+                entry: "claudesk",
+                script: "claudesk-agy-hook.pl"
+            }
+        );
+        assert_eq!(
+            r.names(true),
+            RegistrationNames {
+                entry: "claudesk-dev",
+                script: "claudesk-agy-hook-dev.pl"
+            }
+        );
+        // The two identities share NEITHER name, so neither build can adopt the other's entry.
+        assert_ne!(r.prod.entry, r.dev.entry);
+        assert_ne!(r.prod.script, r.dev.script);
+        assert_eq!(r.timeout_secs, 5);
+        let events: Vec<_> = r.events.iter().map(|e| (e.event, e.matcher)).collect();
+        assert_eq!(
+            events,
+            [
+                ("PreInvocation", None),
+                ("PreToolUse", Some("^ask_question$")),
+                ("PostToolUse", Some("^ask_question$")),
+                ("Stop", None),
+            ]
+        );
     }
 
     #[test]

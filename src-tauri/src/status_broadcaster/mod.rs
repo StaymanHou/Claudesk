@@ -1337,22 +1337,92 @@ mod tests {
         assert_eq!(event_to_state(&empty), Some(WorkspaceState::AwaitingInput));
     }
 
-    /// Turn one WP1 fixture payload (`agy`'s raw hook stdin) into the socket line §C specifies for
-    /// WP6's script. A test-only mirror of that mapping: WP6's script tests pin the real one.
-    fn agy_fixture_line(raw: &serde_json::Value) -> String {
-        let mut line = serde_json::json!({
-            "agent": crate::agent::AGENT_AGY,
-            "hook_event_name": raw["hookEventName"],
-            "cwd": raw["cwd"],
-            "session_id": raw["conversationId"],
+    /// Run the REAL bundled `agy` hook script (M19 WP6) on one WP1 fixture payload, as Claudesk's
+    /// own session (`CLAUDESK_AGY_SOCK` == `CLAUDESK_HOOK_SOCK`), with the event as `argv[1]` the
+    /// way the registered command passes it, and return the line it writes to a real socket.
+    /// `None` when the script forwards nothing (a filtered event). The `real_hook_line` pattern;
+    /// it replaced WP5's test-only copy of the field mapping, so this replay now proves the
+    /// producer and the table agree on the wire.
+    fn real_agy_hook_line(raw: &serde_json::Value) -> Option<String> {
+        use std::io::{BufRead, BufReader, Write};
+        use std::process::{Command, Stdio};
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/claudesk-agy-hook.pl");
+        let dir = tempfile::TempDir::new().unwrap();
+        let sock = dir.path().join("hook.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let reader = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().ok()?;
+            let mut line = String::new();
+            let n = BufReader::new(stream).read_line(&mut line).ok()?;
+            (n > 0).then_some(line)
         });
-        if let Some(t) = raw["toolCall"]["name"].as_str() {
-            line["tool_name"] = t.into();
+        let mut child = Command::new("/usr/bin/perl")
+            .arg(script)
+            .arg(raw["hookEventName"].as_str().unwrap())
+            .env("CLAUDESK_AGY_SOCK", &sock)
+            .env("CLAUDESK_HOOK_SOCK", &sock)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(raw.to_string().as_bytes())
+            .unwrap();
+        assert!(
+            child.wait().unwrap().success(),
+            "the agy hook always exits 0"
+        );
+        // A filtered event never connects: wake the accept with an empty connection so the
+        // join cannot hang (the script's own connection, if any, is earlier in the backlog).
+        let _ = std::os::unix::net::UnixStream::connect(&sock);
+        reader.join().unwrap()
+    }
+
+    /// M19 WP6 Phase 4 — the `status-channel.log` line for every WP1 payload, produced the way the
+    /// live run produced it: the REAL script's wire line → `parse_line` → the drain's
+    /// `hook_event_line`. Each line names its agent, a `Stop` carries `fully_idle=` with the
+    /// payload's value, and no `agy` line ever carries CC's background count (`bg=`), which an
+    /// `agy` line does not have. Codifies the P4.2 live observation at the script → log seam.
+    #[test]
+    fn the_status_log_line_for_a_real_agy_hook_line_names_the_agent_and_its_turn_end() {
+        let dir = format!(
+            "{}/tests/fixtures/agy-hooks-1.5.21",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut stops = Vec::new();
+        for file in [
+            "plain-turn.jsonl",
+            "ask-question.jsonl",
+            "background-task.jsonl",
+        ] {
+            let text = std::fs::read_to_string(format!("{dir}/{file}")).unwrap();
+            for raw in text.lines().filter(|l| !l.trim().is_empty()) {
+                let raw: serde_json::Value = serde_json::from_str(raw).unwrap();
+                let wire = real_agy_hook_line(&raw).expect("every WP1 payload is forwarded");
+                let event = crate::hook_socket::parse_line(&wire).unwrap();
+                let line = commands::hook_event_line(&event, None, None);
+                let name = raw["hookEventName"].as_str().unwrap();
+                assert!(line.contains(" agent=agy"), "{file} {name}: {line}");
+                assert!(!line.contains(" bg="), "{file} {name}: {line}");
+                if name == "Stop" {
+                    let want = format!(" fully_idle={}", raw["fullyIdle"].as_bool().unwrap());
+                    assert!(line.ends_with(&want), "{file} {name}: {line}");
+                    stops.push(want);
+                } else {
+                    assert!(!line.contains("fully_idle="), "{file} {name}: {line}");
+                }
+            }
         }
-        if let Some(f) = raw["fullyIdle"].as_bool() {
-            line["fully_idle"] = f.into();
-        }
-        line.to_string()
+        // Both turn ends were exercised: an idle one and a background-work one.
+        assert!(stops.contains(&" fully_idle=true".to_string()), "{stops:?}");
+        assert!(
+            stops.contains(&" fully_idle=false".to_string()),
+            "{stops:?}"
+        );
     }
 
     /// Fold `event_to_state` over a fixture, keeping the prior state on `None` (what a dot shows),
@@ -1366,7 +1436,9 @@ mod tests {
         let mut seen: Vec<WorkspaceState> = Vec::new();
         for raw in text.lines().filter(|l| !l.trim().is_empty()) {
             let raw: serde_json::Value = serde_json::from_str(raw).unwrap();
-            let event = crate::hook_socket::parse_line(&agy_fixture_line(&raw)).unwrap();
+            let line =
+                real_agy_hook_line(&raw).expect("every WP1 payload is a root event, forwarded");
+            let event = crate::hook_socket::parse_line(&line).unwrap();
             if let Some(s) = event_to_state(&event) {
                 if seen.last() != Some(&s) {
                     seen.push(s);

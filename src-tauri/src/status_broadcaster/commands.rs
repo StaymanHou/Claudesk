@@ -28,7 +28,10 @@ use super::{
     canonical_key, event_to_state, state_label, Attention, SharedRegistry, WorkspaceRegistry,
 };
 use crate::hook_socket::HookEvent;
-use crate::status_log::{format_event_detail, format_event_line, StatusLog};
+use crate::status_log::{
+    format_agent_detail, format_event_detail, format_event_line, format_fully_idle_detail,
+    StatusLog,
+};
 
 /// The Tauri event name every status surface (M4 filmstrip, M5 PiP, M6 menu-bar)
 /// subscribes to. The single broadcast channel — defined here, mirrored verbatim by
@@ -38,18 +41,35 @@ pub const STATUS_EVENT: &str = "workspace-status";
 /// One `status-channel.log` line for a drained hook event: the base line plus the
 /// background-task tail on `Stop` (M16.5 WP1). Both drain-loop log sites call this, so the
 /// tail cannot be dropped at one of them while every test stays green (M16.5 WP4).
-fn hook_event_line(event: &HookEvent, mapped: Option<&str>, resolved: Option<&str>) -> String {
+///
+/// M19 WP6: a TAGGED line (an `agy` hook line) also prints ` agent=<tag>`, and its `Stop` tail is
+/// the one its vocabulary reads: CC's ` bg=… bg_types=…` for the native vocabulary, else
+/// ` fully_idle=…` (an `agy` line carries no background count, so `bg=0` beside
+/// `mapped=background_work` read as a contradiction). An untagged CC line is byte-identical.
+pub(super) fn hook_event_line(
+    event: &HookEvent,
+    mapped: Option<&str>,
+    resolved: Option<&str>,
+) -> String {
+    let native = crate::agent::event_agent(event.agent.as_deref())
+        .is_some_and(|a| a.hook_vocabulary() == crate::agent::HookVocabulary::Native);
+    let stop_tail = if native {
+        format_event_detail(
+            &event.hook_event_name,
+            event.background_task_count,
+            event.background_task_types.as_deref(),
+        )
+    } else {
+        format_fully_idle_detail(&event.hook_event_name, event.fully_idle)
+    };
     format_event_line(
         event.timestamp,
         &event.hook_event_name,
         &event.cwd,
         mapped,
         resolved,
-    ) + &format_event_detail(
-        &event.hook_event_name,
-        event.background_task_count,
-        event.background_task_types.as_deref(),
-    )
+    ) + &format_agent_detail(event.agent.as_deref())
+        + &stop_tail
 }
 
 /// Start the broadcaster: own the `HookEvent` receiver and spawn the drain thread
@@ -206,7 +226,13 @@ pub fn workspace_register(
     // M6 WP1: log the canonical registry key on register so a later Stop's
     // resolved/missed cwd can be compared against the key actually stored — the
     // canonicalization seam is the cwd-match-miss prime suspect.
-    log_registry_mutation(&app, "register", Some(&workspace_id), &project_path);
+    log_registry_mutation(
+        &app,
+        "register",
+        Some(&workspace_id),
+        &project_path,
+        Some(agent.as_wire()),
+    );
     let open_count = {
         let mut reg = registry
             .lock()
@@ -245,7 +271,7 @@ pub fn workspace_deregister(
 ) -> Result<(), String> {
     // M6 WP1: log the deregister canonical key (a workspace closing should remove the
     // mapping a subsequent Stop would have resolved against).
-    log_registry_mutation(&app, "deregister", None, &project_path);
+    log_registry_mutation(&app, "deregister", None, &project_path, None);
     let (open_count, closed_workspace_id) = {
         let mut reg = registry
             .lock()
@@ -332,7 +358,13 @@ pub fn workspace_status_clear_attention(
 /// log from `app_data_dir()` and writes one `REGISTRY` line with the canonicalized key
 /// (the same `canonical_key` the registry stores/resolves on). Swallows a missing
 /// data-dir; never errors the command.
-fn log_registry_mutation(app: &AppHandle, op: &str, workspace_id: Option<&str>, raw_path: &str) {
+fn log_registry_mutation(
+    app: &AppHandle,
+    op: &str,
+    workspace_id: Option<&str>,
+    raw_path: &str,
+    agent: Option<&str>,
+) {
     if let Ok(dir) = app.path().app_data_dir() {
         let key = canonical_key(Path::new(raw_path));
         StatusLog::new(&dir).write_line(&crate::status_log::format_registry_line(
@@ -341,12 +373,37 @@ fn log_registry_mutation(app: &AppHandle, op: &str, workspace_id: Option<&str>, 
             workspace_id,
             raw_path,
             &key,
+            agent,
         ));
     }
 }
 
 #[cfg(test)]
 mod tests {
+
+    /// M19 WP6 — the register CALLER (an `AppHandle` command no unit test reaches) logs the
+    /// parsed agent on its `REGISTRY` line; a deregister logs none.
+    #[test]
+    fn registry_log_callers_pass_the_agent() {
+        let src = include_str!("commands.rs");
+        let production = src.split("#[cfg(test)]").next().unwrap_or(src);
+        let flat: String = production
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<String>()
+            .split_whitespace()
+            .collect();
+        assert!(
+            flat.contains(
+                "log_registry_mutation(&app,\"register\",Some(&workspace_id),&project_path,Some(agent.as_wire()),);"
+            ),
+            "workspace_register no longer logs the registered agent"
+        );
+        assert!(
+            flat.contains("log_registry_mutation(&app,\"deregister\",None,&project_path,None);"),
+            "workspace_deregister's REGISTRY line changed shape"
+        );
+    }
 
     /// M19 WP5: `workspace_register`'s agent is parsed STRICTLY. A known wire value is that agent;
     /// anything else is refused with an error that names the value (never read as Claude Code).
@@ -648,6 +705,43 @@ mod tests {
         .unwrap();
         assert!(
             hook_event_line(&old_stop, Some("idle"), Some("ws-1")).ends_with(" bg=0 bg_types=-")
+        );
+
+        // M19 WP6: an `agy` line prints its agent, and its `Stop` prints `fully_idle`, never
+        // CC's background count (which an `agy` line does not carry).
+        let agy_stop: HookEvent = serde_json::from_str(
+            r#"{"agent":"agy","hook_event_name":"Stop","session_id":"c","cwd":"/p","timestamp":10,"fully_idle":false}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            hook_event_line(&agy_stop, Some("background_work"), Some("ws-2")),
+            "10 STATUS event=Stop cwd=/p mapped=background_work resolved=ws-2 outcome=emitted agent=agy fully_idle=false"
+        );
+        let agy_start: HookEvent = serde_json::from_str(
+            r#"{"agent":"agy","hook_event_name":"PreInvocation","session_id":"c","cwd":"/p","timestamp":11}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            hook_event_line(&agy_start, Some("running"), Some("ws-2")),
+            "11 STATUS event=PreInvocation cwd=/p mapped=running resolved=ws-2 outcome=emitted agent=agy"
+        );
+        // An EXPLICIT `claude` tag reads CC's vocabulary: the agent is printed, the tail is CC's.
+        let tagged_cc_stop: HookEvent = serde_json::from_str(
+            r#"{"agent":"claude","hook_event_name":"Stop","session_id":"s","cwd":"/p","timestamp":12,"background_task_count":1,"background_task_types":["shell"]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            hook_event_line(&tagged_cc_stop, Some("background_work"), Some("ws-1")),
+            "12 STATUS event=Stop cwd=/p mapped=background_work resolved=ws-1 outcome=emitted agent=claude bg=1 bg_types=shell"
+        );
+        // An unknown tag (dropped everywhere) still logs what arrived, with the raw flag.
+        let unknown: HookEvent = serde_json::from_str(
+            r#"{"agent":"codex","hook_event_name":"Stop","session_id":"x","cwd":"/p","timestamp":13}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            hook_event_line(&unknown, None, None),
+            "13 STATUS event=Stop cwd=/p mapped=none resolved=none outcome=dropped agent=codex fully_idle=-"
         );
     }
 

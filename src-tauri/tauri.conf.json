@@ -40,7 +40,10 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": ["resources/claudesk-hook.pl"],
+    "resources": [
+      "resources/claudesk-hook.pl",
+      "resources/claudesk-agy-hook.pl"
+    ],
     "macOS": {
       "hardenedRuntime": true,
       "entitlements": "Entitlements.plist"
