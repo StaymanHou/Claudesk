@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: M19 WP7 — Milestone exit: installed-build acceptance (`v0.11.0`)
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** Completed 2026-12-03 (finalize)
 **Created:** 2026-12-03
 
 ## Problem Statement
@@ -175,11 +175,17 @@ Careful acceptance work whose weak spots shared one pattern: conclusions resting
 ### If you disagree
 Edit this section and mark a finding `[DISMISSED]` before `feature-finalize` archives the WIP.
 
+## Retrospect
+- **What changed in our understanding:** (1) The `unlisten` rejection was never an installed-build defect: it is StrictMode's dev-only double mount (19 rejections on a fix-absent dev build, 0 on the same code bundled). The backlog premise that it "was seen in an installed build" was wrong, and checking the premise against the record, before running the planned check, is what caught it. (2) An `agy` outside Claudesk is dropped in the hook SCRIPT (no `CLAUDESK_AGY_SOCK`), not by the router, so the right observable is "no line at all". (3) `agy -p` (print mode) fires `PreInvocation`/`Stop` hooks, which makes it a cheap, TUI-free driver for hook checks on a machine without tmux.
+- **Assumptions that held:** the installed identity writes `hooks.json` and deploys the script on launch, and the shasum + ctime made a positive observable that did not depend on the invisible install-error surface. The GUI-PATH spawn finds `~/.local/bin/agy`. A clean close leaves no unclean flag.
+- **Assumptions that were wrong:** that the operator would click through scratch rounds (they used a real project and waived the rest to dogfooding, so the `agy` dot on the installed build is still unseen); that a minified-signature grep could fingerprint the fix (it also gave 0 on HEAD); that the first round of controls discriminated (the review showed three conclusions rested on absent signal; the dead-socket trace and the dev-build run fixed that).
+- **Approach delta:** Phase 1 ran on the operator's real project, read-only, instead of the scratch click script. Phase 2 dropped the planned fix-ABSENT ≥1 expectation on the bundle (wrong premise) for a 0-on-bundle / 19-on-dev pair. Review-quality's five MAJORs were fixed in place (records, the registry heading, the redaction) instead of being backlogged, because the commit was unpushed.
+
 ## Current Node
-- **Path:** Feature > finalize
-- **Active scope:** finalize
+- **Path:** Feature > finalize (complete) → product-finalize (M19: every WP shipped)
+- **Active scope:** none
 - **Blocked:** none
-- **Unvisited:** finalize → product-finalize (M19: every WP shipped)
+- **Unvisited:** product-finalize
 - **Open discoveries:** the unlisten SURFACE resolves at finalize; the hook-install-error `(decision)` goes back to the operator at product-finalize
 
 ## Discoveries

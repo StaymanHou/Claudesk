@@ -102,7 +102,7 @@ Each ruling is one line here. Its full text is in the archive, under the heading
 
 ## Next
 
-✅ **M18 (remote workflow substrate) closed 2026-11-20.** Its release shipped as `v0.10.0`, and the 2026-11-27 paydown shipped in `v0.10.1`. **Still owed, outside the milestone list:** the installed-build acceptance of the current release (destructive rows waived), including the unlisten-fix positive control (`SURFACE-2026-11-27-UNLISTEN-FIX-INSTALLED-BUILD-POSITIVE-CONTROL`). Operational: the `tank-sim-lite-demo` workspace has run remote on the mini since 2026-11-18.
+✅ **M18 (remote workflow substrate) closed 2026-11-20.** Its release shipped as `v0.10.0`, and the 2026-11-27 paydown shipped in `v0.10.1`. ✅ **The installed-build acceptance owed since `v0.10.1`** was taken on `v0.11.0` at M19 WP7 (2026-12-03), including the unlisten-fix control (dev-only StrictMode leak: 0 rejections on a fix-absent bundled build, 19 on a fix-absent dev build). Operational: the `tank-sim-lite-demo` workspace has run remote on the mini since 2026-11-18.
 
 ### Milestone 19: A second agent CLI, basic tier (`agy`)
 

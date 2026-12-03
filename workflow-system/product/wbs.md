@@ -138,16 +138,17 @@ updated: 2026-12-03
 
 ---
 
-### WP7: Milestone exit: installed-build acceptance
+### WP7: Milestone exit: installed-build acceptance ✅ SHIPPED 2026-12-03 (commit f78c60f)
 **Description:** the M19 exit criteria on an **installed build launched from Finder**, after a `/release` containing WP2–WP6 (a release is a verification prerequisite).
 **Milestone:** M19
 **Dependencies:** WP2–WP6, plus a release
 **Size:** S
 **Tasks:**
-- [ ] 7.1 Metric 8: picking an `agy` project gives a ready `agy` prompt in the project dir in <10s, in the same filmstrip as CC workspaces. This includes the GUI-PATH spawn and the hooks registration written by the installed identity.
-- [ ] 7.2 CC unchanged: open existing CC projects and check spawn, dot, auto-resume and drive mode (positive control).
-- [ ] 7.3 Absent surfaces absent; the dot reflects only `agy`'s reported states; and a status a hook cannot report is never shown.
+- [x] 7.1 Metric 8: picking an `agy` project gives a ready `agy` prompt in the project dir in <10s, in the same filmstrip as CC workspaces. This includes the GUI-PATH spawn and the hooks registration written by the installed identity.
+- [x] 7.2 CC unchanged: open existing CC projects and check spawn, dot, auto-resume and drive mode (positive control).
+- [x] 7.3 Absent surfaces absent; the dot reflects only `agy`'s reported states; and a status a hook cannot report is never shown.
 
+- ⚙️ **As accepted (operator, 2026-12-03):** on the installed `v0.11.0`, the registration, the GUI-PATH spawn (spawn-to-ready under 3 s), clean close, the outside-`agy` drop, no hook-path time row, and CC unchanged were verified. The operator accepted the `agy` workspace ("all good") and WAIVED the rest to dogfooding: the dot on a real `agy` turn (no turn ran during acceptance), the surfaces screenshot, and the CC auto-resume round. WIP: `workflow-system/state/archive/m19-wp7-installed-acceptance.md`.
 ---
 
 ## Dependency map
