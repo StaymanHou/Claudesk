@@ -677,24 +677,14 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Status:** pending
 
 
-## SURFACE-2026-12-02-STATUS-LOG-AGY-STOP-SHOWS-CC-BG-COUNT
-- **Source:** feature:verify-self (M19 WP5 Phase 2)
-- **Target level:** product:wbs
-- **Type:** tech-debt (telemetry)
-- **Summary:** The dev `status-channel.log` line for an `agy` `Stop` reads `mapped=background_work … bg=0 bg_types=-`. `bg=` / `bg_types=` are CC's `background_task_count` / `background_task_types`, which an `agy` line never carries. The state comes from `fully_idle`, which the line does not print, and nor does it print the event's agent.
-- **Context:** `status-channel.log` is THE instrument for reconstructing a dot timeline (it found the 2026-11-27 prod listener stall). A future `agy` dot investigation would read `bg=0` next to `background_work` as a contradiction. Seen live at WP5 Phase 2 verify-self (2026-12-02).
-- **Suggested action:** In the `STATUS` line formatter (`status_log` + its caller in `status_broadcaster::commands`), add `agent=<tag>` for a tagged line and print `fully_idle=` instead of `bg=`/`bg_types=` when the event is tagged; keep the untagged CC line byte-identical (a test pins it).
-- **Priority:** low
-- **Status:** pending
-
 ## Code-quality findings — m19-wp5-agy-status-backend (2026-12-02)
 
-- **Pointer:** **1 MAJOR + 5 MINOR** from the review of `8ab2cb9` (0 CRITICAL). MAJOR: the "unknown agent tag is dropped" rule is re-enforced at four `HookEvent` consumers instead of being parsed once at the wire boundary, so a fifth consumer could forget it. MINOR: 84 test call sites spell `crate::agent::Agent::Claude` (churn); the `REGISTRY` log line lacks the agent; the agy fixture mapping is a test copy until WP6; `is_none_or` needs Rust ≥1.82 (CLAUDE.md says ≥1.77); two arch lines keep a superseded design sentence.
+- **Pointer:** **1 MAJOR + 3 MINOR** open from the review of `8ab2cb9` (0 CRITICAL; 2 MINOR resolved at M19 WP6: the fixture copy and the `REGISTRY` agent). MAJOR: the "unknown agent tag is dropped" rule is re-enforced at four `HookEvent` consumers instead of being parsed once at the wire boundary, so a fifth consumer could forget it. MINOR: 84 test call sites spell `crate::agent::Agent::Claude` (churn); `is_none_or` needs Rust ≥1.82 (CLAUDE.md says ≥1.77); two arch lines keep a superseded design sentence.
 
   Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp5-agy-status-backend — 2026-12-02`.
-- **Priority:** medium (the MAJOR); low (the 5 MINOR)
+- **Priority:** medium (the MAJOR); low (the 3 MINOR)
 - **Status:** pending
-- **Pickup shape:** the MAJOR fits a small paydown task (typed agent tag at `HookEvent` parse, the four consumers switched to it, existing tests as the net); the fixture-copy MINOR belongs to WP6; the rest are one-line polish.
+- **Pickup shape:** the MAJOR fits a small paydown task (typed agent tag at `HookEvent` parse, the four consumers switched to it, existing tests as the net); the rest are one-line polish.
 
 ## SURFACE-2026-12-02-AGY-HOOK-COSMETIC-GUARD-GAPS
 - **Source:** feature:verify-self (M19 WP6 Phase 2, re-verify #4)
@@ -726,3 +716,11 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Priority:** low
 - **Status:** pending
 
+## Code-quality findings — m19-wp6-agy-hooks-install (2026-12-03)
+
+- **Pointer:** **1 MAJOR + 4 MINOR** from the review of `c36f54a` (0 CRITICAL). MAJOR: `hook-install-error` has no frontend subscriber, so an install failure (e.g. a malformed user-owned `~/.gemini/config/hooks.json`) is invisible in an installed build (the M3 CC path shares the orphan emit). MINOR: the hook script's header names a ghost module (`hook_install::agy`); `NamedRoot::merge` checks only the first duplicate of our key; the read-modify-write race between dev and prod is undocumented (and a rewrite resets the file mode); two socket-capture test harnesses for the same script.
+
+  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp6-agy-hooks-install — 2026-12-03`.
+- **Priority:** medium (the MAJOR); low (the 4 MINOR)
+- **Status:** pending
+- **Pickup shape:** the MAJOR is a small task (a buffered install-error state + a toast, or a status-log line plus a doc fix), and covers the CC path too; the MINORs are one-line doc or test polish.

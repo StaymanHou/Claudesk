@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-03
+
+- **Feature shipped:** M19 WP6 makes an `agy` workspace's status dot live: a Perl hook script (its no-op printed first under a one-second alarm, forwarding only Claudesk's own root-conversation events) is registered at launch, only when `agy` is available, as one named `claudesk`/`claudesk-dev` entry in `agy`'s global `~/.gemini/config/hooks.json` by a merge that keeps the user's own entries byte-for-byte and is removed by uninstall, so a real `agy` session now reads Running, AwaitingInput, BackgroundWork and Idle, and the status log names the agent and its `fully_idle` turn end.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-AGY-FIXTURE-MAPPING-IS-A-TEST-COPY — the `agy` fixture replay now runs the real bundled hook script, and the test-only field mapping is deleted.
+- **Backlog resolved:** SURFACE-2026-12-02-STATUS-LOG-AGY-STOP-SHOWS-CC-BG-COUNT — an `agy` status-log line now prints `agent=agy` and, on `Stop`, `fully_idle=` instead of CC's background count, while untagged CC lines stay byte-identical.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-REGISTRY-LOG-LACKS-AGENT — the `REGISTRY` register line now prints the registered agent, so an agent mismatch is distinguishable from a cwd miss.
+- **Backlog resolved:** SURFACE-2026-12-02-AGY-HOOK-COSMETIC-GUARD-GAPS (partial) — the write-failed trace is now asserted never to carry the prompt or transcript path; three second-order guard gaps remain open.
+- **Milestone:** WP6: Status, install half: the `agy` hook script and the `~/.gemini/config/hooks.json` registration
+
 ## 2026-12-02
 
 - **Feature shipped:** M19 WP2 gives every project row an agent axis: an optional `agent` field (absent = Claude Code, so existing rows stay byte-identical; an unknown value refuses only its own row), the "agy is local-only and profile-free" invariants enforced in the store and both setters, a `project_set_agent` command that clears the row's unclean-exit flag on a change, and one `agent_caps`/`agentCaps` capability funnel (Rust and TS, held in sync by a mirror test) guarded so the `agy` value appears nowhere else, with no UI or spawn change yet.

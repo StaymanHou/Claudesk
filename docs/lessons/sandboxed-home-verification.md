@@ -48,7 +48,13 @@ reasons.
    under the app data dir, which moves into the fake home. A deep path (the session scratchpad) is
    over the AF_UNIX limit (~104 bytes): the log says *"hook-socket listener failed to start: could
    not bind hook socket"*, the app runs on, and no status events arrive (M18 WP2, 2026-11-18).
-3. **Stage the fake home to the arm you want to see, and re-stage between runs.** After a successful
+3. **User-installed CLIs vanish from the app's PATH too** (found M19 WP6 Phase 3, 2026-12-02). `env_path`
+   captures PATH from `$SHELL -l -i`, which reads the FAKE home's rc files, so a CLI that only your real
+   `~/.zshrc` puts on PATH (e.g. `agy` in `~/.local/bin`) is "not installed" in the sandboxed app, and a
+   PATH-dependent gate (`agy` availability → the agent hook install) silently does nothing. Stage a fake-home
+   `.zshrc` with `export PATH="/Users/<you>/.local/bin:$PATH"` (read-only: it only adds a directory), and check
+   it with `HOME=<fake> zsh -l -i -c 'printf %s "$PATH"'` before launching.
+4. **Stage the fake home to the arm you want to see, and re-stage between runs.** After a successful
    install it reads `managed`, so the `absent` affordance disappears until you `rm -rf` the fake
    `.claude/` **and** `.claudesk/`. The provenance record is what keeps it `managed`, and
    `uninstall.sh` deliberately leaves that record behind.

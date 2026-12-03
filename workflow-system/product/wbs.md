@@ -1,7 +1,7 @@
 ---
 stage: wbs
 state: complete
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # WBS — Milestone 19: a second agent CLI, basic tier (`agy`)
@@ -120,7 +120,7 @@ updated: 2026-12-02
 
 ---
 
-### WP6: Status, install half: the `agy` hook script and the `~/.gemini/config/hooks.json` registration
+### WP6: Status, install half: the `agy` hook script and the `~/.gemini/config/hooks.json` registration ✅ SHIPPED 2026-12-03 (commit c36f54a)
 **Description:** `arch/agent-clis.md` §C (registration + script).
 - `resources/claudesk-agy-hook[-dev].pl`: the ownership filter (per P1); one NDJSON line to the socket; **always a no-op stdout** (`{"decision":""}` for `Stop`); always exit 0 fast; socket failures swallowed.
 - A `hook_install` `agy` target: one named entry `claudesk[-dev]` (from the running identifier), a non-destructive merge with an atomic write, a refusal on invalid JSON, and uninstall removing only Claudesk's own entry. It runs at launch only when `agy` is available.
@@ -128,11 +128,11 @@ updated: 2026-12-02
 **Dependencies:** WP1, WP5
 **Size:** M
 **Tasks:**
-- [ ] 6.0 **Probe (sandboxed `$HOME`):** confirm `Stop.fullyIdle` and the `ask_question` name exist at the minimum version (or raise it). Does `agy` run hook commands through a shell? If so, use the `… || true` wrapper. Apply the R-9 decision rule (`arch/agent-clis.md` §C point 4): the `PreToolUse` path must fail OPEN for a missing or crashing script, or the `ask_question` entries are dropped.
-- [ ] 6.1 The script (`PreToolUse` prints `{"decision":"allow"}` FIRST; `{}` denies, per WP1), with tests driven by piping recorded P1 payloads into it at a test socket: the forward shape, the filter dropping a foreign session, the `Stop` stdout no-op, and the exit code on a dead socket.
-- [ ] 6.2 The installer's merge tests: absent file, a file with the user's own hooks (byte-preserved), a stale Claudesk entry (replaced), invalid JSON (refused, untouched), and a dev install that leaves the prod entry alone (and vice versa).
-- [ ] 6.3 Verify in a **sandboxed `$HOME`** (`docs/lessons/sandboxed-home-verification.md`); the real `~/.gemini/config/hooks.json` is touched only in 6.4.
-- [ ] 6.4 Live check on the dev build in a scratch project. The dot goes Running on a prompt, AwaitingInput on an `ask_question`, back to Running on the answer, and Idle on finish; plus BackgroundWork → a brief Running on wake → Idle (WP1 P1 confirmed it clears). An Antigravity App or outside-terminal `agy` in another dir does not move it. The time-analytics DB gains no row.
+- [x] 6.0 **Probe (sandboxed `$HOME`):** confirm `Stop.fullyIdle` and the `ask_question` name exist at the minimum version (or raise it). Does `agy` run hook commands through a shell? If so, use the `… || true` wrapper. Apply the R-9 decision rule (`arch/agent-clis.md` §C point 4): the `PreToolUse` path must fail OPEN for a missing or crashing script, or the `ask_question` entries are dropped.
+- [x] 6.1 The script (`PreToolUse` prints `{"decision":"allow"}` FIRST; `{}` denies, per WP1), with tests driven by piping recorded P1 payloads into it at a test socket: the forward shape, the filter dropping a foreign session, the `Stop` stdout no-op, and the exit code on a dead socket.
+- [x] 6.2 The installer's merge tests: absent file, a file with the user's own hooks (byte-preserved), a stale Claudesk entry (replaced), invalid JSON (refused, untouched), and a dev install that leaves the prod entry alone (and vice versa).
+- [x] 6.3 Verify in a **sandboxed `$HOME`** (`docs/lessons/sandboxed-home-verification.md`); the real `~/.gemini/config/hooks.json` is touched only in 6.4.
+- [x] 6.4 Live check on the dev build in a scratch project. The dot goes Running on a prompt, AwaitingInput on an `ask_question`, back to Running on the answer, and Idle on finish; plus BackgroundWork → a brief Running on wake → Idle (WP1 P1 confirmed it clears). An Antigravity App or outside-terminal `agy` in another dir does not move it. The time-analytics DB gains no row.
 
 **WP6 → WP7 rationale:** the exit criteria require an installed build, which needs a release containing the feature.
 

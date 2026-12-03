@@ -388,22 +388,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Priority:** low
 - **Status:** pending
 
-## SURFACE-2026-12-02-QUALITY-REGISTRY-LOG-LACKS-AGENT
-- **Source:** feature-review-quality (M19 WP5, MINOR)
-- **Type:** tech-debt (telemetry)
-- **Summary:** `log_registry_mutation` does not record the registered agent. With agent-matched routing, `STATUS … resolved=none` now has a third cause (an agent mismatch) beside a cwd miss and no workspace, and the `REGISTRY` line cannot tell them apart.
-- **Suggested action:** fold into `SURFACE-2026-12-02-STATUS-LOG-AGY-STOP-SHOWS-CC-BG-COUNT`: add `agent=` to the `REGISTRY` register line as well as the `STATUS` line.
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-12-02-QUALITY-AGY-FIXTURE-MAPPING-IS-A-TEST-COPY
-- **Source:** feature-review-quality (M19 WP5, MINOR)
-- **Type:** gap (test fidelity)
-- **Summary:** `agy_fixture_line` (status_broadcaster tests) is a test-only copy of WP6's hook-script field mapping (`hookEventName`→`hook_event_name`, `conversationId`→`session_id`, `toolCall.name`→`tool_name`, `fullyIdle`→`fully_idle`); nothing yet ties it to the real script.
-- **Suggested action:** at WP6, repoint `agy_fixture_replays_give_the_designed_dot_sequences` at the real bundled `claudesk-agy-hook.pl` (the `real_hook_line` pattern CC's tests use), and delete the copy.
-- **Priority:** low (WP6 owns it)
-- **Status:** pending
-
 ## SURFACE-2026-12-02-QUALITY-IS-NONE-OR-RAISES-MSRV
 - **Source:** feature-review-quality (M19 WP5, MINOR)
 - **Type:** tech-debt (toolchain)
@@ -417,5 +401,52 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Type:** tech-debt (docs)
 - **Summary:** `arch/time-analytics.md` (M19 section) and `arch/agent-clis.md` §F keep the superseded design sentence ("drops every hook line that carries an `agent` field") with an inline "superseded" note, rather than rewriting it; a grep for the rule finds the wrong statement first in the as-built authority.
 - **Suggested action:** rewrite both sentences to the as-built cap rule ("refuses a line whose agent lacks `time_analytics`; an explicit `claude` tag is recorded"), at the next `/product-finalize` resync at the latest.
+- **Priority:** low
+- **Status:** pending
+
+# m19-wp6-agy-hooks-install — 2026-12-03
+
+## SURFACE-2026-12-03-QUALITY-HOOK-INSTALL-ERROR-HAS-NO-SUBSCRIBER
+- **Source:** feature-review-quality (M19 WP6, MAJOR)
+- **Type:** gap (failure surface)
+- **Summary:** `hook_install::commands::install_agent_hooks_on_launch` (and, since M3, `install_on_launch` in `lib.rs`) report failures with `eprintln!` plus `emit("hook-install-error", …)`, documented as "never swallowed". But no frontend code subscribes to `hook-install-error` (`grep -rln 'hook-install-error' src` → 0), the emit can fire from the setup worker before any webview listener exists, and an installed `.app`'s stderr reaches nobody.
+- **Context:** WP6 adds a likelier failure: the user owns `~/.gemini/config/hooks.json`, so a malformed file (refused, correctly) leaves the `agy` dot dark with no visible cause. The CLAUDE.md rule "silence from a component whose success is invisible is not evidence it works" applies.
+- **Suggested action:** either add a subscriber (a toast, buffered so a pre-listener emit isn't lost, e.g. a managed "last install errors" state the frontend reads on mount) or reword the docs to say stderr / `status-channel.log` is the only surface, and write the failure into `status-channel.log` so a dot investigation finds it. A test that a refused install leaves a reader-visible record.
+- **Priority:** medium
+- **Status:** pending
+
+## SURFACE-2026-12-03-QUALITY-AGY-HOOK-HEADER-NAMES-A-GHOST-MODULE
+- **Source:** feature-review-quality (M19 WP6, MINOR)
+- **Type:** tech-debt (doc)
+- **Summary:** `src-tauri/resources/claudesk-agy-hook.pl`'s header says "Registered by `hook_install::agy`"; the module is `hook_install::named_entry` (the merge) plus `hook_install::commands::install_agent_hooks` (the wiring). The name was a plan-time name, renamed at Phase 3 build (recorded deviation).
+- **Context:** a stale pointer in the file that documents the R-9 safety contract.
+- **Suggested action:** fix the header line; grep the repo for any other `hook_install::agy` mention (the WIP's plan text is archival).
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-03-QUALITY-NAMED-ENTRY-DUPLICATE-CHECK-ONLY-FIRST
+- **Source:** feature-review-quality (M19 WP6, MINOR)
+- **Type:** tech-debt (invariant wording vs code)
+- **Summary:** `NamedRoot::merge` refuses OUR name holding a non-object only at its FIRST occurrence; later duplicate keys of our name are folded away whatever they hold (`{"claudesk": {}, "claudesk": "on"}` silently drops `"on"`). The module doc's invariant reads as covering every occurrence.
+- **Context:** duplicates of our key can only come from a hand edit; folding them is the intended self-heal, so the question is wording, or refusing any non-object occurrence.
+- **Suggested action:** either check every position (and add the case to test (iv)) or reword the invariant to "the first occurrence".
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-03-QUALITY-NAMED-ENTRY-RMW-RACE-UNDOCUMENTED
+- **Source:** feature-review-quality (M19 WP6, MINOR)
+- **Type:** tech-debt (concurrency doc)
+- **Summary:** `named_entry::install`'s read-modify-write has no lock. The per-identity temp name (added at Phase 3 verify-self) stops dev and prod clobbering one temp, but two launches at the same moment can each read the old root, and the later rename drops the earlier identity's new entry until that identity relaunches. A rewrite also resets the file mode to the umask default.
+- **Context:** dev + prod side by side is a stated dogfooding setup; the window is milliseconds and a relaunch self-heals.
+- **Suggested action:** say so in `write_root`'s doc (or add an advisory `flock` on a sidecar), and preserve the existing file's mode on rewrite.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-03-QUALITY-TWO-AGY-SOCKET-HARNESSES
+- **Source:** feature-review-quality (M19 WP6, MINOR)
+- **Type:** tech-debt (test duplication)
+- **Summary:** `status_broadcaster` tests' `real_agy_hook_line` is a second, simpler socket-capture harness (single accept, no read timeout, a wake-connect to unblock `accept`) beside `tests/agy_hook_pl_output.rs`'s `Listener` (records every connection, handles the macOS `setsockopt` EINVAL on a peer-closed stream).
+- **Context:** a fix to one won't reach the other (the EINVAL fix landed only in `Listener`).
+- **Suggested action:** share one harness (a `test_support` helper both can reach), or note the difference in both.
 - **Priority:** low
 - **Status:** pending

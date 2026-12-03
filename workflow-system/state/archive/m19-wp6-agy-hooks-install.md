@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: M19 WP6 — `agy` status, install half (hook script + `~/.gemini/config/hooks.json` registration)
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** Completed 2026-12-03 (shipped `c36f54a`)
 **Created:** 2026-12-02
 
 ## Problem Statement
@@ -218,9 +218,9 @@ WP5 gave the backend an `agy` arm and agent-matched routing, but nothing writes 
     — already covered (not duplicated): the dot sequences (`agy_fixture_replays_give_the_designed_dot_sequences`, real script), the ownership filter and dead-socket trace (`agy_hook_pl_output`), agent-matched routing and the hook-row time exclusion (WP5 tests), the formatters (P4.1 tests). The native time rows were accepted as-is by the operator (no test locks a guess either way).
 
 ## Current Node
-- **Path:** Feature > review-quality
-- **Active scope:** none — shipped (full suite reused from the Phase 4 codify run: `Test scope: full — last phase`, EXIT=0, 75 s; lint/prettier/`cargo fmt`/clippy re-run clean at ship)
-- **Unvisited:** review-quality → finalize
+- **Path:** Feature > done (archived)
+- **Active scope:** none — finalized 2026-12-03 (full suite reused from the Phase 4 codify run: `Test scope: full — last phase`, EXIT=0, 75 s; lint/prettier/`cargo fmt`/clippy re-run clean at ship)
+- **Unvisited:** none (M19 WP7, the installed-build acceptance, is the next WBS package)
 - **Blocked:** none
 - **Open discoveries:** none
 
@@ -251,6 +251,47 @@ Run 2026-12-02 against `agy` **1.5.22** in `../claudesk-scratch/scratch-a`, driv
 **Command form (Phase 2/3):** `CLAUDESK_HOOK_SOCK='<sock>' /usr/bin/perl '<script>' <Event> || true`. The event name is `argv[1]`, so the script prints its no-op BEFORE it reads stdin. The hook's working directory is the folder holding `hooks.json` (`~/.gemini/config/`); every path in the command is absolute.
 
 **Probe side effects (disclosed):** nine print-mode conversations were created in the operator's `agy` history (`~/.gemini/antigravity-cli/brain/…`, prompts: "run `echo probe-ok`", and one subagent delegation). One cache key for `scratch-a` was written and then removed with a targeted delete; that rewrite left `last_conversations.json` in compact JSON (`json.dump`), not its original formatting, with the same content otherwise. `scratch-a/.agents/` was created and removed. The global hooks file was never touched.
+
+## Code-Quality Review
+
+Reviewed ship commit `c36f54a` (single-commit feature) by the `code-quality-reviewer` subagent, 2026-12-03. **0 CRITICAL, 1 MAJOR, 4 MINOR.** drive_mode=autopilot → all auto-backlogged (MAJOR medium, MINOR low). The MAJOR was spot-checked: `grep -rln 'hook-install-error' src` → 0 frontend listeners.
+
+### Strengths
+- `named_entry.rs` keeps the user's entries as `(name, Box<RawValue>)` in file order rather than as a `serde_json::Value` (which would sort the keys). That is what actually guarantees byte-preservation, and the tests prove it with raw-text equality, inode checks and a prefix-name test.
+- Per-agent data lives behind the funnel (`agent/`), the merge is agent-blind, and one `is_dev_identity` rule drives every per-identity name.
+- `install_agent_hooks` / `uninstall_agent_hooks` take all runtime-dependent roots as parameters, so they test against a `TempDir`; the thin `AppHandle` callers are pinned by source guards.
+- The Perl hook's header documents line order as a safety contract, and the R-9 behaviour is pinned by effect-checking tests.
+- `real_agy_hook_line` replaced WP5's test-only copy of the field mapping, closing that MINOR.
+
+### Issues
+**CRITICAL**
+- (none)
+
+**MAJOR**
+- [`hook_install::commands::install_agent_hooks_on_launch`] The doc says each failure is "logged and emitted as `hook-install-error`, never swallowed", but no frontend code listens for `hook-install-error`, and the emit can fire before a webview listener exists. In an installed `.app`, `eprintln!` reaches nobody. So a malformed user-owned `~/.gemini/config/hooks.json` leaves the `agy` dot dark with no visible cause. The gap predates WP6 (the M3 CC path has the same orphan emit). → `SURFACE-2026-12-03-QUALITY-HOOK-INSTALL-ERROR-HAS-NO-SUBSCRIBER`
+
+**MINOR**
+- [`claudesk-agy-hook.pl` header] It says "Registered by `hook_install::agy`", a module that doesn't exist (registration is `named_entry` + `commands::install_agent_hooks`). → `SURFACE-2026-12-03-QUALITY-AGY-HOOK-HEADER-NAMES-A-GHOST-MODULE`
+- [`NamedRoot::merge`] Only the FIRST occurrence of our name is checked for "is an object"; later duplicates are folded whatever they hold. The module invariant reads as covering every occurrence. → `SURFACE-2026-12-03-QUALITY-NAMED-ENTRY-DUPLICATE-CHECK-ONLY-FIRST`
+- [`named_entry::write_root`] Per-identity temps fix the temp collision, but the read-modify-write has no lock: dev and prod launching at the same moment can drop one identity's new entry until it relaunches, and a rewrite resets the file mode to the umask default. The doc suggests the concurrency is handled. → `SURFACE-2026-12-03-QUALITY-NAMED-ENTRY-RMW-RACE-UNDOCUMENTED`
+- [`status_broadcaster` tests `real_agy_hook_line`] A second, simpler socket-capture harness beside `tests/agy_hook_pl_output.rs`'s `Listener` (single accept, no read timeout, no EINVAL handling), so a fix to one won't reach the other. → `SURFACE-2026-12-03-QUALITY-TWO-AGY-SOCKET-HARNESSES`
+
+### Assessment
+A well-built WP. The merge is small, agent-blind, raw-text based, and refuses rather than clobbers, and it is exercised against arch §C's exact invariants. Per-agent and per-identity data sits behind the funnel, so a second named-entry CLI would need only data. The Perl hook's safety ordering is legible and backed by effect tests. The main weakness is the failure surface: the code promises failures are "never swallowed", but `hook-install-error` has no subscriber, so an install failure on a user-owned global file is invisible in an installed build. The rest is small: a stale module name, an invariant worded more broadly than its check, a partly documented race, and a duplicated test harness.
+
+### If you disagree
+Dismiss any finding by editing this section and marking the line `[DISMISSED]` before `feature-finalize` archives the WIP.
+
+## Retrospect
+- **What changed in our understanding:** `agy`'s `hooks.json` shape is PER EVENT (flat for `PreInvocation`/`Stop`, grouped only for the tool events), so research.md's uniform grouped shape was wrong. Its `PreToolUse` hook fails closed even after printing `allow` when it HANGS past the timeout, so print-first alone is not enough: the script needs an `alarm` that bounds every later wait. Hooks also fire inside subagents, whose `Stop{fullyIdle:true}` lands mid-turn, which forced a root-conversation filter. This crate has no serde `preserve_order`, so a byte-preserving merge has to work on raw text. And the WP5 time exclusion covers only the hook path: native keystroke rows still record for an `agy` workspace.
+- **Assumptions that held:** `agy` runs hooks through `sh -c`, so the `… || true` wrapper makes a missing or crashing script fail open (R-9 KEEP). The spawn env reaches every hook, so the ownership filter works. WP5's vocabulary table and agent-matched routing worked unchanged on a real session, with socket line → dot in 0.1–1.0 s. And the funnel confinement extended cleanly: the per-agent registration is data on `AgentCli`.
+- **Assumptions that were wrong:**
+  - the module would be `hook_install::agy` (the funnel guard keeps the agent's name in `agent/`, so the merge became the agent-blind `named_entry`);
+  - arch §C's "the socket is the only blocking step" (the stdin read blocks too);
+  - the alarm only for our own session;
+  - a tmp name shared by dev and prod;
+  - "loaded 1 named hooks" as a positive control for the outside runs (it proves the file loaded, not that a hook ran; and `agy` self-updated to 1.5.23 mid-run).
+- **Approach delta:** Phase 1 ran in a workspace `.agents/hooks.json` instead of a sandboxed home, because a sandbox cannot authenticate. Phase 2 needed four fresh-runner re-verifies to pin the R-9 bound behaviorally. Phase 3's sandbox needed a fake-home `.zshrc` to put `agy` on the login PATH, and its test gaps (prefix names, atomic write) were closed in place. Phase 4 added a dead-socket trace pair as a positive control, and a script → log-line test at codify. Instrument trap: macOS `std::fs::copy` keeps the SOURCE mtime, so a deploy's ctime (not mtime) shows it ran.
 
 ## Discoveries
 <!-- Format: [SURFACED-<date>] <target node> — <summary>
