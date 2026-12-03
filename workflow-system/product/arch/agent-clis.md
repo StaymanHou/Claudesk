@@ -1,12 +1,15 @@
 ---
-updated: 2026-12-03  # M19 WP6 as-built: §C registration (named_entry, HookRegistration, launch on the availability worker), the status-log agent/fully_idle tail, the live run; §F native time rows; was: WP6 Phase 1 probe
+updated: 2026-12-03  # M19 product-finalize: header to BUILT + the WP7 acceptance note; was: M19 WP6 as-built
 ---
 
 # Agent CLIs: the agent axis (M19)
 
-⏳ **DESIGNED at `/product-arch` (2026-12-01), NOT BUILT.** This file covers what lets a local workspace run a CLI other than `claude` in its left half. The first such CLI is Google's Antigravity CLI, `agy`, at the **basic tier** (vision → "A second agent CLI"; prior `cc-first-other-agents-basic`). Inputs: `research.md` (2026-12-01; findings Q1–Q6, risks R-1–R-8). Each section names its probe dependency. ⚠️ Where a WP's as-built note disagrees with the design text, the as-built note wins.
+✅ **BUILT, cycle closed 2026-12-03** (designed at `/product-arch` 2026-12-01; §H probes at WP1, §A at WP2, §B + §D at WP3, §E + §G at WP4, §C backend + §F at WP5, §C install at WP6; accepted on the installed `v0.11.0` at WP7). This file covers what lets a local workspace run a CLI other than `claude` in its left half. The first such CLI is Google's Antigravity CLI, `agy`, at the **basic tier** (vision → "A second agent CLI"; prior `cc-first-other-agents-basic`). Inputs: `research.md` (2026-12-01; findings Q1–Q6, risks R-1–R-8). Each section names its probe dependency. ⚠️ Where a WP's as-built note disagrees with the design text, the as-built note wins.
 
 **Scope (YAGNI):** one extra agent (`agy`), **local** workspaces only. Nothing CC-specific is generalized. The axis is shaped so that a third basic-tier CLI is one more enum arm, but **no third CLI is designed here**.
+
+
+**⚙️ Accepted (WP7, 2026-12-03, installed `v0.11.0`).** The installed identity writes the `claudesk` entry in `~/.gemini/config/hooks.json` and deploys `claudesk-agy-hook.pl` on launch (script shasum = the release's resource; the APFS clone keeps the resource's birth/mtime, so the deploy shows only in ctime). A Finder-launched app spawns `~/.local/bin/agy` in the project dir, ready in under 3 s. An `agy` started outside Claudesk is dropped **in the script** (no `CLAUDESK_AGY_SOCK`), so prod's log gets no line at all; "resolved=none" is the CC hook's shape, not `agy`'s. `agy -p` (print mode) fires `PreInvocation` and `Stop`, so it is a TUI-free driver for hook checks. The dot on a real `agy` turn in the installed build was **waived to dogfooding** (no turn ran during acceptance).
 
 ## §A. The agent axis and the row field
 

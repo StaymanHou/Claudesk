@@ -73,3 +73,11 @@ Prettier had already re-wrapped the target text. The guard stayed failing, and t
 both reported a failing subject: "killed", meaninglessly. **Rule:** before planting any mutant, run the
 subject test on the unmutated tree and require it GREEN (a `Tests N passed`, 0 failed); after a scripted
 edit to the TEST file, re-read the edited lines (or re-run it) before trusting the baseline.
+
+**The fifth case: did a FRONTEND mutant reach a bundled build? (M19 WP7, 2026-12-03).** For a `tauri build --debug`
+bundle built from a swapped `src/` file, do not fingerprint the fix in the minified JS: a signature grep
+(`instanceof Promise&&….catch`) gave 0 hits on the fix-absent bundle AND on HEAD, so it proved nothing. Use vite's
+content hashes instead: the output name `dist/assets/main-<hash>.js` is deterministic. Record the mutant build's hash,
+then run `./node_modules/.bin/vite build` twice on HEAD and require the same, DIFFERENT hash both times
+(`_fbPc2C6` vs `BD_DEMHL`, `BD_DEMHL`). With only the one file swapped, the difference is the mutant.
+

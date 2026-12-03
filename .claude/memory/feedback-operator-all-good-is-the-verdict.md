@@ -17,3 +17,13 @@ are the agent's problem to close, not the operator's to reconstruct from memory.
 agent-side evidence, schedule a later step where the agent captures it itself. In WP8 the Detach question was settled
 at P3.2 with `tmux ls` and PID captures taken around the operator's next click. Ask only when the answer would change
 what happens next. Related: [[verify-human-agent-runs-cli-captures]].
+
+**Extension (M19 WP7, 2026-12-03): the operator dogfoods instead of clicking through acceptance rounds.** Handed a
+seven-step installed-build click script, they tried the feature on a REAL project and replied *"all good so far. you
+can skip the other things that needs me. I'll dogfood it. if I noticed anything later, I'll bring it up or add to
+backlog."* **How to apply:** plan an acceptance so the agent's read-only captures (logs, `ps`, files, its own
+scratch-dir runs) carry it, and ask for at most ONE operator action. Treat "all good, I'll dogfood" as a waiver of the
+remaining clicked rows: record each as WAIVED (never PASS), and say what the first dogfood use should show and how
+to check it. Read the captures from whatever the operator actually used, which may not be the scratch project you
+planned.
+

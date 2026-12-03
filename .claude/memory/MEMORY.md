@@ -3,7 +3,7 @@
 ## Operator preferences
 
 - [Labelling pass shape](feedback-operator-labelling-pass-shape.md) — Keyboard card reviewer, two blind readers, sample-then-contested; never a text sheet.
-- ["All good" is the verdict](feedback-operator-all-good-is-the-verdict.md) — Record it; never re-interrogate on ambiguous logs, re-check with own captures.
+- ["All good" is the verdict](feedback-operator-all-good-is-the-verdict.md) — Record it; never re-interrogate on ambiguous logs, re-check with own captures; they dogfood rather than click through acceptance rounds (WAIVED, never PASS).
 
 ## Verification method & instrument traps
 
@@ -11,7 +11,7 @@
 - [Skills are mccc symlinks](installed-skills-are-symlinks-into-the-mccc-repo.md) — Editing `~/.claude/skills/` dirties the mccc repo; `cp -RL`, check its status.
 - [No git checkout restores](git-checkout-no-ops-on-untracked-file.md) — Restore mutants by `cp` aside + `shasum`, `|| exit` if the aside copy fails; never pipe the run into `head`.
 - [Redaction: check what remains](verify-redaction-by-what-remains.md) — Ask what is STILL unredacted across the whole artifact, not field by field.
-- [Mutation landed?](verify-the-mutation-landed.md) — Confirm the mutant changed EXECUTABLE code, only that line (a whole-file substitution can rewrite a source guard's expected string too); require a `Tests N` line per run AND a GREEN subject before mutating.
+- [Mutation landed?](verify-the-mutation-landed.md) — Confirm the mutant changed EXECUTABLE code, only that line (a whole-file substitution can rewrite a source guard's expected string too); require a `Tests N` line per run AND a GREEN subject before mutating; a bundle mutant is proven by vite's content hash, not a minified grep.
 - [Dictated wrapper is ours](prompt-panel-dictated-wrapper-is-claudesks.md) — The Prompt panel's default-on toggle wraps sends; check the sender before blaming the receiving CLI.
 - [projects.json re-sorted](projects-json-resorted-on-every-launch.md) — Every launch rewrites it; compare row sets, never a shasum across a launch.
 - [Live app may run a mutant](live-dev-app-may-run-a-mutant.md) — `tauri:dev` rebuilds from a Rust mutant; check PID start + binary mtime.

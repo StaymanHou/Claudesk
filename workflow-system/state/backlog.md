@@ -624,7 +624,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 
   Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp3-agy-session — 2026-12-02`.
 - **Priority:** medium (the MAJOR); low (the 2 MINOR)
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
 - **Pickup shape:** one small refactor: a shared `continue_arm_available` predicate in `cc_session` with one home source (fold in `SURFACE-2026-12-02-ANNOUNCE-NO-STAT-PROPERTY-UNTESTED`), then the runtimes collapse.
 
 ## SURFACE-2026-11-27-UNIDENTIFIED-RUST-LIB-TEST-FLAKE
@@ -643,7 +643,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 
   Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp4-agy-surfaces-picker — 2026-12-02`.
 - **Priority:** medium (the 2 MAJOR: the restore drop is a behaviour bug); low (the 5 MINOR)
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
 - **Pickup shape:** one small paydown task: narrow `withoutAnnouncement` to `continue` (+ a live picker test), sweep the unknown-agent prose, then the MINOR polish.
 
 ## SURFACE-2026-12-02-ANNOUNCE-NO-STAT-PROPERTY-UNTESTED
@@ -654,7 +654,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Context:** The property is true in the code today (the cap is folded into `project_gate`, which short-circuits the stat). It matters because the M12 design promises an OFF gate does no project-dir IO, and WP3 extends the same promise to `agy` rows.
 - **Suggested action:** Inject the stat (`has_session_md` as a `&dyn Fn(&Path) -> bool`, like `has_conversation`) into `announce_actions_with`, and assert it is never called for an OFF-gate row and for an `agy` row; mutation-prove both.
 - **Priority:** low
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
 
 ## SURFACE-2026-12-02-PROFILE-SWITCH-LEAVES-STALE-ANNOUNCEMENT
 - **Source:** feature:build (M19 WP4 Phase 2 back-loop)
@@ -664,7 +664,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Context:** The agent switch had the same defect and the operator ruled "after switching, the ↻ continue state should just be reset and gone" (M19 WP4 Phase 2 verify-human); that fix (`withoutAnnouncement` in `handleAgentCommitted`) was not extended to the profile handler because it was not asked for. Harmless (the click re-derives and resumes nothing) but the label is untrue.
 - **Suggested action:** call `setAnnounceMap((m) => withoutAnnouncement(m, projectPath))` in `ProjectPicker`'s `handleProfileCommitted` too, with a live test like `pickerAgentLineLive`'s.
 - **Priority:** low
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
 
 
 ## Code-quality findings — m19-wp5-agy-status-backend (2026-12-02)
@@ -673,7 +673,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 
   Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp5-agy-status-backend — 2026-12-02`.
 - **Priority:** medium (the MAJOR); low (the 3 MINOR)
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
 - **Pickup shape:** the MAJOR fits a small paydown task (typed agent tag at `HookEvent` parse, the four consumers switched to it, existing tests as the net); the rest are one-line polish.
 
 ## SURFACE-2026-12-02-AGY-HOOK-COSMETIC-GUARD-GAPS
@@ -684,7 +684,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Context:** The R-9 bound and the §C line are pinned behaviorally; these are second-order.
 - **Suggested action:** optionally assert no file appears in the CWD on the both-empty run; the other two only if `agy`'s process-group behavior is ever probed.
 - **Priority:** low
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
 
 ## SURFACE-2026-12-02-HOOK-INSTALL-REPLACES-A-SYMLINKED-HOOKS-FILE
 - **Source:** feature:verify-self (M19 WP6 Phase 3, runner probe)
@@ -694,7 +694,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Context:** Shown live in a scratch run (link → regular file; target unchanged). The operator's own files are not symlinks today, so nothing is affected now; this matters for a dotfiles user of the open-source app. The shipped CC writer has behaved this way since M3.
 - **Suggested action:** resolve the path with `canonicalize` before the write (write the temp beside the TARGET and rename over the target), for both writers; a test with a symlinked file asserting it is still a symlink and the target holds the entry.
 - **Priority:** low
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
 
 ## SURFACE-2026-12-03-TIME-NATIVE-ROWS-RECORDED-FOR-AN-AGY-WORKSPACE
 - **Source:** feature:build (M19 WP6 Phase 4, P4.2 live run)
@@ -704,7 +704,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Context:** Seen live 2026-12-03 (12 + 1 rows during a short `agy` session; 0 hook rows, so the WP5 exclusion itself holds). Arch §F says `agy` turns are never recorded as CC sessions; a native row is human input, not an `agy` turn, so whether it should count (time spent in Claudesk, any agent) or be dropped (the cap says no time analytics for that agent) is a product decision. A report that groups native rows by session id may show an `agy` workspace as an unpaired CC-like session.
 - **Suggested action:** decide; if dropped, gate the native writers (`time_set_active_context` / the keystroke path) on the active workspace's agent through `agent_caps(..).time_analytics`, with a test on the write gate and a positive control for a CC workspace.
 - **Priority:** low
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
 
 ## Code-quality findings — m19-wp6-agy-hooks-install (2026-12-03)
 
@@ -712,5 +712,5 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 
   Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp6-agy-hooks-install — 2026-12-03`.
 - **Priority:** medium (the MAJOR); low (the 4 MINOR)
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)* — incl. SURFACE-2026-12-03-QUALITY-HOOK-INSTALL-ERROR-HAS-NO-SUBSCRIBER: operator ruling at the M19 close (2026-12-03): **leave backlogged** (not fixed before M20)
 - **Pickup shape:** the MAJOR is a small task (a buffered install-error state + a toast, or a status-log line plus a doc fix), and covers the CC path too; the MINORs are one-line doc or test polish.

@@ -11,6 +11,7 @@
 - **Feature shipped:** M19 WP7 accepted the `agy` basic tier on the installed, notarized `v0.11.0`: the installed identity writes the `agy` hook registration and script on launch, a Finder-launched Claudesk spawns `agy` from the login PATH in the project dir ready in under 3 s, an `agy` outside Claudesk is dropped by the hook script, and CC workspaces are unchanged; the operator waived the dot on a real `agy` turn to dogfooding.
 - **Backlog resolved:** SURFACE-2026-11-27-UNLISTEN-FIX-INSTALLED-BUILD-POSITIVE-CONTROL — the `unlisten` rejection is a dev-only StrictMode leak: the same tap and workspace cycles give 0 rejections on a fix-absent bundled build and 19 on a fix-absent dev build.
 - **Milestone:** WP7: Milestone exit: installed-build acceptance
+- **Product cycle complete:** M19 (a second agent CLI, basic tier: `agy`) closed after seven work packages: a project can run Google's Antigravity CLI in its left half with the core shell only, a status dot fed by `agy`'s official hooks, and every CC/workflow surface absent, released in `v0.11.0` and accepted on that installed build.
 
 ## 2026-12-02
 

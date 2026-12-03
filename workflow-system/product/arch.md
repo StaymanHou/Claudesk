@@ -1,7 +1,7 @@
 ---
 stage: arch
 state: complete
-updated: 2026-12-01  # /product-arch M19: agent-clis.md added (designed); was: M18 product-finalize
+updated: 2026-12-03  # M19 product-finalize: agent-clis row + the (M19) rule to BUILT; was: /product-arch M19 agent-clis.md added (designed)
 shape: index
 archive-root: workflow-system/product/archive/
 ---
@@ -29,7 +29,7 @@ subsystem you need.
 | [Time analytics](arch/time-analytics.md) | the SQLite exception and its load-bearing rules |
 | [Claude Code profiles (F-b)](arch/profiles.md) | named `CLAUDE_CONFIG_DIR`s: store, fail-closed resolution, spawn env/argv, workflow-off funnel, per-profile hooks, the create wizard, Delete-to-Trash |
 | [Workflow supervisor](arch/workflow-supervisor.md) | the typed policy graph (⚠️ only feature/task/session-ops edges chain), turn-end detection (the emitted-token rule), the `claude -p` adjudicator (full-id pin + resolved-model check; question re-measured and kept at M16.5 WP3), context-pressure recycle (on the F15 edge only since M16.5 WP9), observability (activity record + failure alarm), the mccc ownership boundary |
-| [Agent CLIs (M19, designed)](arch/agent-clis.md) | the agent axis (`claude` / `agy`): the row field + `agent_caps` funnel, the parameterized spawn (no second `CcSession` impl), `agy` hooks into the same socket (agy arm first, agent-matched routing), per-agent resume (`agy`: `--conversation=<id>` from the exact cache key, never `-c`), `workspaceSurfaces`' `AGY` object, the funnel's fourth input, `agentTierGuard`, the time-analytics exclusion, probes P1–P3 |
+| [Agent CLIs (M19, ✅ built 2026-12-03)](arch/agent-clis.md) | the agent axis (`claude` / `agy`): the row field + `agent_caps` funnel, the parameterized spawn (no second `CcSession` impl), `agy` hooks into the same socket (agy arm first, agent-matched routing), per-agent resume (`agy`: `--conversation=<id>` from the exact cache key, never `-c`), `workspaceSurfaces`' `AGY` object, the funnel's fourth input, `agentTierGuard`, the time-analytics exclusion, probes P1–P3 |
 | [Remote workspaces (M17)](arch/remote-workspaces.md) | a workspace whose CC runs on another Mac: the per-host SSH master link + hook forward, `SpawnTarget::Remote`, the `(origin, cwd)` hook match, R-1–R-4 lifecycle, `remote_fs` polling, the `workspaceSurfaces` funnel |
 
 **Writing here:** add to the **subsystem** file — never a new milestone section; that append habit is
