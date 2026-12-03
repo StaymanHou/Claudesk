@@ -31,7 +31,8 @@ real chronology.
 
 ## pnpm verify:auto
 
-- **Last:** 75s (2026-12-03, m19-wp6-agy-hooks-install Phase 4 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Last:** 141s (2026-12-03, m19-wp7-installed-acceptance ship (full), EXIT=0; first run after the v0.11.0 release's `cargo clean`, so cargo test/clippy partly cold; timeout kept at the cold-run value)
+- **Prior:** 75s (2026-12-03, m19-wp6-agy-hooks-install Phase 4 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 73s (2026-12-03, m19-wp6-agy-hooks-install Phase 4 verify-auto (full), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 75s (2026-12-03, m19-wp6-agy-hooks-install Phase 3 verify-codify (full), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 67s (2026-12-02, m19-wp6-agy-hooks-install Phase 3 verify-auto (full, re-run), EXIT=0; incremental, timeout kept at the cold-run value)
@@ -159,6 +160,7 @@ real chronology.
        below shows 93-104s. Recomputing from the warm figure would set a timeout that
        kills the next cold run. -->
 - **History:**
+  - 141s — 2026-12-03 (m19-wp7 ship, full; first run after the release cargo clean)
   - 54s — 2026-11-20 (M18 WP3 P2 verify-codify, full)
   - 47s — 2026-11-20 (M18 WP3 P1 verify-codify, full)
   - 60s — 2026-11-17 (M17 WP7 P2 verify-codify, full)
@@ -334,7 +336,8 @@ real chronology.
 
 ## pnpm tauri build
 
-- **Last:** 246s (2026-11-27, /release v0.10.1: cargo clean removed 96919 files / 40.8 GiB in 9s + cold build, Apple-signed + minisign-signed; notarization a separate 27s notarytool round-trip, not counted; slowest cold build yet, still well inside the 600000 timeout)
+- **Last:** 165s (2026-12-03, /release v0.11.0: cargo clean removed 165684 files / 64.4 GiB + cold build, timed together; Apple-signed + minisign-signed; notarization a separate notarytool round-trip, not counted; the first submit failed on a locked screen and was retried)
+- **Prior:** 246s (2026-11-27, /release v0.10.1: cargo clean removed 96919 files / 40.8 GiB in 9s + cold build, Apple-signed + minisign-signed; notarization a separate 27s notarytool round-trip, not counted; slowest cold build yet, still well inside the 600000 timeout)
 - **Prior:** 154s (2026-11-20, /release v0.10.0: cargo clean + cold build, Apple-signed + minisign-signed; notarization a separate notarytool round-trip, not counted; first release on Xcode 27.2 + CLT 27.2)
 - **Prior:** 129s (2026-11-17, /release v0.9.0: cargo clean removed 243573 files / 85.7 GiB + cold build, Apple-signed + minisign-signed; notarization a separate notarytool round-trip, not counted)
 - **Prior:** 141s (2026-11-09, /release v0.8.3: cargo clean removed 45549 files / 17.0 GiB + cold build, Apple-signed + minisign-signed; notarization a separate notarytool round-trip, not counted)
@@ -350,6 +353,7 @@ real chronology.
 - **Prior:** 131s (2026-09-06, /release v0.4.0: cargo clean removed 116836 files / 38.7 GiB — largest yet + cold build, bundle triad, signed)
 - **Use timeout:** 600000
 - **History:**
+  - 165s — 2026-12-03 (/release v0.11.0: cargo clean 165684 files/64.4GiB, signed + notarized)
   - 246s — 2026-11-27 (/release v0.10.1: cargo clean 96919 files/40.8GiB, signed + notarized)
   - 154s — 2026-11-20 (/release v0.10.0: cargo clean + cold build, signed + notarized)
   - 151s — 2026-11-08 (/release v0.8.2: cargo clean 64056 files/22.2GiB, signed + notarized)
@@ -377,6 +381,13 @@ real chronology.
   - 78s — 2026-06-24 (/release v0.1.1 cold build: cargo clean removed 24.4GiB, full recompile ~49s + bundle)
   - 32s — 2026-06-24 (dev-prod-isolation Phase 2 verify-human: prod .app for the concurrent test)
   - 40s — 2026-06-16
+
+## pnpm tauri build --debug --bundles app --config src-tauri/tauri.dev.json --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+- **Last:** 63s (2026-12-03, m19-wp7 Phase 2 fix-absent debug bundle; cold cargo after the v0.11.0 release's `cargo clean`)
+- **Use timeout:** 155000
+- **History:**
+  - 63s — 2026-12-03 (m19-wp7 Phase 2, cold cargo)
 
 ## cargo build (src-tauri)
 
