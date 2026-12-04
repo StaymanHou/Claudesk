@@ -31,7 +31,9 @@ real chronology.
 
 ## pnpm verify:auto
 
-- **Last:** 141s (2026-12-03, m19-wp7-installed-acceptance ship (full), EXIT=0; first run after the v0.11.0 release's `cargo clean`, so cargo test/clippy partly cold; timeout kept at the cold-run value)
+- **Last:** 59s (2026-12-04, m20-wp1-atomic-insert Phase 1 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 72s (2026-12-04, m20-wp1-atomic-insert Phase 1 verify-auto (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 141s (2026-12-03, m19-wp7-installed-acceptance ship (full), EXIT=0; first run after the v0.11.0 release's `cargo clean`, so cargo test/clippy partly cold; timeout kept at the cold-run value)
 - **Prior:** 75s (2026-12-03, m19-wp6-agy-hooks-install Phase 4 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 73s (2026-12-03, m19-wp6-agy-hooks-install Phase 4 verify-auto (full), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 75s (2026-12-03, m19-wp6-agy-hooks-install Phase 3 verify-codify (full), EXIT=0; incremental, timeout kept at the cold-run value)

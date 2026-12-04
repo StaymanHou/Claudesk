@@ -12,9 +12,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::{
-    add_or_touch, prune_missing, read_projects, remove as remove_project_inner,
-    set_default_drive_mode, set_default_model, set_supervisor_enabled, DriveMode, Project,
-    PROJECTS_FILE,
+    add_or_touch, add_or_touch_with, prune_missing, read_projects, remove as remove_project_inner,
+    set_default_drive_mode, set_default_model, set_supervisor_enabled, DriveMode, InitialSettings,
+    Project, PROJECTS_FILE,
 };
 
 /// The config a project's CC session reads, by that session's LIVE profile when
@@ -154,23 +154,31 @@ pub fn list_projects(app: AppHandle) -> Result<Vec<Project>, String> {
 
 /// Add a project (or refresh its recency if already present). Returns the record.
 ///
-/// NOTE: this body is DELIBERATELY identical to [`record_open`] — both are thin
-/// aliases over `add_or_touch(.., now_ms())`. They are kept as two distinct IPC
-/// commands for frontend readability (the picker calls `add_project` from "Open
-/// Folder…" and `record_open` from clicking a recent — the names document intent at
-/// the call site). The single point of truth is `add_or_touch`; if its contract ever
-/// needs to differ per entry point, split it there, not by editing one wrapper and
-/// not the other. Do not "dedupe" these into one command.
+/// NOTE: with no `initial`, this is DELIBERATELY the same operation as [`record_open`]:
+/// both are thin wrappers over `add_or_touch_with(.., now_ms(), …)`. They are kept as two
+/// distinct IPC commands for frontend readability (the picker calls `add_project` from "Open
+/// Folder…" and `record_open` from clicking a recent — the names document intent at the call
+/// site). The single point of truth is `add_or_touch_with`; if its contract ever needs to
+/// differ per entry point, split it there. Do not "dedupe" these into one command.
+///
+/// M20 — `initial` carries the new-project sheet's choices. It applies only when the row is
+/// INSERTED (one atomic write, invariants checked first); an already-listed path ignores it.
+/// `record_open` never takes it: a recents click never sets settings.
 #[tauri::command]
-pub fn add_project(app: AppHandle, path: String) -> Result<Project, String> {
+pub fn add_project(
+    app: AppHandle,
+    path: String,
+    initial: Option<InitialSettings>,
+) -> Result<Project, String> {
     let dir = resolve_data_dir(&app)?;
-    add_or_touch(&dir, PathBuf::from(path), now_ms()).map_err(|e| e.to_string())
+    add_or_touch_with(&dir, PathBuf::from(path), now_ms(), initial.as_ref())
+        .map_err(|e| e.to_string())
 }
 
 /// Stamp `last_opened_at = now` for a project (adding it if unknown). Returns the
 /// record so the frontend can reflect the new recency immediately.
 ///
-/// Deliberately a byte-identical alias of [`add_project`] — see the note there.
+/// Deliberately the same operation as [`add_project`] with no `initial` — see the note there.
 #[tauri::command]
 pub fn record_open(app: AppHandle, path: String) -> Result<Project, String> {
     let dir = resolve_data_dir(&app)?;

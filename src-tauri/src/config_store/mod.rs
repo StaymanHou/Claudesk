@@ -466,6 +466,22 @@ pub(crate) fn update_settings<T>(
 /// mint a row with `path = ssh://…` but no `remote` target — a local row pointing nowhere. Remote
 /// rows are created only by [`add_remote`], after the preflight.
 pub fn add_or_touch(data_dir: &Path, path: PathBuf, now_ms: i64) -> Result<Project, ConfigError> {
+    add_or_touch_with(data_dir, path, now_ms, None)
+}
+
+/// [`add_or_touch`], plus the M20 new-project sheet's `initial` settings (§S.2).
+///
+/// ⚠️ `initial` applies ONLY in the insert branch, inside this one `update_projects` closure,
+/// and the candidate row passes [`check_agent_invariants`] before it is pushed: a refused
+/// candidate writes nothing. On an existing row `initial` is IGNORED and the row is only
+/// touched: the frontend's "is it listed?" is a routing hint read from a possibly stale list,
+/// and letting `initial` overwrite here would turn a stale list into a silent settings reset.
+pub fn add_or_touch_with(
+    data_dir: &Path,
+    path: PathBuf,
+    now_ms: i64,
+    initial: Option<&InitialSettings>,
+) -> Result<Project, ConfigError> {
     update_projects(data_dir, |projects| {
         let record = if let Some(existing) = projects.iter_mut().find(|p| p.path == path) {
             existing.last_opened_at = now_ms;
@@ -491,6 +507,11 @@ pub fn add_or_touch(data_dir: &Path, path: PathBuf, now_ms: i64) -> Result<Proje
                 remote: None,
                 agent: None,
             };
+            let mut project = project;
+            if let Some(initial) = initial {
+                initial.apply_to(&mut project)?;
+                check_agent_invariants(&project)?;
+            }
             projects.push(project.clone());
             project
         };
@@ -789,9 +810,7 @@ pub fn set_project_profile(
     project_path: &Path,
     profile: Option<String>,
 ) -> Result<(), ConfigError> {
-    let normalized = profile
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty() && s != profiles::DEFAULT_PROFILE);
+    let normalized = normalize_profile(profile);
     update_projects(data_dir, |projects| {
         let target = projects
             .iter_mut()
@@ -879,6 +898,55 @@ fn normalize_model(model: Option<String>) -> Option<String> {
     model
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty())
+}
+
+/// Trim a profile reference, mapping blank and the default profile's name to `None` (= the
+/// default profile, stored as an ABSENT key). Shared by [`set_project_profile`] and the M20
+/// insert ([`InitialSettings`]) so the two can never disagree on what "default" means.
+fn normalize_profile(profile: Option<String>) -> Option<String> {
+    profile
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && s != profiles::DEFAULT_PROFILE)
+}
+
+/// M20 — the settings the new-project sheet chose for a folder that is not listed yet
+/// (`arch/session-resumption.md` §S.2). Applied by [`add_or_touch_with`] **only when the row
+/// is inserted**; an already-listed row ignores it.
+///
+/// Every field goes through the SAME normalization its per-field setter uses
+/// ([`Agent::from_wire`] + [`Agent::to_stored`], [`normalize_profile`], [`normalize_model`];
+/// the drive mode is already a closed type), so the sheet and the picker row cannot store the
+/// same choice two ways.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitialSettings {
+    /// The agent's wire value (`"claude"` / `"agy"`); `None` = Claude Code.
+    #[serde(default)]
+    pub agent: Option<String>,
+    #[serde(default)]
+    pub profile: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub drive_mode: Option<DriveMode>,
+}
+
+impl InitialSettings {
+    /// Write these settings onto `project`, normalized. An unknown agent wire value is refused
+    /// (the setter's strict parse), never stored and never read as Claude.
+    fn apply_to(&self, project: &mut Project) -> Result<(), ConfigError> {
+        project.agent = match self.agent.as_deref() {
+            None => None,
+            Some(wire) => Agent::from_wire(wire)
+                .ok_or_else(|| ConfigError::UnknownAgent(wire.to_string()))?
+                .to_stored()
+                .map(str::to_string),
+        };
+        project.profile = normalize_profile(self.profile.clone());
+        project.default_model = normalize_model(self.model.clone());
+        project.default_drive_mode = self.drive_mode;
+        Ok(())
+    }
 }
 
 /// Remove a project by path. No-op (and not an error) if the path is absent.
@@ -1929,6 +1997,151 @@ mod tests {
         assert!(dir.path().join(PROJECTS_FILE).exists());
         let read = read_projects(dir.path()).unwrap();
         assert!(read.is_empty());
+    }
+
+    // ── M20 WP1 — `add_or_touch_with(.., initial)`: the new-project sheet's one atomic insert ──
+
+    fn raw_projects(dir: &Path) -> Vec<u8> {
+        std::fs::read(dir.join(PROJECTS_FILE)).unwrap()
+    }
+
+    #[test]
+    fn initial_on_insert_stores_each_value_normalized() {
+        let dir = TempDir::new().unwrap();
+        let initial = InitialSettings {
+            agent: Some("claude".into()),
+            profile: Some("  work  ".into()),
+            model: Some("  opus ".into()),
+            drive_mode: Some(DriveMode::Autopilot),
+        };
+        let rec =
+            add_or_touch_with(dir.path(), PathBuf::from("/n/one"), 10, Some(&initial)).unwrap();
+        // Claude is the ABSENT key; profile and model are trimmed; the mode is stored as-is.
+        assert_eq!(rec.agent, None);
+        assert_eq!(rec.profile.as_deref(), Some("work"));
+        assert_eq!(rec.default_model.as_deref(), Some("opus"));
+        assert_eq!(rec.default_drive_mode, Some(DriveMode::Autopilot));
+        // The persisted row says the same (the return value is not the only contract).
+        let stored = read_projects(dir.path()).unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0], rec);
+        let text = String::from_utf8(raw_projects(dir.path())).unwrap();
+        assert!(text.contains("\"autopilot\""), "{text}");
+        assert!(
+            !text.contains("\"agent\""),
+            "Claude must be an absent key: {text}"
+        );
+    }
+
+    #[test]
+    fn initial_blank_and_default_values_normalize_to_absent() {
+        let dir = TempDir::new().unwrap();
+        let initial = InitialSettings {
+            agent: None,
+            profile: Some(" default ".into()),
+            model: Some("   ".into()),
+            drive_mode: None,
+        };
+        let rec =
+            add_or_touch_with(dir.path(), PathBuf::from("/n/two"), 10, Some(&initial)).unwrap();
+        assert_eq!(rec.profile, None);
+        assert_eq!(rec.default_model, None);
+        assert_eq!(rec.default_drive_mode, None);
+        assert_eq!(rec.agent, None);
+    }
+
+    #[test]
+    fn initial_agy_is_stored_by_its_wire_name() {
+        let dir = TempDir::new().unwrap();
+        let initial = InitialSettings {
+            agent: Some("agy".into()),
+            ..Default::default()
+        };
+        let rec =
+            add_or_touch_with(dir.path(), PathBuf::from("/n/agy"), 10, Some(&initial)).unwrap();
+        assert_eq!(rec.agent.as_deref(), Some("agy"));
+    }
+
+    #[test]
+    fn initial_on_an_already_listed_path_only_touches_the_row() {
+        // The stale-`recents` case: the frontend thought the folder was new; it is not.
+        let dir = TempDir::new().unwrap();
+        let first = add_or_touch(dir.path(), PathBuf::from("/n/listed"), 10).unwrap();
+        let initial = InitialSettings {
+            agent: Some("agy".into()),
+            profile: None,
+            model: Some("opus".into()),
+            drive_mode: Some(DriveMode::FullAutopilot),
+        };
+        let again =
+            add_or_touch_with(dir.path(), PathBuf::from("/n/listed"), 20, Some(&initial)).unwrap();
+        let expected = Project {
+            last_opened_at: 20,
+            ..first
+        };
+        assert_eq!(again, expected);
+        assert_eq!(read_projects(dir.path()).unwrap(), vec![expected]);
+    }
+
+    #[test]
+    fn initial_that_breaks_an_agent_invariant_is_refused_and_writes_nothing() {
+        let dir = TempDir::new().unwrap();
+        add_or_touch(dir.path(), PathBuf::from("/n/existing"), 10).unwrap();
+        let before = raw_projects(dir.path());
+        let initial = InitialSettings {
+            agent: Some("agy".into()),
+            profile: Some("work".into()),
+            ..Default::default()
+        };
+        let err = add_or_touch_with(dir.path(), PathBuf::from("/n/bad"), 20, Some(&initial));
+        assert!(matches!(err, Err(ConfigError::Invalid(_))), "{err:?}");
+        assert_eq!(raw_projects(dir.path()), before);
+    }
+
+    #[test]
+    fn initial_with_an_unknown_agent_is_refused_and_writes_nothing() {
+        let dir = TempDir::new().unwrap();
+        add_or_touch(dir.path(), PathBuf::from("/n/existing"), 10).unwrap();
+        let before = raw_projects(dir.path());
+        let initial = InitialSettings {
+            agent: Some("gpt".into()),
+            ..Default::default()
+        };
+        let err = add_or_touch_with(dir.path(), PathBuf::from("/n/bad"), 20, Some(&initial));
+        assert!(matches!(err, Err(ConfigError::UnknownAgent(_))), "{err:?}");
+        assert_eq!(raw_projects(dir.path()), before);
+    }
+
+    #[test]
+    fn no_initial_writes_exactly_what_add_or_touch_writes() {
+        let a = TempDir::new().unwrap();
+        let b = TempDir::new().unwrap();
+        add_or_touch(a.path(), PathBuf::from("/n/same"), 10).unwrap();
+        add_or_touch_with(b.path(), PathBuf::from("/n/same"), 10, None).unwrap();
+        assert_eq!(raw_projects(a.path()), raw_projects(b.path()));
+        // And an all-`None` initial is the same row too: nothing to apply means nothing applied.
+        let c = TempDir::new().unwrap();
+        add_or_touch_with(
+            c.path(),
+            PathBuf::from("/n/same"),
+            10,
+            Some(&InitialSettings::default()),
+        )
+        .unwrap();
+        assert_eq!(raw_projects(a.path()), raw_projects(c.path()));
+    }
+
+    #[test]
+    fn initial_settings_wire_shape_is_camel_case() {
+        let parsed: InitialSettings = serde_json::from_str(
+            r#"{"agent":null,"profile":"work","model":"opus","driveMode":"stepping"}"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.drive_mode, Some(DriveMode::StepByStep));
+        assert_eq!(parsed.profile.as_deref(), Some("work"));
+        // Every field may be omitted.
+        let empty: InitialSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(empty, InitialSettings::default());
     }
 
     #[test]

@@ -60,6 +60,7 @@ import type { AnnounceMap, AutoResumeAction } from "../../state/predictAction";
 import { NO_TEXT_ASSIST } from "../noTextAssist";
 import { PickerRow } from "./PickerRow";
 import { AddRemoteForm } from "./AddRemoteForm";
+import { addProject } from "./addProjectIpc";
 import {
   pathLineFor,
   remoteAskSpec,
@@ -537,9 +538,7 @@ export function ProjectPicker({
       // add-no-refresh asymmetry that surfaced once the picker stays mounted in the
       // multi-workspace shell). Prepend-and-dedup: a re-added existing path moves to
       // the front (matching the backend's most-recently-opened-first ordering).
-      const added = await invoke<RecentProject>("add_project", {
-        path: picked,
-      });
+      const added = await addProject(picked);
       setRecents((rs) => [
         added,
         ...rs.filter((r) => r.project_path !== added.project_path),
