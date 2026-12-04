@@ -480,15 +480,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Priority:** low
 - **Status:** pending
 
-## SURFACE-2026-12-04-QUALITY-M19-SUBJECT-COUNT-READS-CURRENT
-- **Source:** feature-review-quality (M20 WP2, MINOR)
-- **Type:** tech-debt (doc)
-- **Summary:** `arch/workflow-gate.md`'s M19 section ("The OFF-invariant guard stays at 6 arms / 11 subjects") and `arch/agent-clis.md` ("unchanged: 6 arms / 11 subjects") are present-tense and now read as current, while the same `workflow-gate.md` says "Current truth: 6 arms / 12 subjects".
-- **Context:** both were true at M19; a reader can take them as current. The CLAUDE.md "grep the retracted claim repo-wide" lesson.
-- **Suggested action:** add an "as of M19" qualifier to both (or point them at the current-truth line).
-- **Priority:** low
-- **Status:** pending
-
 ## SURFACE-2026-12-04-QUALITY-SHEET-ARIA-MODAL-WITHOUT-FOCUS-TRAP
 - **Source:** feature-review-quality (M20 WP2, MINOR)
 - **Type:** tech-debt (a11y / keyboard)

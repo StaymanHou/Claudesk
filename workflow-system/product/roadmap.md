@@ -1,7 +1,7 @@
 ---
 stage: roadmap
 state: complete
-updated: 2026-12-04  # M20 scoped (util-grill-me); was: M19 closed
+updated: 2026-12-04  # M20 closed (product-finalize): Shipped row, entry archived; was: M20 scoped
 ---
 
 # Roadmap
@@ -57,6 +57,7 @@ record is `arch/<subsystem>.md`** (indexed by `arch.md`). Where the two disagree
 | M17 | Remote workspaces (one SSH host first) | 2026-11-17 | A workspace whose CC runs on another Mac over SSH + tmux: one ControlMaster per host, the hook over the link with `(origin, cwd)` routing, lifecycle R-1–R-4 (reconnect, Detach, dialogs, the remote two-signal rule), OUT rows absent through one `workspaceSurfaces` funnel, remote Docs with an on-screen-only poller. Released in `v0.9.0` and accepted on the installed build against the mini. Known gap: remote Recycle never respawns CC (backlogged); drop / quit / live dev+prod waived on the installed build (dev-build basis). Entry: `archive/milestone-17-remote-workspaces/roadmap-entry.md` |
 | M18 | Remote workflow substrate | 2026-11-20 | The workflow system per remote host account: the host as `workflow_applicable`'s third input (unknown fails closed; a skill-less host shows the absent-host note), Settings → Remote hosts (state + drift vs GitHub), in-app Install / Update / Uninstall over the master with provenance on the host behind a remote refuse-guard (a Developer host is offered nothing), plus remote Recycle, the bypass-dialog withhold + `claude` PATH fallback, and remote copy to the Mac clipboard (OSC 52). ⚠️ Released AFTER the milestone: the installed-build acceptance goes with the release (operator, 2026-11-20). Entry archived to `archive/milestone-18-remote-workflow-substrate/roadmap-entry.md` |
 | M19 | A second agent CLI, basic tier (`agy`) | 2026-12-03 | A per-project agent line on the picker row (`claude` / `agy`, shown when `agy` is available); a parameterized spawn (no second `CcSession`), resume by the exact `last_conversations.json` key (never `--continue`); `agy` workspaces get the core shell only, with every CC/workflow surface absent through `agent_caps` and the funnel's fourth input; a status dot from `agy`'s official hooks (a named `hooks.json` entry, root-conversation filter, agy arm first). Released in `v0.11.0` |
+| M20 | New-project settings at first open | 2026-12-04 | Open Folder… on an UNLISTED folder shows a settings sheet (agent, profile, model, drive mode; Cancel / Open, Enter = the defaults) before the first spawn, its lines derived from the picker row's own funnels; one atomic insert-only write (`add_project(path, initial)`, `check_agent_invariants`), so a listed folder is never reset; the drive-mode line is arm 4's third OFF-guard subject (6 arms / 12 subjects). Not yet released |
 
 **Carried forward from shipped work. These are not complete, so read them before reading any `[x]` as "done":**
 - ⚠️ **M15's live half: firing IS observed on an installed build** (`v0.7.1`, four fires on
@@ -103,30 +104,11 @@ Each ruling is one line here. Its full text is in the archive, under the heading
 
 ## Next
 
-✅ **M19 (a second agent CLI, basic tier: `agy`) closed 2026-12-03** (WP1–WP7), released in `v0.11.0` and accepted on that installed build (the `agy` dot on a real turn waived to dogfooding). As built: `arch/agent-clis.md`; its WBS and roadmap entry: `archive/milestone-19-agy-basic-tier/`. ⏭ **Next: M20.**
+✅ **M20 (choose a new project's settings when it is first opened) closed 2026-12-04** (WP1–WP2), on `main` and not yet released. Operator at WP2 verify-human: "all good"; the real-keystroke check (Enter / Esc / the native folder dialog) was WAIVED, so it rides the next `/release`'s installed-build smoke test. As built: `arch/session-resumption.md` §S; its WBS and roadmap entry: `archive/milestone-20-new-project-sheet/`. ⏭ **Next: no milestone scheduled.** Start the next one with `/product-vision` or a `/util-grill-me` pass; 6 low MINOR review findings from WP2 are backlogged.
+
+✅ **M19 (a second agent CLI, basic tier: `agy`) closed 2026-12-03** (WP1–WP7), released in `v0.11.0` and accepted on that installed build (the `agy` dot on a real turn waived to dogfooding). As built: `arch/agent-clis.md`; its WBS and roadmap entry: `archive/milestone-19-agy-basic-tier/`.
 
 ✅ **M18 (remote workflow substrate) closed 2026-11-20.** Its release shipped as `v0.10.0`, and the 2026-11-27 paydown shipped in `v0.10.1`. ✅ **The installed-build acceptance owed since `v0.10.1`** was taken on `v0.11.0` at M19 WP7 (2026-12-03), including the unlisten-fix control (dev-only StrictMode leak: 0 rejections on a fix-absent bundled build, 19 on a fix-absent dev build). Operational: the `tank-sim-lite-demo` workspace has run remote on the mini since 2026-11-18.
-
-### Milestone 20: Choose a new project's settings when it is first opened
-
-✅ **Both WPs shipped 2026-12-04** (WP1 `94c21e5`, WP2 `50fd93f`); closes at `/product-finalize`. Operator at WP2 verify-human: "all good" on the sheet and its four decisions (defaults, the one-option profile line, the title wording, the in-sheet error); the real-keystroke check (Enter / Esc / the native dialog) was WAIVED.
-
-⏭ **Scheduled immediately after M19** (operator, 2026-12-02: "the immediate next thing after agy support is implemented"). **Scoped at a `/util-grill-me` pass, 2026-12-04.**
-
-**Goal:** opening a NEW folder (Open Folder…) lets the operator choose its **agent, profile, model and drive mode** before the first spawn, instead of the project starting on the defaults and being corrected on the picker row afterwards.
-
-**Ruling (operator, 2026-12-04 grilling):** a **settings sheet before the first spawn**: after the folder dialog, a small sheet shows the four settings and **Cancel / Open**, with **Enter = Open on the defaults**. Chosen over "add the row without spawning, set it on the row", knowingly accepting a second surface that writes the same per-project values as the picker row (a deliberate exception to the "one home" clause of `[PRIOR: set-a-spawn-time-choice-where-the-spawn-is-chosen]`; no new prior recorded).
-
-**Defaults taken at the grilling (correct any at arch/WBS):**
-- **Cancel adds nothing**: `add_project` runs only on Open.
-- **Only an UNLISTED folder gets the sheet.** Re-picking a folder already in the list opens with its row's settings, as today.
-- **Add Remote Project… is unchanged**: it already adds without spawning, so its row's settings are set before the first open; a remote row has no agent or profile choice.
-- **Defaults are the app defaults** (Claude Code, default profile, no model override, drive mode unset), not the last-used values.
-- **No "don't ask again" setting**: Enter accepts the defaults in one keystroke.
-- **The sheet obeys the row's rules from the SAME code, never a copy**: agent first, `agy` hides profile/model/drive mode (`[PRIOR: a-choice-that-decides-relevance-leads-and-resets-its-dependents]`, `agentCaps`); the drive-mode line exists only through the workflow-gate funnel (`isWorkflowApplicable`, gate ON + default profile).
-- **No confirmation on an agent switch inside the sheet**: nothing is persisted yet, so nothing is lost (`[PRIOR: confirm-before-an-irreversible-loss]` does not fire).
-- **Same profile choice list as the row**; profile creation stays where it is.
-- **The button keeps the label "Open Folder…"**.
 
 ### Held open, not scheduled
 
@@ -135,6 +117,7 @@ Each ruling is one line here. Its full text is in the archive, under the heading
 
 ## Revisions
 
+- **2026-12-04 (b)** — **M20 closed** at `/product-finalize` (WP1–WP2), moved to Shipped, its entry archived verbatim to `archive/milestone-20-new-project-sheet/roadmap-entry.md`. Exit: the sheet is live on `main` (not yet released); the real-keystroke check was waived to the next release's smoke test. No milestone is scheduled next.
 - **2026-12-04** — **M20 scoped** at a `/util-grill-me` pass: a settings sheet before the first spawn of an unlisted folder (operator ruling); the defaults taken are listed under the M20 entry.
 - **2026-12-02** — **M20 (choose a new project's settings when it is first opened) added**, scheduled immediately after M19 (operator, during M19 WP4 Phase 3). Unscoped; its entry step is a `/util-grill-me` pass.
 - **2026-12-01** — **M19 (a second agent CLI, basic tier: `agy`) added** after a `/product-vision` revisit made Claudesk "CC-first, others basic" (prior `cc-first-other-agents-basic`, which amends `a-workspace-is-its-cc-session`). Scoped at a `/util-grill-me` pass: a partial status dot from `agy`'s official hooks is acceptable. The installed-build acceptance of `v0.10.1` stays owed outside the milestone list.

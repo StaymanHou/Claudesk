@@ -717,9 +717,9 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 
 ## Code-quality findings — m20-wp2-new-project-sheet (2026-12-04)
 
-- **Pointer:** **6 MINOR** from the review of `50fd93f` (0 CRITICAL, 0 MAJOR): Open Folder… routes on a pre-load empty `recents` (a listed folder picked in the first round trip shows the sheet and its choices are silently ignored); `agentTierGuard` re-pins the OFF-guard's subject total; the Open Folder… source guards are keyed on the local name `picked`; two M19 arch lines still read "11 subjects" as current; the sheet claims `aria-modal` without a focus trap (shared with `ConfirmModal`); drive-mode/profile `<select>` options copied across 3/2 surfaces.
+- **Pointer:** **5 MINOR** open from the review of `50fd93f` (0 CRITICAL, 0 MAJOR; a 6th, the M19 arch lines reading "11 subjects" as current, was fixed at the M20 close): Open Folder… routes on a pre-load empty `recents` (a listed folder picked in the first round trip shows the sheet and its choices are silently ignored); `agentTierGuard` re-pins the OFF-guard's subject total; the Open Folder… source guards are keyed on the local name `picked`; the sheet claims `aria-modal` without a focus trap (shared with `ConfirmModal`); drive-mode/profile `<select>` options copied across 3/2 surfaces.
 
   Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m20-wp2-new-project-sheet — 2026-12-04`.
 - **Priority:** low (all)
-- **Status:** pending
-- **Pickup shape:** each is a small, independent edit; the doc qualifier and the guard re-pin are one-liners; the focus trap wants a live check (jsdom ignores `inert`).
+- **Status:** deferred — carry to next cycle *(M20 close, 2026-12-04)*
+- **Pickup shape:** each is a small, independent edit; the guard re-pin is a one-liner; the focus trap wants a live check (jsdom ignores `inert`).

@@ -1,7 +1,7 @@
 ---
 stage: arch
 state: complete
-updated: 2026-12-04  # /product-arch M20: the new-project sheet (session-resumption.md §S, designed); was: M19 product-finalize
+updated: 2026-12-04  # M20 product-finalize: session-resumption row to BUILT; was: /product-arch M20 the new-project sheet (designed)
 shape: index
 archive-root: workflow-system/product/archive/
 ---
@@ -19,7 +19,7 @@ subsystem you need.
 | [Foundations](arch/foundations.md) | tech stack, persistence, dev environment, system design, data flow, key decisions |
 | [Process, PTY & session lifecycle](arch/process-and-pty.md) | spawn, the prompt-flush invariant, `slash_command_bytes`, shutdown |
 | [Status channel & surfaces](arch/status-channel-and-surfaces.md) | the CC hook channel, `status_broadcaster`, filmstrip, PiP NSPanel, menu-bar tray |
-| [Session resumption & drive mode](arch/session-resumption.md) | the two signals, the unclean-exit flag, the announcement, the drive-mode signal, the picker cell, the picker row order; **M20 (designed): the new-project sheet** (§S) |
+| [Session resumption & drive mode](arch/session-resumption.md) | the two signals, the unclean-exit flag, the announcement, the drive-mode signal, the picker cell, the picker row order; **M20 (✅ built 2026-12-04): the new-project sheet** (§S; as-built notes under §S.2–§S.4) |
 | [Right-panel surfaces](arch/right-panel-surfaces.md) | editor, diff, terminal, the gated docs panel, `fs_index`, `editor_fs`, media in the editor tab (glance viewer, review player, 4 GiB cap) |
 | [Workflow-features gate](arch/workflow-gate.md) | the `useWorkflowFeaturesEnabled` seam, the OFF-invariant guard, Settings, the invite |
 | [The `~/.claude/` substrate](arch/claude-substrate.md) | install/uninstall wizards, provenance, the compiler-enforced refuse-guard; **M18: remote hosts**: the host as the funnel's third input + host detection (✅ WP4), the Settings → Remote hosts readout + drift (✅ WP5), install/update/uninstall over the master (✅ WP6–WP7, the review paydown at WP8); ✅ M18 closed 2026-11-20 |
@@ -84,7 +84,7 @@ Each line is a *pointer*; the full reasoning stays at the anchor.
 - **The asset scope stays `allow: []` statically; roots enter ONLY via `stat_media` after both `editor_fs` guards.** A static entry would break the "adds no new reach" statement. SVG is `<img>`-only, and the PDF `<iframe>` is gated on the `%PDF-` sniff, never the name. → [security](arch/security-posture.md)
 - **All injection goes through `slash_command_bytes`**; PTY prompt-flush needs both halves of its invariant. → [process-and-pty](arch/process-and-pty.md)
 - **(M19) "Does this agent get X" is asked ONLY through `agent_caps` / `agentCaps`**, never via `agent == "agy"` at a call site. An `agy` hook line is classified by the agy arm FIRST and never falls through to CC's arms, an `agy` row never falls back to `claude` when `agy` is missing, Claudesk never spawns `agy -c` (it resumes an ancestor dir's conversation; use `--conversation=<id>` from the exact key), and the `PreToolUse` hook prints `{"decision":"allow"}` because it fails CLOSED (`{}`, an exit ≠ 0 and a timeout all deny). → [agent-clis](arch/agent-clis.md)
-- **(M20) The new-project sheet writes ONCE, atomically, on insert only** — `add_project(path, initial)` in one `update_projects` closure with `check_agent_invariants`, never `add_project` + per-field setters, and `initial` never overwrites a row that turns out to be listed. Its lines come from the row's own funnels (`agentLineFor`, `agentCaps`, `isWorkflowApplicable`), and its drive-mode line is arm 4's new subject, not a seventh arm. → [session-resumption](arch/session-resumption.md) §S
+- **(M20) The new-project sheet writes ONCE, atomically, on insert only** — `add_project(path, initial)` in one `update_projects` closure with `check_agent_invariants`, never `add_project` + per-field setters, and `initial` never overwrites a row that turns out to be listed. Its lines come from the row's own funnels (`agentLineFor`, `agentCaps`, `isWorkflowApplicable`, the last handed in as a picker-built callback, never the raw gate: `workflowApplicableGuard` pins every funnel call's inputs to their seams), it sends `null` for every line it hides, and its drive-mode line is arm 4's new subject, not a seventh arm. → [session-resumption](arch/session-resumption.md) §S
 - **Every read/write of the unclean-exit flag goes through `key_for()`** — a reader that skips it silently matches nothing. → [session-resumption](arch/session-resumption.md)
 
 ## Verification method

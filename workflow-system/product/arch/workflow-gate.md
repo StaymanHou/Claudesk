@@ -109,4 +109,4 @@ so showing it disabled would be exactly the dead affordance the gate exists to p
 
 ## M19 — the agent is the funnel's FOURTH input (designed 2026-12-01, not built)
 
-`workflow_applicable(gate, profile, host, agent)` (TS + Rust mirrors) ANDs in `agent_caps(agent).workflow`, so every gated surface disappears for an `agy` row through the existing funnel. **The OFF-invariant guard stays at 6 arms / 11 subjects**: M19 adds no workflow surface and owns no arm. Its complementary gate-ON proof is the separate `agentTierGuard`. → [agent-clis](agent-clis.md) §E–§F.
+`workflow_applicable(gate, profile, host, agent)` (TS + Rust mirrors) ANDs in `agent_caps(agent).workflow`, so every gated surface disappears for an `agy` row through the existing funnel. **At M19 the OFF-invariant guard stayed at 6 arms / 11 subjects** (12 since M20 WP2 added arm 4's new-project-sheet subject; current truth is at the top of this file): M19 adds no workflow surface and owns no arm. Its complementary gate-ON proof is the separate `agentTierGuard`. → [agent-clis](agent-clis.md) §E–§F.

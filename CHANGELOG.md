@@ -8,6 +8,8 @@
 - **Backlog resolved:** SURFACE-2026-12-04-QUALITY-INITIAL-SETTINGS-DOC-OVERSTATES-SETTER-PARITY — the `InitialSettings` doc now states that the insert refuses, rather than resets, a profile sent with an agent that cannot use one.
 - **Backlog resolved:** SURFACE-2026-12-04-QUALITY-ADD-OR-TOUCH-WITH-REDUNDANT-REBIND — `add_or_touch_with` declares the new row `let mut` directly instead of rebinding it.
 - **Milestone:** WP2: The new-project sheet
+- **Backlog resolved:** SURFACE-2026-12-04-QUALITY-M19-SUBJECT-COUNT-READS-CURRENT — the M19 lines in `arch/workflow-gate.md` and `arch/agent-clis.md` now say "at M19" and point at the current 12-subject count.
+- **Product cycle complete:** M20 (choose a new project's settings when it is first opened) closed after two work packages: Open Folder… on a folder not yet in the list now shows a sheet for its agent, profile, model and drive mode before the first spawn and writes them in one atomic insert-only `add_project`, on `main` and not yet released.
 
 ## 2026-12-03
 
