@@ -1,7 +1,7 @@
 ---
 stage: wbs
 state: complete
-updated: 2026-12-04
+updated: 2026-12-04  # WP1 shipped (94c21e5)
 ---
 
 # WBS — Milestone 20: choose a new project's settings when it is first opened
@@ -18,23 +18,23 @@ updated: 2026-12-04
 
 ---
 
-### WP1: Backend — `add_project(path, initial)`, one atomic insert
+### WP1: Backend — `add_project(path, initial)`, one atomic insert ✅ SHIPPED 2026-12-04 (commit 94c21e5)
 **Description:** extend `add_project` with an optional `InitialSettings { agent, profile, model, drive_mode }` applied **only when the row is inserted**, in one `update_projects` closure, through the same normalization as the per-field setters, and checked by `check_agent_invariants` on the candidate row before it is written (§S.2).
 **Milestone:** M20
 **Dependencies:** none
 **Size:** S
 **Tasks:**
-- [ ] 1.1 Extract the per-field normalizations the setters apply today (profile: trim, `"default"` → `None`; agent: Claude stored as an absent key; model: free string, empty → `None`; drive mode: closed `DriveMode`) into shared helpers. Make the existing setters call them, with their current tests unchanged and still green.
-- [ ] 1.2 `InitialSettings` (serde, wire names matching the setters' arguments) and `add_or_touch` taking `Option<&InitialSettings>`: on **insert**, build the candidate, apply the helpers, run `check_agent_invariants`, insert; on an **existing** row, touch exactly as today and ignore `initial`. A refused candidate writes nothing.
-- [ ] 1.3 `add_project` command gains `initial: Option<InitialSettings>`; `record_open` stays `initial`-less. An absent `initial` is byte-identical to today (pin with a test comparing the written `projects.json`).
-- [ ] 1.4 Tests:
+- [x] 1.1 Extract the per-field normalizations the setters apply today (profile: trim, `"default"` → `None`; agent: Claude stored as an absent key; model: free string, empty → `None`; drive mode: closed `DriveMode`) into shared helpers. Make the existing setters call them, with their current tests unchanged and still green.
+- [x] 1.2 `InitialSettings` (serde, wire names matching the setters' arguments) and `add_or_touch` taking `Option<&InitialSettings>`: on **insert**, build the candidate, apply the helpers, run `check_agent_invariants`, insert; on an **existing** row, touch exactly as today and ignore `initial`. A refused candidate writes nothing.
+- [x] 1.3 `add_project` command gains `initial: Option<InitialSettings>`; `record_open` stays `initial`-less. An absent `initial` is byte-identical to today (pin with a test comparing the written `projects.json`).
+- [x] 1.4 Tests:
   - an insert stores each value, normalized;
   - `initial` on an already-listed path changes nothing but the touch (the stale-`recents` case);
   - `agy` + a non-default profile is refused and writes nothing;
   - `initial: None` behaves exactly as before.
 
   Mutation-prove the "insert only" condition and the invariant check, one at a time.
-- [ ] 1.5 Frontend IPC wrapper (`addProject(path, initial?)`) with a typed `InitialSettings`. No caller passes `initial` yet.
+- [x] 1.5 Frontend IPC wrapper (`addProject(path, initial?)`) with a typed `InitialSettings`. No caller passes `initial` yet.
 
 **WP1 → WP2 rationale:** the sheet's only write is this command. Building it first means the sheet is built against a real, tested, atomic write rather than a sequence of setter calls that WP2 would be tempted to stand in with (the partial-write hazard §S.2 rules out).
 

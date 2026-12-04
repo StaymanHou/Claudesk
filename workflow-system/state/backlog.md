@@ -714,3 +714,12 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Priority:** medium (the MAJOR); low (the 4 MINOR)
 - **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)* — incl. SURFACE-2026-12-03-QUALITY-HOOK-INSTALL-ERROR-HAS-NO-SUBSCRIBER: operator ruling at the M19 close (2026-12-03): **leave backlogged** (not fixed before M20)
 - **Pickup shape:** the MAJOR is a small task (a buffered install-error state + a toast, or a status-log line plus a doc fix), and covers the CC path too; the MINORs are one-line doc or test polish.
+
+## Code-quality findings — m20-wp1-atomic-insert (2026-12-04)
+
+- **Pointer:** **2 MINOR** from the review of `94c21e5` (0 CRITICAL, 0 MAJOR): the `InitialSettings` rustdoc overstates parity with the per-field agent setter (insert REFUSES `agy` + profile where the setter RESETS it; the null-for-hidden-lines contract is written only TS-side), and a redundant `let mut project = project;` rebind in `add_or_touch_with`.
+
+  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m20-wp1-atomic-insert — 2026-12-04`.
+- **Priority:** low (all)
+- **Status:** pending
+- **Pickup shape:** two one-line edits in `config_store/mod.rs`; natural to fold into M20 WP2, which touches the same seam.

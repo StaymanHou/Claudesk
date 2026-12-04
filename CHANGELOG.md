@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-04
+
+- **Feature shipped:** M20 WP1 lets `add_project` take the new-project sheet's chosen agent, profile, model and drive mode as one atomic insert, applied only when the folder is not listed yet, normalized exactly like the picker row's setters and checked against the agent rules before anything is written, so a refused choice writes nothing and a re-picked folder keeps its own settings.
+- **Milestone:** WP1: Backend — `add_project(path, initial)`, one atomic insert
+
 ## 2026-12-03
 
 - **Feature shipped:** M19 WP6 makes an `agy` workspace's status dot live: a Perl hook script (its no-op printed first under a one-second alarm, forwarding only Claudesk's own root-conversation events) is registered at launch, only when `agy` is available, as one named `claudesk`/`claudesk-dev` entry in `agy`'s global `~/.gemini/config/hooks.json` by a merge that keeps the user's own entries byte-for-byte and is removed by uninstall, so a real `agy` session now reads Running, AwaitingInput, BackgroundWork and Idle, and the status log names the agent and its `fully_idle` turn end.

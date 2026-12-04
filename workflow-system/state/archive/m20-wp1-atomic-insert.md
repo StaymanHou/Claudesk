@@ -5,7 +5,8 @@ drive_mode: autopilot
 # Feature: M20 WP1 — `add_project(path, initial)`, one atomic insert
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** finalize (complete)
+**Completed:** 2026-12-04
 **Created:** 2026-12-04
 
 ## Problem Statement
@@ -54,9 +55,45 @@ M20's new-project sheet (`workflow-system/product/arch/session-resumption.md` §
 - Full suite: reused the last-phase codify run (`Test scope: full — last phase`, `pnpm verify:auto` EXIT=0: 4390 vitest, 1726 cargo). Lint + format re-run at ship: clean (1 pre-existing ESLint warning in `XtermPane.tsx`).
 - Committed to `main`, not pushed (pushes go with the next `/release`).
 
+## Code-Quality Review — m20-wp1-atomic-insert
+
+*(ship commit `94c21e5`, window `94c21e5^..94c21e5`; reviewer subagent; drive_mode=autopilot → 2 MINOR auto-backlogged)*
+
+### Strengths
+- The insert really is atomic: apply → `check_agent_invariants` on the candidate → push, all inside one `update_projects` closure. "Refused writes nothing" holds by construction (the single-funnel guard).
+- `normalize_profile` was extracted and is shared with `set_project_profile`, so the two paths cannot drift on what "default" means (arch §S.2).
+- The insert-only rule carries its reason in the rustdoc (a stale `recents` must not become a silent settings reset), is pinned by a test, and both mutants were caught.
+- The byte-identical "no initial" contract is tested on the file bytes, for `None` and for an all-`None` default.
+- The typed wrapper has a live caller from this WP on, and the consuming surface has a real-picker jsdom test.
+
+### Issues
+**CRITICAL**
+- (none)
+
+**MAJOR**
+- (none)
+
+**MINOR**
+- [`config_store/mod.rs`: `InitialSettings` rustdoc] It claims setter parity, but the insert REFUSES `agy` + profile where `set_project_agent` RESETS the profile; the null-for-hidden-lines contract is written only in `addProjectIpc.ts`. → `SURFACE-2026-12-04-QUALITY-INITIAL-SETTINGS-DOC-OVERSTATES-SETTER-PARITY`
+- [`config_store/mod.rs`: `add_or_touch_with` insert branch] A redundant `let mut project = project;` rebind. → `SURFACE-2026-12-04-QUALITY-ADD-OR-TOUCH-WITH-REDUNDANT-REBIND`
+
+### Assessment
+A small, well-built backend seam that does exactly what arch §S.2 asks for, with behavior-level tests (byte-level where the contract is bytes) and mutation evidence for both failure modes that matter. The only gap is one doc sentence about the refuse-vs-reset asymmetry for an `agy` + profile combination.
+
+### If you disagree
+Mark a finding `[DISMISSED]` here before `feature-finalize` archives this file.
+
+## Retrospect
+- **What changed in our understanding:** the insert and the per-field agent setter answer an `agy` + profile combination differently by design (refuse vs. reset); that asymmetry is now written down in arch §S.2's as-built note rather than only on the TS side.
+- **Assumptions that held:** every normalization the insert needed already existed or extracted cleanly (`normalize_model`, the inline profile rule → `normalize_profile`, `Agent::from_wire`/`to_stored`, `check_agent_invariants` on a candidate row); one closure was enough for atomicity.
+- **Assumptions that were wrong:** the bridge's `ipc_execute_command` refuses app commands ("Unsupported Tauri command"), so the live check went through `__TAURI_INTERNALS__.invoke` in `webview_execute_js` (fire-and-forget, read back from `window`).
+- **Approach delta:** the consuming-surface test (`pickerOpenFolderLive.test.tsx`) was written at verify-self rather than codify, because the native folder dialog is undrivable live and a jsdom mount of the real picker was the strongest reachable check; codify then had nothing to add.
+
+**Closure:** Requester = operator — closure notice for self-record. **Feature complete:** M20 WP1 has shipped. `add_project` now accepts the new-project sheet's settings as one atomic, insert-only write. Nothing is visible yet; WP2's sheet is the first caller that passes settings.
+
 ## Current Node
-- **Path:** Feature > review-quality
-- **Active scope:** review-quality
+- **Path:** Feature > done (archived)
+- **Active scope:** none
 - **Blocked:** none
 - **Unvisited:** none (single phase); then M20 WP2 (the new-project sheet) as its own feature
 - **Open discoveries:** none

@@ -564,6 +564,8 @@ Open Folder… ─▶ native dialog ─▶ picked path
   between the sheet and the spawn is caught by the existing fail-closed resolution (`arch.md`: never
   fall back to the default profile).
 
+- **⚙️ As built (WP1, 2026-12-04, `94c21e5`):** `config_store::InitialSettings { agent, profile, model, drive_mode }` (serde camelCase, every field optional) with `apply_to(&mut Project)`; `add_or_touch_with(.., initial: Option<&InitialSettings>)` applies it in the insert branch only, then `check_agent_invariants`, then pushes; `add_or_touch` delegates with `None`. `normalize_profile` was extracted and is shared with `set_project_profile` (`normalize_model` already was). ⚠️ **Refuse, not reset:** the insert REFUSES `agy` + a non-default profile (`ConfigError::Invalid`), whereas `set_project_agent` RESETS the profile on a row switch. That is deliberate (a draft sends only what it shows, so a mismatch is a caller bug); an unknown agent wire value is `ConfigError::UnknownAgent`. Frontend: `addProject(path, initial?)` in `components/picker/addProjectIpc.ts` (sends `initial: null` when omitted), already called by `handleOpenFolder`. Pinned by `config_store::tests::initial_*` + `no_initial_writes_exactly_what_add_or_touch_writes`, `addProjectIpc.test.ts`, and `pickerOpenFolderLive.test.tsx` (the listed-folder Open Folder… chain).
+
 ### §S.3 Frontend: the sheet derives its lines from the row's functions
 
 - **`newProjectSheetLines(draft, ctx)`**: one pure function that says which lines exist and what

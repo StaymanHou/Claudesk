@@ -450,3 +450,25 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Suggested action:** share one harness (a `test_support` helper both can reach), or note the difference in both.
 - **Priority:** low
 - **Status:** pending
+
+# m20-wp1-atomic-insert — 2026-12-04
+
+*(feature-review-quality on ship commit `94c21e5`, window `94c21e5^..94c21e5`; drive_mode=autopilot. 0 CRITICAL, 0 MAJOR, 2 MINOR, all auto-backlogged.)*
+
+## SURFACE-2026-12-04-QUALITY-INITIAL-SETTINGS-DOC-OVERSTATES-SETTER-PARITY
+- **Source:** feature-review-quality (M20 WP1, MINOR)
+- **Type:** tech-debt (doc)
+- **Summary:** `config_store::InitialSettings`'s rustdoc says every field goes through "the SAME normalization its per-field setter uses". For the agent that is not the whole story: `set_project_agent` RESETS a non-default profile when the new agent lacks the `profiles` cap (M19 WP4 ruling), while the insert REFUSES `agy` + a profile (`check_agent_invariants`). The "send `null` for a hidden line" contract that makes the refusal unreachable lives only in `addProjectIpc.ts`.
+- **Context:** WP2's sheet is the first caller that could hit the difference. A reader trusting the Rust doc could "align" the two paths in either direction.
+- **Suggested action:** one sentence in the `InitialSettings` doc: the agent's reset-the-profile rule is deliberately NOT applied on insert (a draft sends only what it shows, so a mismatch is a caller bug and is refused). Natural to fold into M20 WP2, which touches this seam.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-04-QUALITY-ADD-OR-TOUCH-WITH-REDUNDANT-REBIND
+- **Source:** feature-review-quality (M20 WP1, MINOR)
+- **Type:** tech-debt (style)
+- **Summary:** the insert branch of `config_store::add_or_touch_with` builds `let project = Project { … };` then immediately rebinds `let mut project = project;`.
+- **Context:** cosmetic; a reader pauses to look for an intervening use that is not there.
+- **Suggested action:** declare it `let mut project = Project { … };` directly.
+- **Priority:** low
+- **Status:** pending
