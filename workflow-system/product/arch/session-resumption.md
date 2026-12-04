@@ -515,3 +515,93 @@ this section rather than to add one.
 ## M19 — resume for a basic-tier agent (designed 2026-12-01, not built)
 
 The unclean-exit flag is reused unchanged (still through `key_for()`). `agy` gets **only** the first signal, delivered as `--conversation=<id>` from the **exact** canonical-path key in `~/.gemini/antigravity-cli/cache/last_conversations.json`. ⚠️ Never `agy -c`: WP1 P3 showed it falls back to an ancestor directory's conversation. The `.session.md` signal does not exist for `agy`, and `announce_actions` consults `agent_caps`. The picker gains an agent line (a native `<select>`, closed set, shown only when `agy` is available, delivered with the list payload, never per-row IPC). → [agent-clis](agent-clis.md) §D, §G.
+
+## M20 — the new-project sheet (designed 2026-12-04, not built)
+
+**Scope (roadmap → Milestone 20, operator ruling at the 2026-12-04 grilling):** picking an **unlisted**
+folder in **Open Folder…** shows a small sheet with the row's spawn-time settings (agent, profile,
+model, drive mode) and **Cancel / Open**, with **Enter = Open on the defaults**, before the first
+spawn. Re-picking a listed folder, Add Remote Project… and every row open are **unchanged**.
+
+### §S.1 The flow
+
+```
+Open Folder… ─▶ native dialog ─▶ picked path
+   ├─ listed? (exact `project_path` equality, the same comparison `add_or_touch` makes)
+   │     yes ─▶ today's path: add_project(path) ─▶ onOpen(…, "no-fire", row.agent)   (no sheet)
+   │     no  ─▶ NewProjectSheet (draft in React state; NOTHING persisted)
+   │              Cancel / Esc ─▶ nothing written, nothing added
+   │              Open / Enter ─▶ add_project(path, initial) ─▶ fold into recents
+   │                                ─▶ onOpen(path, null, "no-fire", draft.agent)
+```
+
+- **The sheet holds a DRAFT, not a stored value.** It writes once, at Open, together with the insert.
+  That is why the "two homes need a sync path" objection
+  (`[PRIOR: set-a-spawn-time-choice-where-the-spawn-is-chosen]`, the picker-cell section above) does
+  not bite here: before Open there is no stored value to diverge from, and after Open the sheet is gone
+  and the row is the only home again (plus the header's drive-mode readout, as since M13.5 WP4).
+- **"Listed?" in the frontend is a routing hint; the backend decides.** `recents` can be stale
+  (another write since the picker mounted). So `add_project`'s `initial` applies **only on insert**:
+  if the path turns out to be listed already, the row is touched exactly as today and `initial` is
+  ignored. ⚠️ Never let `initial` overwrite an existing row's settings: that would turn a stale
+  `recents` into a silent settings reset.
+- **The open keeps `"no-fire"`** (the M12 WP3 / P4.6 reasoning in `handleOpenFolder` is unchanged).
+
+### §S.2 Backend: ONE atomic write (`config_store`)
+
+- `add_project(path, initial: Option<InitialSettings>)`, `InitialSettings { agent, profile, model,
+  drive_mode }` with the wire types the per-field setters already take (`Agent::from_wire`,
+  `DriveMode` serde, model as a free `Option<String>`). Absent `initial` = today's command,
+  byte-identical (`record_open` stays its alias without `initial`).
+- **One `update_projects` closure**: build the candidate row, apply each value with the SAME
+  normalization the per-field setter uses (profile trimmed and `"default"` → `None`; Claude stored as
+  an ABSENT key; model not validated), run **`check_agent_invariants` on the candidate**, then insert.
+  A refused candidate writes nothing. ⚠️ Never sequence `add_project` + four setter IPCs: a failure
+  midway leaves a row with some defaults and some choices, and nothing would say which.
+- Normalization helpers are **shared** with the setters (extract, don't copy), so the insert and the
+  row cannot drift on what `"default"` or an empty model means.
+- **Profile existence is NOT checked at insert**, as with `set_project_profile`. A profile deleted
+  between the sheet and the spawn is caught by the existing fail-closed resolution (`arch.md`: never
+  fall back to the default profile).
+
+### §S.3 Frontend: the sheet derives its lines from the row's functions
+
+- **`newProjectSheetLines(draft, ctx)`**: one pure function that says which lines exist and what
+  they offer, built only from the existing funnels:
+  - agent: `agentLineFor({ stored: toStored(draft.agent), remote: false, open: false, availability })`
+    (absent when only Claude is available, exactly like a row);
+  - profile / model: present only when `agentCaps(draft.agent)` has the cap;
+  - drive mode: present only when `isWorkflowApplicable(gateOn, draft.profile, "local"-via-the-host
+    funnel, draft.agent)`. ⚠️ Take the host from the same host input the row uses for a local path,
+    never a literal at the call site (`workflowApplicableGuard.test.ts` forbids a `"local"` literal
+    at a consumer).
+  - **Order:** agent first (`[PRIOR: a-choice-that-decides-relevance-leads-and-resets-its-dependents]`).
+- **The sheet sends only what it shows.** A line the draft hides (an `agy` draft's profile, model and
+  drive mode; a non-default profile's drive mode) is sent as `null`, never as a value held from before
+  the switch. A switch inside the sheet resets the hidden dependents in the draft, and **asks no
+  confirmation** (nothing is stored, so `[PRIOR: confirm-before-an-irreversible-loss]` does not fire).
+- **Inputs come from the picker, read once per mount** (agent availability, the profile list, the
+  gate): no new IPC per sheet. The profile choices are the row's list **without** `NEW_PROFILE_OPTION`.
+- **Editors:** native `<select>` for agent, profile and drive mode (closed sets); a free text field
+  for the model (`normalizeModelValue`; ⚠️ the "do NOT validate" rule is the model's alone).
+- **Surface:** a modal portaled into a fixed `.picker-dialog-layer` (the `ConfirmModal`-in-a-row
+  precedent; the picker can be the overlay or the empty-state stage). Initial focus on **Open**; Enter
+  inside the model field submits; Esc = Cancel. Dark only, styles copied from existing tokens (there
+  is no CSS custom-property layer).
+
+### §S.4 The gate guard: arm 4 gains a subject, NOT a seventh arm
+
+The sheet's drive-mode line is a new gated surface. It registers nothing (no panel, menu id or chord)
+and is gated through the same seam, so, like arm 6's later subjects, it is a **new subject on arm 4**
+(the spawn-time-settings registry): `"4 ROW-CELL/newProjectSheetLines"` asserting that with the gate
+OFF the derivation has **no** drive-mode line, plus anti-vacuity (gate ON, default profile, Claude →
+the line exists). That makes **12 subjects across 6 arms**: update `armSubjects` and the count in
+`arch.md`'s load-bearing line in the same change.
+- ⚠️ The derivation guard proves the MACHINE; a **render test of the real sheet** with the gate OFF
+  proves the CALLER (the codebase's most-repeated defect shape).
+
+### §S.5 What M20 does not change
+
+Add Remote Project… (already adds without spawning; a remote row has no agent or profile line), a
+re-picked listed folder, row opens and their announcements, the unclean-exit flag, the workflow
+invite (it still counts the first open), and every `~/.claude/` path.
