@@ -1,7 +1,7 @@
 ---
 stage: roadmap
 state: complete
-updated: 2026-12-03  # M19 closed (product-finalize): Shipped row, entry archived; was: M20 added
+updated: 2026-12-04  # M20 scoped (util-grill-me); was: M19 closed
 ---
 
 # Roadmap
@@ -109,15 +109,22 @@ Each ruling is one line here. Its full text is in the archive, under the heading
 
 ### Milestone 20: Choose a new project's settings when it is first opened
 
-⏭ **Scheduled immediately after M19** (operator, 2026-12-02: "the immediate next thing after agy support is implemented"). Not yet scoped: per the standing convention, a `/util-grill-me` pass is its entry step.
+⏭ **Scheduled immediately after M19** (operator, 2026-12-02: "the immediate next thing after agy support is implemented"). **Scoped at a `/util-grill-me` pass, 2026-12-04.**
 
 **Goal:** opening a NEW folder (Open Folder…) lets the operator choose its **agent, profile, model and drive mode** before the first spawn, instead of the project starting on the defaults and being corrected on the picker row afterwards.
 
-**Shape to grill (not decided):**
-- Ordered by the priors: the **agent first**, and it decides which of the other choices exist (`[PRIOR: a-choice-that-decides-relevance-leads-and-resets-its-dependents]`; an `agy` project has no profile, model or drive-mode choice). The choices are spawn-time settings, so they belong to the open itself (`[PRIOR: set-a-spawn-time-choice-where-the-spawn-is-chosen]`).
-- Defaults pre-selected, so accepting them is one step; whether the step can be skipped or remembered.
-- Which doors it covers: Open Folder… only, or also Add Remote Project… (a remote row has no profile or agent choice) and a re-picked existing folder.
-- The drive-mode choice only exists with the workflow gate ON (the funnel, unchanged).
+**Ruling (operator, 2026-12-04 grilling):** a **settings sheet before the first spawn**: after the folder dialog, a small sheet shows the four settings and **Cancel / Open**, with **Enter = Open on the defaults**. Chosen over "add the row without spawning, set it on the row", knowingly accepting a second surface that writes the same per-project values as the picker row (a deliberate exception to the "one home" clause of `[PRIOR: set-a-spawn-time-choice-where-the-spawn-is-chosen]`; no new prior recorded).
+
+**Defaults taken at the grilling (correct any at arch/WBS):**
+- **Cancel adds nothing**: `add_project` runs only on Open.
+- **Only an UNLISTED folder gets the sheet.** Re-picking a folder already in the list opens with its row's settings, as today.
+- **Add Remote Project… is unchanged**: it already adds without spawning, so its row's settings are set before the first open; a remote row has no agent or profile choice.
+- **Defaults are the app defaults** (Claude Code, default profile, no model override, drive mode unset), not the last-used values.
+- **No "don't ask again" setting**: Enter accepts the defaults in one keystroke.
+- **The sheet obeys the row's rules from the SAME code, never a copy**: agent first, `agy` hides profile/model/drive mode (`[PRIOR: a-choice-that-decides-relevance-leads-and-resets-its-dependents]`, `agentCaps`); the drive-mode line exists only through the workflow-gate funnel (`isWorkflowApplicable`, gate ON + default profile).
+- **No confirmation on an agent switch inside the sheet**: nothing is persisted yet, so nothing is lost (`[PRIOR: confirm-before-an-irreversible-loss]` does not fire).
+- **Same profile choice list as the row**; profile creation stays where it is.
+- **The button keeps the label "Open Folder…"**.
 
 ### Held open, not scheduled
 
@@ -126,6 +133,7 @@ Each ruling is one line here. Its full text is in the archive, under the heading
 
 ## Revisions
 
+- **2026-12-04** — **M20 scoped** at a `/util-grill-me` pass: a settings sheet before the first spawn of an unlisted folder (operator ruling); the defaults taken are listed under the M20 entry.
 - **2026-12-02** — **M20 (choose a new project's settings when it is first opened) added**, scheduled immediately after M19 (operator, during M19 WP4 Phase 3). Unscoped; its entry step is a `/util-grill-me` pass.
 - **2026-12-01** — **M19 (a second agent CLI, basic tier: `agy`) added** after a `/product-vision` revisit made Claudesk "CC-first, others basic" (prior `cc-first-other-agents-basic`, which amends `a-workspace-is-its-cc-session`). Scoped at a `/util-grill-me` pass: a partial status dot from `agy`'s official hooks is acceptable. The installed-build acceptance of `v0.10.1` stays owed outside the milestone list.
 
