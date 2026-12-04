@@ -5644,6 +5644,70 @@ body,
   gap: 6px;
 }
 
+/* M20 WP2 — the new-project sheet (`NewProjectSheet.tsx`): Open Folder… on an UNLISTED folder.
+   Portaled into the fixed `.picker-dialog-layer` above. ⚠️ No token layer: literals are copied
+   from `.profile-wizard`; the buttons reuse `.confirm-dialog-btn`. Pinned both directions by
+   `newProjectSheetCss.test.ts` (every emitted class styled, no dead rule). */
+.new-project-sheet {
+  width: min(26rem, 92vw);
+  margin: 0;
+  padding: 1rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  background-color: #252526;
+  border: 1px solid #3c3c3c;
+  border-radius: 6px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+}
+
+.new-project-sheet-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #f6f6f6;
+}
+
+.new-project-sheet-path {
+  margin: -0.4rem 0 0;
+  font-size: 0.74rem;
+  color: rgba(255, 255, 255, 0.45);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.new-project-sheet-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+  color: #c4c4c4;
+}
+
+.new-project-sheet-field input,
+.new-project-sheet-field select {
+  padding: 4px 6px;
+  font-size: 0.8rem;
+  font-family: inherit;
+  color: #f6f6f6;
+  background: #1e1e1e;
+  border: 1px solid #3c3c3c;
+  border-radius: 4px;
+}
+
+.new-project-sheet-error {
+  margin: 0;
+  font-size: 0.76rem;
+  color: rgba(240, 130, 130, 0.92);
+}
+
+.new-project-sheet-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .substrate-install-button {
   align-self: flex-start;
   margin-top: 8px;

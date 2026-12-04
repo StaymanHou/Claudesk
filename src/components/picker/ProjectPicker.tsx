@@ -60,7 +60,9 @@ import type { AnnounceMap, AutoResumeAction } from "../../state/predictAction";
 import { NO_TEXT_ASSIST } from "../noTextAssist";
 import { PickerRow } from "./PickerRow";
 import { AddRemoteForm } from "./AddRemoteForm";
-import { addProject } from "./addProjectIpc";
+import { addProject, type InitialSettings } from "./addProjectIpc";
+import { NewProjectSheet } from "./NewProjectSheet";
+import { sheetFolderName, type SheetContext } from "./newProjectSheetLines";
 import {
   pathLineFor,
   remoteAskSpec,
@@ -220,6 +222,11 @@ export function ProjectPicker({
   // The picker toast: an info note (prune-on-mount) or a surfaced IPC error. `null` =
   // no toast (the common case). Both kinds are dismissible.
   const [toast, setToast] = useState<PickerToast | null>(null);
+  // M20 WP2 — the UNLISTED folder Open Folder… picked, waiting on the new-project sheet; `null`
+  // = no sheet. Nothing is persisted while it is set.
+  const [pendingNewProject, setPendingNewProject] = useState<string | null>(
+    null,
+  );
   // M17 WP2 — whether the "Add remote project…" form is showing.
   const [addingRemote, setAddingRemote] = useState(false);
   // M12 WP3 — the batched auto-resume announcement. ONE call per picker open (never a
@@ -532,40 +539,94 @@ export function ProjectPicker({
     try {
       const picked = await openDialog({ directory: true });
       if (typeof picked !== "string") return; // user cancelled (null) or multi (array)
-      // `add_project` returns the persisted record; reflect it in local `recents`
-      // immediately so a newly-added folder appears at the top without a remount
-      // (symmetry with `handleRemove`, which prunes locally — fixes the
-      // add-no-refresh asymmetry that surfaced once the picker stays mounted in the
-      // multi-workspace shell). Prepend-and-dedup: a re-added existing path moves to
-      // the front (matching the backend's most-recently-opened-first ordering).
-      const added = await addProject(picked);
-      setRecents((rs) => [
-        added,
-        ...rs.filter((r) => r.project_path !== added.project_path),
-      ]);
-      // M12 WP3 — "Open Folder…" NEVER auto-fires. Explicit `null` rather than relying on
-      // the newly-added path being absent from `announceMap`: it happens to be absent
-      // (the map was fetched at mount, before this folder existed), but that is a
-      // coincidence of fetch timing, not a decision — and a future focus-refresh of the map
-      // would silently turn this into an auto-fire.
-      //
-      // The decision itself: a folder you just picked from a dialog is a deliberate,
-      // explicit act on a project that may be brand new to Claudesk. Firing a resumption
-      // command into it would act on state the user has not seen. It goes through the
-      // recents row on the NEXT open, where the announcement is visible first.
-      //
-      // ⚠️ P4.6 — `"no-fire"` is passed EXPLICITLY, and it is load-bearing here in a way the
-      // `null` action above is not. This path could reach a project whose unclean flag is set
-      // (re-picking a folder already in recents), and the ARGV arm is resolved from that flag in
-      // the backend — so `null` alone would have let "Open Folder…" resume, exactly as it let the
-      // `⏵` door resume. The comment above reasons carefully about not relying on coincidence;
-      // before P4.6 the argv arm was a second coincidence it did not know about.
-      // M19 WP4 — a re-picked folder keeps its row's agent.
-      onOpen(picked, null, "no-fire", readAgent(added.agent));
+      // M20 WP2 — an UNLISTED folder gets the new-project sheet first (`arch/session-resumption.md`
+      // §S.1). "Listed?" is the exact `project_path` equality `add_or_touch` makes, read from
+      // `recents`; it is only a ROUTING HINT: `recents` can be stale, and the backend applies the
+      // sheet's `initial` on insert only, so a path listed meanwhile is touched, never reset.
+      if (!recents.some((r) => r.project_path === picked)) {
+        setToast(null);
+        setPendingNewProject(picked);
+        return;
+      }
+      await addAndOpen(picked, undefined);
     } catch (e) {
       setToast({ kind: "error", message: mapIpcError("open folder", e) });
     }
   }
+
+  // Add (or touch) `picked` and open it: a re-picked LISTED folder (`initial` undefined, sent as
+  // `null`) and the sheet's Open (its draft as `initial`) share this one path. Throws on an IPC
+  // error; each caller decides where the message goes.
+  async function addAndOpen(
+    picked: string,
+    initial: InitialSettings | undefined,
+  ) {
+    // `add_project` returns the persisted record; reflect it in local `recents`
+    // immediately so a newly-added folder appears at the top without a remount
+    // (symmetry with `handleRemove`, which prunes locally — fixes the
+    // add-no-refresh asymmetry that surfaced once the picker stays mounted in the
+    // multi-workspace shell). Prepend-and-dedup: a re-added existing path moves to
+    // the front (matching the backend's most-recently-opened-first ordering).
+    const added = await addProject(picked, initial);
+    setRecents((rs) => [
+      added,
+      ...rs.filter((r) => r.project_path !== added.project_path),
+    ]);
+    // M12 WP3 — "Open Folder…" NEVER auto-fires. Explicit `null` rather than relying on
+    // the newly-added path being absent from `announceMap`: it happens to be absent
+    // (the map was fetched at mount, before this folder existed), but that is a
+    // coincidence of fetch timing, not a decision — and a future focus-refresh of the map
+    // would silently turn this into an auto-fire.
+    //
+    // The decision itself: a folder you just picked from a dialog is a deliberate,
+    // explicit act on a project that may be brand new to Claudesk. Firing a resumption
+    // command into it would act on state the user has not seen. It goes through the
+    // recents row on the NEXT open, where the announcement is visible first.
+    //
+    // ⚠️ P4.6 — `"no-fire"` is passed EXPLICITLY, and it is load-bearing here in a way the
+    // `null` action above is not. This path could reach a project whose unclean flag is set
+    // (re-picking a folder already in recents), and the ARGV arm is resolved from that flag in
+    // the backend — so `null` alone would have let "Open Folder…" resume, exactly as it let the
+    // `⏵` door resume. The comment above reasons carefully about not relying on coincidence;
+    // before P4.6 the argv arm was a second coincidence it did not know about.
+    // M19 WP4 — the opened workspace runs the RECORD's agent: a re-picked folder keeps its row's,
+    // and a sheet-added one gets what the sheet chose (the record is the backend's word on both).
+    onOpen(picked, null, "no-fire", readAgent(added.agent));
+  }
+
+  // M20 WP2 — the sheet's Open. Resolves to the message to show IN the sheet (it stays open on
+  // an error: the toast would sit behind its backdrop), or `null` once the folder is open.
+  async function submitNewProject(
+    path: string,
+    initial: InitialSettings,
+  ): Promise<string | null> {
+    try {
+      await addAndOpen(path, initial);
+      setPendingNewProject(null);
+      return null;
+    } catch (e) {
+      return mapIpcError("open folder", e);
+    }
+  }
+
+  // M20 WP2 — the sheet's inputs, from the picker's once-per-mount reads (no IPC per sheet).
+  // ⚠️ The funnel is built HERE, where its inputs have their seams: the raw gate is read only as
+  // `isWorkflowApplicable`'s first argument, the host comes from `hostSubstrateFor` (a local path
+  // → "local"), and the agent through `readAgent` (`workflowApplicableGuard.test.ts`).
+  const sheetCtx: SheetContext | null =
+    pendingNewProject === null
+      ? null
+      : {
+          availability: agentAvailability,
+          profiles,
+          workflowApplicable: (profile, agent) =>
+            isWorkflowApplicable(
+              gateOn,
+              profile,
+              hostSubstrateFor(pendingNewProject, hostMap),
+              readAgent(agent),
+            ),
+        };
 
   // Fold a persisted model override back into `recents`, so each row's cell re-seeds from
   // a truthful value after an unmount (a filter round-trip unmounts filtered-out rows).
@@ -664,6 +725,15 @@ export function ProjectPicker({
 
   return (
     <div className="picker" data-testid="picker">
+      {pendingNewProject !== null && sheetCtx !== null && (
+        <NewProjectSheet
+          path={pendingNewProject}
+          name={sheetFolderName(pendingNewProject)}
+          ctx={sheetCtx}
+          onCancel={() => setPendingNewProject(null)}
+          onSubmit={(initial) => submitNewProject(pendingNewProject, initial)}
+        />
+      )}
       {pendingAsk !== null && (
         <ConfirmModal
           spec={remoteAskSpec(pendingAsk.kind, pendingAsk.message)}

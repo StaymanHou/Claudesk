@@ -1,6 +1,6 @@
 ---
 shape: runtime-registry
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # Runtime Registry
@@ -31,7 +31,9 @@ real chronology.
 
 ## pnpm verify:auto
 
-- **Last:** 59s (2026-12-04, m20-wp1-atomic-insert Phase 1 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Last:** 58s (2026-12-04, m20-wp2-new-project-sheet Phase 1 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 64s (2026-12-04, m20-wp2-new-project-sheet Phase 1 verify-auto (full), EXIT=0 on the 2nd run; the 1st, 32s, EXIT=1 at vitest on `agentTierGuard`'s 11-subject pin; incremental, timeout kept at the cold-run value)
+- **Prior:** 59s (2026-12-04, m20-wp1-atomic-insert Phase 1 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 72s (2026-12-04, m20-wp1-atomic-insert Phase 1 verify-auto (full), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 141s (2026-12-03, m19-wp7-installed-acceptance ship (full), EXIT=0; first run after the v0.11.0 release's `cargo clean`, so cargo test/clippy partly cold; timeout kept at the cold-run value)
 - **Prior:** 75s (2026-12-03, m19-wp6-agy-hooks-install Phase 4 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)

@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: M20 WP2 — the new-project sheet
 
 **Workflow:** feature
-**State:** plan (complete)
+**State:** ship (complete)
 **Created:** 2026-12-04
 
 ## Problem Statement
@@ -31,7 +31,7 @@ Picking an **unlisted** folder in Open Folder… today inserts a row with every 
 
 ## Work Tree
 
-- [ ] Phase 1: The new-project sheet, end to end  <!-- status: in-progress -->
+- [x] Phase 1: The new-project sheet, end to end
   **Observable outcomes:**
   - CLI: `pnpm verify:auto` exits 0 (lint, format, tsc, check:link, vitest, cargo fmt/clippy/test).
   - CLI: `newProjectSheetLines` unit tests pass: `agy` → no profile/model/drive-mode lines; a non-default profile → no drive-mode line; gate OFF → no drive-mode line; only Claude available → no agent line; gate ON + default profile + Claude → all four lines (agent only if `agy` available) in agent → profile → model → drive-mode order. `sheetToInitial` sends `null` for every hidden line, and `applySheetAgentSwitch` to `agy` clears profile, model and drive mode in the draft.
@@ -47,24 +47,63 @@ Picking an **unlisted** folder in Open Folder… today inserts a row with every 
   - (decision) The profile line shows even when `default` is the only profile listed (matches the row). Keep it, or hide a one-option line?
   - (decision) Title = the folder's name, with the full path under it. Right wording?
   - Real keystrokes (the agent cannot send them): in the native dialog, pick an unlisted folder; press Enter on the sheet without touching anything → it opens on the defaults; repeat with Esc → nothing is added.
-  - [ ] P1.1 Backend folds: the `InitialSettings` rustdoc sentence (refuse-not-reset is deliberate; a draft sends only what it shows) and the `let mut project` rebind in `add_or_touch_with`. Both backlog entries deleted with their CHANGELOG lines at finalize.  <!-- status: NOT-STARTED -->
-  - [ ] P1.2 `src/components/picker/newProjectSheet.ts`: `SheetDraft`, `freshSheetDraft()`, `newProjectSheetLines(draft, ctx)` (ctx = availability, profiles, gateOn, host), `applySheetAgentSwitch(draft, to)`, `sheetToInitial(draft, lines)`. Unit tests in `__tests__/newProjectSheet.test.ts` per the outcomes above. (WBS 2.1)  <!-- status: NOT-STARTED -->
-  - [ ] P1.3 `NewProjectSheet.tsx`: modal portaled to `<body>` inside a fixed `.picker-dialog-layer`; native `<select>`s for agent, profile (profiles without `NEW_PROFILE_OPTION`) and drive mode (unset + `DRIVE_MODES`); free text model input (`normalizeModelValue`, hints from the shared datalist, not validated); initial focus on Open; Enter submits (form submit, including from the model field); Esc and backdrop = Cancel; renders only the lines `newProjectSheetLines` returns. Dark only, literals copied from `.confirm-dialog` / `.profile-wizard`. (WBS 2.2)  <!-- status: NOT-STARTED -->
-  - [ ] P1.4 `handleOpenFolder` routing in `ProjectPicker.tsx`: listed (exact `project_path` equality against `recents`) → today's path, unchanged; unlisted → `pendingNewProject` state shows the sheet. Cancel → clear it, write nothing. Open → `addProject(path, sheetToInitial(…))`, fold into `recents`, clear, `onOpen(path, null, "no-fire", readAgent(added.agent))`; on IPC error → error toast, sheet stays open. Host input for the sheet via `hostSubstrateFor(path, hostMap)`. (WBS 2.3)  <!-- status: NOT-STARTED -->
-  - [ ] P1.5 Gate guard: `"4 ROW-CELL/newProjectSheetLines"` in `armSubjects` (gate OFF → no drive-mode line; anti-vacuity gate ON + default profile + Claude → present), the subject-count text 11 → 12 in the guard's header and assertion message, and `arch.md`'s load-bearing line 11 → 12 (plus `arch/workflow-gate.md` if it carries the count) in the same commit. Render test of the real sheet with the gate OFF/ON. Mutation-prove both individually. (WBS 2.4)  <!-- status: NOT-STARTED -->
-  - [ ] P1.6 Live-mount tests in `__tests__/pickerNewProjectSheetLive.test.tsx` (unlisted → sheet, Cancel/Esc, Open payload + `onOpen`, Enter from the model field, IPC error keeps the sheet); update `pickerOpenFolderLive.test.tsx`'s header comment (the unlisted path is now the sheet's file).  <!-- status: NOT-STARTED -->
-  - [ ] P1.7 CSS both directions test for the sheet's classes (copy the picker-cell precedent's shape; read `App.css` via `node:fs`, never `?raw`). (WBS 2.5)  <!-- status: NOT-STARTED -->
-  - [ ] verify-auto  <!-- status: NOT-STARTED -->
-  - [ ] verify-self  <!-- status: NOT-STARTED -->
-  - [ ] verify-human  <!-- status: NOT-STARTED -->
-  - [ ] verify-codify  <!-- status: NOT-STARTED -->
+  - [x] P1.1 Backend folds: the `InitialSettings` rustdoc sentence (refuse-not-reset is deliberate; a draft sends only what it shows) and the `let mut project` rebind in `add_or_touch_with`. Both backlog entries deleted with their CHANGELOG lines at finalize.  <!-- status: done -->
+  - [x] P1.2 `src/components/picker/newProjectSheet.ts`: `SheetDraft`, `freshSheetDraft()`, `newProjectSheetLines(draft, ctx)` (ctx = availability, profiles, gateOn, host), `applySheetAgentSwitch(draft, to)`, `sheetToInitial(draft, lines)`. Unit tests in `__tests__/newProjectSheet.test.ts` per the outcomes above. (WBS 2.1)  <!-- status: done -->
+  - [x] P1.3 `NewProjectSheet.tsx`: modal portaled to `<body>` inside a fixed `.picker-dialog-layer`; native `<select>`s for agent, profile (profiles without `NEW_PROFILE_OPTION`) and drive mode (unset + `DRIVE_MODES`); free text model input (`normalizeModelValue`, hints from the shared datalist, not validated); initial focus on Open; Enter submits (form submit, including from the model field); Esc and backdrop = Cancel; renders only the lines `newProjectSheetLines` returns. Dark only, literals copied from `.confirm-dialog` / `.profile-wizard`. (WBS 2.2)  <!-- status: done -->
+  - [x] P1.4 `handleOpenFolder` routing in `ProjectPicker.tsx`: listed (exact `project_path` equality against `recents`) → today's path, unchanged; unlisted → `pendingNewProject` state shows the sheet. Cancel → clear it, write nothing. Open → `addProject(path, sheetToInitial(…))`, fold into `recents`, clear, `onOpen(path, null, "no-fire", readAgent(added.agent))`; on IPC error → error toast, sheet stays open. Host input for the sheet via `hostSubstrateFor(path, hostMap)`. (WBS 2.3)  <!-- status: done -->
+  - [x] P1.5 Gate guard: `"4 ROW-CELL/newProjectSheetLines"` in `armSubjects` (gate OFF → no drive-mode line; anti-vacuity gate ON + default profile + Claude → present), the subject-count text 11 → 12 in the guard's header and assertion message, and `arch.md`'s load-bearing line 11 → 12 (plus `arch/workflow-gate.md` if it carries the count) in the same commit. Render test of the real sheet with the gate OFF/ON. Mutation-prove both individually. (WBS 2.4)  <!-- status: done -->
+  - [x] P1.6 Live-mount tests in `__tests__/pickerNewProjectSheetLive.test.tsx` (unlisted → sheet, Cancel/Esc, Open payload + `onOpen`, Enter from the model field, IPC error keeps the sheet); update `pickerOpenFolderLive.test.tsx`'s header comment (the unlisted path is now the sheet's file).  <!-- status: done -->
+  - [x] P1.7 CSS both directions test for the sheet's classes (copy the picker-cell precedent's shape; read `App.css` via `node:fs`, never `?raw`). (WBS 2.5)  <!-- status: done -->
+  - [x] verify-auto  <!-- status: done -->
+    — evidence: `pnpm verify:auto` → EXIT=0 (64s): eslint 0 errors (1 warning, pre-existing in the untouched `XtermPane.tsx`), prettier clean, `tsc --noEmit` clean, `check:link` clean, vitest `345 files / 4418 tests passed`, `cargo fmt --check` clean, `cargo clippy --all-targets -D warnings` clean, `cargo test` all `ok` (lib 1655 passed).
+    — evidence: the 1st run failed ONE test, `agentTierGuard.test.tsx` "still 6 arms / 11 subjects", a second pin of the OFF-guard's subject count (M19's "no new arm" check), not named in the plan. Moved to 12 with its reason (arm 4's new subject); the stale count in `workspaceSurfaces.ts`'s header was corrected with it.
+    — evidence: targeted: `newProjectSheetLines.test.ts` 13/13, `pickerNewProjectSheetLive.test.tsx` 11/11, `newProjectSheetCss.test.ts` 2/2, `offInvariantGuard.test.ts` 44/44 (12 subjects), `pickerOpenFolderLive.test.tsx` 1/1; mutation proofs M1–M8 in the build log.
+  - [x] verify-self  <!-- status: done -->
+    — runner: driven from the ORCHESTRATOR, not the `feature-verify-self-runner` subagent: the `mcp__tauri__*` bridge is not exposed to subagents (memory `mcp-bridge-tools-not-exposed-to-subagents`), and every live outcome here is a WKWebView surface. Dev app = `pnpm tauri:dev` (dev identity, Claude-marker `env -u` strip), PID 74309; prod (PID 2464) untouched. Integration boundary: Open Folder… (`ProjectPicker.handleOpenFolder`) → `add_project` → the workspace spawn, all driven below.
+    — how the sheet was reached: the native folder dialog is undrivable and `__TAURI_INTERNALS__` has no `invoke` to patch (bridge caveat (l)), so the picker's `pendingNewProject` state (hook 3, located by its neighbours: filter `""` at 1, toast at 2) was dispatched with the scratch path via the ProjectPicker fiber: the state the UNLISTED branch sets. Everything after it ran on the real code. The listed/unlisted ROUTING decision itself is proven in jsdom (`pickerOpenFolderLive` + `pickerNewProjectSheetLive`, mutants M4/M5); the native-dialog pick is the operator's check.
+    - [x] Boot: `#root` children 1, picker + 8 rows rendered.  <!-- status: done -->
+    - [x] Gate OFF (the dev app's setting): sheet shows Agent / Profile / Model + Cancel / Open, NO drive-mode control; title "Open m20-sheet-a" + path; portaled (layer's parent = `<body>`, `position: fixed`); focus on `new-project-open`; agent options `[claude, agy]`, profile options `[default, original-dev, test-test]` (no "New profile…").  <!-- status: done -->
+      — evidence: screenshot `<scratchpad>/m20-sheet-gate-off.png` (session scratchpad, not kept)
+    - [x] Cancel: sheet + layer gone, `projects.json` row set unchanged (8 rows, no `m20-*`), no workspace opened.  <!-- status: done -->
+    - [x] Draft resets: model `opus` + profile `test-test`, then agent → `agy` leaves only `[agent, cancel, open]`; back to `claude` → profile `""` (default), model `""` (cleared, nothing restored).  <!-- status: done -->
+    - [x] Esc (synthetic keydown on the model field): sheet closed, a document-level keydown spy saw NO Escape (the overlay's listener would not fire), nothing opened.  <!-- status: done -->
+    - [x] Gate ON (dev setting flipped through `workflow_set_features_enabled`, restored to OFF after): drive-mode line present, options `[None (skills will ask), stepping, orchestrated, autopilot, fsd]`; profile `test-test` removes it.  <!-- status: done -->
+      — evidence: screenshot `<scratchpad>/m20-sheet-gate-on.png` (model `sonnet`, drive mode `autopilot` chosen)
+    - [x] Open (CLI, state-changing, dev `projects.json`): new row `{"project_path": ".../m20-sheet-a", "display_name": "m20-sheet-a", "default_model": "sonnet", "default_drive_mode": "autopilot", "supervisor_enabled": true}`, no `agent`/`profile` key (9 rows); spawn PID 76448 (parent 74309) `claude --permission-mode bypassPermissions --model sonnet`, env `CLAUDESK_DRIVE_MODE=autopilot`, cwd the scratch folder; header reads `⇅ autopilot`; sheet gone.  <!-- status: done -->
+    - [x] `agy` via the "+" overlay picker: sheet lines `[agent]` only; Open → row `{"agent": "agy", "supervisor_enabled": true, …}` with no profile / model / drive mode; spawn PID 76798 `agy --dangerously-skip-permissions`, NO `CLAUDESK_DRIVE_MODE`, NO `CLAUDE_CONFIG_DIR`, cwd `m20-sheet-b`; overlay closed, 2 workspaces.  <!-- status: done -->
+    - [x] Cleanup: both rows removed (`remove_project`), gate back OFF (`settings.json` `false`), dev stack (74309, 74139, 74271, 74277) SIGTERMed by PID, its `claude`/`agy` children gone, scratch folders (empty) removed. Dev `projects.json` back to 8 rows.  <!-- status: done -->
+    — align (captured, not judged): the two screenshots above are the evidence for "is this the sheet you meant?" and the title/path wording; the defaults question is shown by the gate-ON shot's untouched state in the gate-OFF shot (claude / default / empty model).
+    — note (not blocking): the sheet's `.picker-dialog-layer` dims the picker only slightly against its already-dark background (rgba(0,0,0,0.5), the existing layer's value).
+  - [x] verify-human  <!-- status: done — VH1–5 approved ("all good"); VH6 WAIVED by the operator -->
+    - [x] P1.verify-human.1 (a) Happy path in the running app: Open Folder… on a folder NOT in the list → the sheet; pick settings → Open; "is this the sheet you meant?"  <!-- status: done; operator 2026-12-04: \"all good\" -->
+    - [x] P1.verify-human.2 (c, decision) Defaults: the draft starts as a fresh row (claude / default / empty model / drive mode None), so Enter on the defaults = today's Open Folder…  <!-- status: done; operator 2026-12-04: \"all good\" -->
+    - [x] P1.verify-human.3 (c, decision) The profile line shows even when `default` is the only profile listed (the row's rule)  <!-- status: done; operator 2026-12-04: \"all good\" -->
+    - [x] P1.verify-human.4 (c, decision) Wording: title "Open <folder name>" with the full path under it  <!-- status: done; operator 2026-12-04: \"all good\" -->
+    - [x] P1.verify-human.5 (c, decision) An `add_project` error shows INSIDE the sheet (which stays open), not as the picker toast (the plan said toast)  <!-- status: done; operator 2026-12-04: \"all good\" -->
+    - [x] P1.verify-human.6 (d) Real keystrokes + the native dialog: Enter on an untouched sheet opens on the defaults; Esc adds nothing, and leaves the "+" overlay open  <!-- status: WAIVED by the operator 2026-12-04 (\"skip vh6\"); NOT verified: real Enter/Esc keystrokes and the native-dialog pick were not exercised by anyone. jsdom covers the form submit + Esc handler, live covers the synthetic Esc -->
+  - [x] verify-codify  <!-- status: done -->
+    Test scope: full — last phase
+    — evidence: `pnpm verify:auto` → EXIT=0 (58s): vitest 345 files / 4419 tests passed, cargo test lib 1655 passed, clippy/fmt/tsc/check:link clean (eslint: the 1 pre-existing `XtermPane.tsx` warning).
+    — coverage map (approved behaviour → test that fails if it breaks): unlisted → sheet, Cancel/Esc write nothing, Open payload + `onOpen`, agy hides + sends null, only-Claude no agent line, implicit submit, error stays in the sheet (VH5), gate OFF/ON + profile hides drive mode → `pickerNewProjectSheetLive.test.tsx` (the consuming surface: Open Folder… → `add_project` → `onOpen`); listed → no sheet → `pickerOpenFolderLive.test.tsx`; defaults (VH2) → "Open on the defaults sends a fresh row's settings"; profile line with no listed profile (VH3) → `newProjectSheetLines.test.ts`; draft resets + hidden-never-sent → `newProjectSheetLines.test.ts`; arm 4 subject → `offInvariantGuard.test.ts`; CSS both ways → `newProjectSheetCss.test.ts`; backend insert-only/refuse → WP1's `config_store::tests::initial_*` (unchanged).
+    — NEW at codify: (1) the approved wording (VH4) pinned exactly: title `Open brand-new`, path line = the full path; (2) because VH6 (real keystrokes) was WAIVED, "Esc in the sheet closes only the sheet; the overlay stays open" on the REAL `PickerOverlay` + `ProjectPicker`, with a positive control (the same Esc on `<body>` after the sheet closes DOES dismiss the overlay). Mutation-proven: removing the sheet's key `stopPropagation` turns both Esc tests red; restored by `cp` + shasum.
 
 ## Current Node
-- **Path:** Feature > Phase 1 > P1.1
-- **Active scope:** P1.1 (backend folds), then P1.2–P1.7 in order
+- **Path:** Feature > review-quality
+- **Active scope:** review-quality
 - **Blocked:** none
-- **Unvisited:** Phase 1 verify-auto → verify-self (WBS 2.6, live) → verify-human → verify-codify → ship → review-quality → finalize (milestone exit → product-finalize)
+- **Unvisited:** review-quality → finalize (milestone exit → product-finalize)
 - **Open discoveries:** none
+
+## Build log (Phase 1, 2026-12-04)
+
+- **As built, deviations from the plan text (none change behavior the plan promised):**
+  - The pure module is `newProjectSheetLines.ts`, not `newProjectSheet.ts`: the latter collides case-insensitively with `NewProjectSheet.tsx` on macOS (`tsc` TS1149; memory `macos-case-collision-module-naming`).
+  - The derivation takes the funnel as a CALLBACK (`ctx.workflowApplicable(profile, storedAgent)`), not the raw gate + host. `workflowApplicableGuard.test.ts` requires every `isWorkflowApplicable` call to take its host from `hostSubstrateFor(`/… and its agent from `readAgent(`, and forbids reading the picker's `gateOn` binding anywhere but as the funnel's first argument. So the picker builds the closure (the `cellLines` precedent: the derivation takes the funnel's output). The draft holds the agent in its STORED form (`null` = Claude Code) so the closure's agent arg is `readAgent(agent)`.
+  - `applySheetAgentSwitch` became `applySheetChange(draft, change, ctx)`: every edit (agent OR profile) clears what it hides, so a non-default profile clears the drive mode too.
+  - An `add_project` error shows INSIDE the sheet (`new-project-sheet-error`), not as the picker toast: the toast would sit behind the sheet's backdrop. The sheet stays open and Open re-enables.
+  - `addAndOpen(picked, initial)` is shared by the listed re-pick and the sheet's Open; the parameter keeps the name `picked` so `announceRow.test.ts`'s two source guards still pin the one Open Folder… `onOpen` call.
+  - `MODEL_HINTS_ID` exported from `ProjectModelCell.tsx` so the sheet's model field uses the shared datalist.
+- **Mutation proofs (each alone, landed in executable code, GREEN before, restored by `cp` + shasum):** M1 derivation `if (true)` for the drive-mode line → 9 red incl. both arm-4 sheet tests; M2 picker closure gate `true` → the live gate-OFF test red, `offInvariantGuard` green (the machine/caller split, as designed); M3 `sheetToInitial` sends a hidden profile → red; M4 listed pick shows the sheet → `pickerOpenFolderLive` red; M5 unlisted skips the sheet → 11 red; M6 sheet renders all four lines regardless → 4 red; M7 sheet's key `stopPropagation` removed → the Esc-reaches-document test red; M8 a renamed class → both CSS directions red.
 
 ## Discoveries
 <!-- Format: [SURFACED-<date>] <target node> — <summary>

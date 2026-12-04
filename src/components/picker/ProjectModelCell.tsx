@@ -167,7 +167,8 @@ interface ProjectModelCellProps {
   onDriveModeCommitted?: (projectPath: string, mode: DriveMode | null) => void;
 }
 
-const HINTS_ID = "picker-model-hints";
+/** The shared model-hints `<datalist>` id (also read by the M20 new-project sheet). */
+export const MODEL_HINTS_ID = "picker-model-hints";
 
 /** Stable empty default, so an omitted `profiles` prop is referentially constant. */
 const NO_PROFILES: readonly Profile[] = [];
@@ -577,7 +578,7 @@ export function ProjectModelCell({
           data-testid="picker-recent-model-input"
           {...NO_TEXT_ASSIST}
           type="text"
-          list={HINTS_ID}
+          list={MODEL_HINTS_ID}
           value={draft}
           placeholder={MODEL_UNSET_PLACEHOLDER}
           aria-label={`Claude Code model for ${projectLabel}`}
@@ -725,7 +726,7 @@ export function CellValueLine({
  */
 export function ProjectModelHints() {
   return (
-    <datalist id={HINTS_ID}>
+    <datalist id={MODEL_HINTS_ID}>
       {MODEL_ALIAS_HINTS.map((alias) => (
         <option key={alias} value={alias} />
       ))}

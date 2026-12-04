@@ -10,8 +10,9 @@ import { calls, mountPicker, settle, teardownLive } from "./livePicker";
 //
 // What it pins: a RE-PICKED (already listed) folder sends `initial: null` — the M20 sheet's
 // settings must never ride along on a re-pick — and still opens with the row's own agent and the
-// `"no-fire"` door. ⚠️ WP2 routes an UNLISTED folder through the new-project sheet; this file
-// pins only the listed path, which M20 leaves unchanged.
+// `"no-fire"` door, with NO sheet. ⚠️ An UNLISTED folder goes through the new-project sheet
+// (M20 WP2): that path is `pickerNewProjectSheetLive.test.tsx`. This file pins only the listed
+// path, which M20 leaves unchanged.
 
 const LISTED = "/p/listed";
 
@@ -57,5 +58,9 @@ describe("Open Folder… on an already-listed folder", () => {
     ]);
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(onOpen).toHaveBeenCalledWith(LISTED, null, "no-fire", AGENT_AGY);
+    // M20 WP2 — a listed folder never shows the new-project sheet.
+    expect(
+      document.querySelector('[data-testid="new-project-sheet"]'),
+    ).toBeNull();
   });
 });

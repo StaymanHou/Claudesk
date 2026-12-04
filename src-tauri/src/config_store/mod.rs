@@ -492,7 +492,7 @@ pub fn add_or_touch_with(
                 path.display()
             )));
         } else {
-            let project = Project {
+            let mut project = Project {
                 display_name: derive_display_name(&path),
                 path,
                 last_opened_at: now_ms,
@@ -507,7 +507,6 @@ pub fn add_or_touch_with(
                 remote: None,
                 agent: None,
             };
-            let mut project = project;
             if let Some(initial) = initial {
                 initial.apply_to(&mut project)?;
                 check_agent_invariants(&project)?;
@@ -917,6 +916,11 @@ fn normalize_profile(profile: Option<String>) -> Option<String> {
 /// ([`Agent::from_wire`] + [`Agent::to_stored`], [`normalize_profile`], [`normalize_model`];
 /// the drive mode is already a closed type), so the sheet and the picker row cannot store the
 /// same choice two ways.
+///
+/// ⚠️ One deliberate difference: [`set_project_agent`] RESETS a non-default profile when the
+/// new agent lacks the `profiles` cap, but the insert does NOT. A sheet sends only the lines it
+/// shows (`null` for a hidden one), so an agent without that cap arriving with a profile is a
+/// caller bug, and [`check_agent_invariants`] REFUSES it rather than silently fixing it up.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InitialSettings {

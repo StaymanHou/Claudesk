@@ -1,4 +1,4 @@
-import { AGENT_CLAUDE } from "../agentCaps";
+import { AGENT_AGY, AGENT_CLAUDE, readAgent } from "../agentCaps";
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -24,8 +24,25 @@ import { showRecycleButton } from "../../components/workspace/recycleButton";
 // ARM 5's THIRD subject (M18 WP4) — the absent-host note, rendered in the same slot. Imported
 // from production with the funnel wrapper that feeds it, never stubbed.
 import { absentHostNote } from "../../components/workspace/absentHostNote";
-import { isWorkflowHostBlocked } from "../workflowApplicable";
+import {
+  isWorkflowApplicable,
+  isWorkflowHostBlocked,
+} from "../workflowApplicable";
+import {
+  freshSheetDraft,
+  newProjectSheetLines,
+  type SheetContext,
+} from "../../components/picker/newProjectSheetLines";
 import type { AnnounceMap } from "../predictAction";
+
+// M20 WP2 — arm 4's new-project-sheet subject binds the REAL funnel as the picker does, with the
+// gate as the only variable (module scope: the deletion pin's `armSubjects` uses it too).
+const sheetCtx = (gateOn: boolean): SheetContext => ({
+  availability: { [AGENT_CLAUDE]: true, [AGENT_AGY]: true },
+  profiles: [{ name: "work", config_dir: "/c/work", provenance: "created" }],
+  workflowApplicable: (profile, agent) =>
+    isWorkflowApplicable(gateOn, profile, "local", readAgent(agent)),
+});
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // M10.9 WP2 — THE OFF-INVARIANT GUARD (WP2's load-bearing deliverable).
@@ -65,15 +82,18 @@ import type { AnnounceMap } from "../predictAction";
 //                   `rowAffordances(…, false)`. Added at M12 WP5 because M12's surfaces
 //                   (a picker cell + a spawn-time action) are none of the first three,
 //                   and this header's own rule above required extending the guard as
-//                   part of that work.
+//                   part of that work. M20 WP2 adds a THIRD subject, `newProjectSheetLines`:
+//                   the new-project sheet sets the same spawn-time settings before a row
+//                   exists, through the same seam, and registers nothing.
 //   5. SKILL-ROW  — the workspace header's skill-button row: `showSkillButtons(…, false)`
 //                   plus `SKILL_BUTTONS`, AND `showRecycleButton(…, false)` as its own second
 //                   subject (M13 WP3's Recycle extension — a SEPARATE predicate, not a member of
 //                   the array), AND the absent-host note `absentHostNote(…)` as its THIRD
 //                   subject (M18 WP4: shown in the same slot when a remote host has no workflow
-//                   system). ⚠️ So arm 4 owns TWO subjects, arms 5 and 6 own THREE each (the turn
-//                   mark joined arm 6 at paydown 2026-11-04 WP13b), which is why the arm-count
-//                   pin below reconciles ELEVEN subjects against SIX registries.
+//                   system). ⚠️ So arms 4, 5 and 6 own THREE subjects each (the turn mark joined
+//                   arm 6 at paydown 2026-11-04 WP13b; the new-project sheet joined arm 4 at
+//                   M20 WP2), which is why the arm-count pin below reconciles TWELVE subjects
+//                   against SIX registries.
 //                   ⚠️ CORRECTED 2026-09-18 (M14 WP4): this header said "SEVEN subjects against
 //                   FIVE registries" — true only before arm 6 landed (M13.5 WP4) and gained its
 //                   second subject (M14 WP0). The CODE was always right; only this prose lied,
@@ -518,6 +538,44 @@ describe("OFF-invariant: no workflow surface is registered while the gate is off
       on.some((l) => l.kind === "driveMode"),
       "the gate must admit the drive-mode line specifically",
     ).toBe(true);
+  });
+
+  // ── ARM 4, THIRD SUBJECT (M20 WP2) — the new-project sheet's lines ─────────────
+  // Open Folder… on an unlisted folder shows a sheet with the row's spawn-time settings before
+  // the row exists (`arch/session-resumption.md` §S.4). Its drive-mode line is a gated surface;
+  // it registers nothing and is gated through the same funnel, so it is a subject of arm 4, NOT
+  // a seventh arm. `sheetCtx` (module scope) binds the REAL funnel exactly as the picker does,
+  // with the gate as the only variable. ⚠️ This proves the derivation (the MACHINE); the picker handing
+  // it the gate (the CALLER) is `pickerNewProjectSheetLive.test.tsx`.
+
+  it("renders no workflow line on the OFF-state new-project sheet", () => {
+    // Every draft the sheet can hold — each agent, each profile, each drive mode a draft could
+    // still carry — must have no drive-mode line while the gate is OFF.
+    for (const agent of [null, AGENT_AGY]) {
+      for (const profile of [null, "work"]) {
+        for (const driveMode of [null, "autopilot", "fsd"] as const) {
+          const draft = { ...freshSheetDraft(), agent, profile, driveMode };
+          const lines = newProjectSheetLines(draft, sheetCtx(false));
+          expect(
+            lines.order,
+            `gate OFF yet the sheet has a drive-mode line (agent=${agent}, ` +
+              `profile=${profile}, driveMode=${driveMode})`,
+          ).not.toContain("driveMode");
+        }
+      }
+    }
+  });
+
+  it("the new-project sheet is genuinely gate-DERIVED, not a constant that ignores the gate", () => {
+    // Anti-vacuity: with the gate ON, a default-profile Claude Code draft HAS the line, and the
+    // gate is the only input that differs.
+    const draft = freshSheetDraft();
+    expect(newProjectSheetLines(draft, sheetCtx(true)).order).toContain(
+      "driveMode",
+    );
+    expect(newProjectSheetLines(draft, sheetCtx(false)).order).not.toContain(
+      "driveMode",
+    );
   });
 
   it("announces no GATED auto-resume arm on an OFF-state picker row", () => {
@@ -1096,6 +1154,11 @@ describe("the guard is not vacuous", () => {
         () => cellLines(null, null, false, "Default", true),
       ],
       ["4 ROW-CELL/rowAffordances", () => rowAffordances("/tmp/p", {}, false)],
+      // M20 WP2 — arm 4's THIRD subject, the new-project sheet's lines.
+      [
+        "4 ROW-CELL/newProjectSheetLines",
+        () => newProjectSheetLines(freshSheetDraft(), sheetCtx(false)),
+      ],
       [
         "5 SKILL-ROW",
         () => showSkillButtons({ workflowEnabled: false, ccSessionId: null }),
@@ -1136,7 +1199,8 @@ describe("the guard is not vacuous", () => {
       ],
     ];
 
-    // ⚠️ ELEVEN subjects, not six: arm 4 owns TWO derivations, arm 5 owns THREE predicates
+    // ⚠️ TWELVE subjects, not six: arm 4 owns THREE derivations (M20 WP2 added the new-project
+    // sheet's lines), arm 5 owns THREE predicates
     // (`showSkillButtons` and `showRecycleButton` are separate functions with identical
     // bodies — a mutation to one does not exercise the other, which is the "the set is not
     // the caller" shape arm 5 was written to catch — and M18 WP4's `absentHostNote`). Arm 6
@@ -1146,7 +1210,7 @@ describe("the guard is not vacuous", () => {
       armSubjects.length,
       "an OFF-state arm subject was removed — every registry this app surfaces UI through " +
         "must stay policed; see the registry table at the top of this file",
-    ).toBe(11);
+    ).toBe(12);
 
     // Each subject must be really callable and really defined — a subject that threw or
     // resolved to undefined would make its arm's assertions vacuous rather than absent.
