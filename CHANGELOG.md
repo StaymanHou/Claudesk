@@ -4,6 +4,10 @@
 
 - **Feature shipped:** M20 WP1 lets `add_project` take the new-project sheet's chosen agent, profile, model and drive mode as one atomic insert, applied only when the folder is not listed yet, normalized exactly like the picker row's setters and checked against the agent rules before anything is written, so a refused choice writes nothing and a re-picked folder keeps its own settings.
 - **Milestone:** WP1: Backend — `add_project(path, initial)`, one atomic insert
+- **Feature shipped:** M20 WP2 puts a settings sheet in front of the first spawn of a folder that is not in the project list: Open Folder… now asks for the agent, profile, model and drive mode (lines derived from the picker row's own rules, Enter = Open on the defaults, Cancel adds nothing) and writes them once with the insert, while a listed folder, Add Remote Project… and row opens are unchanged.
+- **Backlog resolved:** SURFACE-2026-12-04-QUALITY-INITIAL-SETTINGS-DOC-OVERSTATES-SETTER-PARITY — the `InitialSettings` doc now states that the insert refuses, rather than resets, a profile sent with an agent that cannot use one.
+- **Backlog resolved:** SURFACE-2026-12-04-QUALITY-ADD-OR-TOUCH-WITH-REDUNDANT-REBIND — `add_or_touch_with` declares the new row `let mut` directly instead of rebinding it.
+- **Milestone:** WP2: The new-project sheet
 
 ## 2026-12-03
 

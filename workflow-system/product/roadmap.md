@@ -109,6 +109,8 @@ Each ruling is one line here. Its full text is in the archive, under the heading
 
 ### Milestone 20: Choose a new project's settings when it is first opened
 
+✅ **Both WPs shipped 2026-12-04** (WP1 `94c21e5`, WP2 `50fd93f`); closes at `/product-finalize`. Operator at WP2 verify-human: "all good" on the sheet and its four decisions (defaults, the one-option profile line, the title wording, the in-sheet error); the real-keystroke check (Enter / Esc / the native dialog) was WAIVED.
+
 ⏭ **Scheduled immediately after M19** (operator, 2026-12-02: "the immediate next thing after agy support is implemented"). **Scoped at a `/util-grill-me` pass, 2026-12-04.**
 
 **Goal:** opening a NEW folder (Open Folder…) lets the operator choose its **agent, profile, model and drive mode** before the first spawn, instead of the project starting on the defaults and being corrected on the picker row afterwards.

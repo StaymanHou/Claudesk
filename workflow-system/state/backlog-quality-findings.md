@@ -451,24 +451,58 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Priority:** low
 - **Status:** pending
 
-# m20-wp1-atomic-insert — 2026-12-04
+# m20-wp2-new-project-sheet — 2026-12-04
 
-*(feature-review-quality on ship commit `94c21e5`, window `94c21e5^..94c21e5`; drive_mode=autopilot. 0 CRITICAL, 0 MAJOR, 2 MINOR, all auto-backlogged.)*
-
-## SURFACE-2026-12-04-QUALITY-INITIAL-SETTINGS-DOC-OVERSTATES-SETTER-PARITY
-- **Source:** feature-review-quality (M20 WP1, MINOR)
-- **Type:** tech-debt (doc)
-- **Summary:** `config_store::InitialSettings`'s rustdoc says every field goes through "the SAME normalization its per-field setter uses". For the agent that is not the whole story: `set_project_agent` RESETS a non-default profile when the new agent lacks the `profiles` cap (M19 WP4 ruling), while the insert REFUSES `agy` + a profile (`check_agent_invariants`). The "send `null` for a hidden line" contract that makes the refusal unreachable lives only in `addProjectIpc.ts`.
-- **Context:** WP2's sheet is the first caller that could hit the difference. A reader trusting the Rust doc could "align" the two paths in either direction.
-- **Suggested action:** one sentence in the `InitialSettings` doc: the agent's reset-the-profile rule is deliberately NOT applied on insert (a draft sends only what it shows, so a mismatch is a caller bug and is refused). Natural to fold into M20 WP2, which touches this seam.
+## SURFACE-2026-12-04-QUALITY-SHEET-ROUTES-ON-PRE-LOAD-RECENTS
+- **Source:** feature-review-quality (M20 WP2, MINOR)
+- **Type:** tech-debt (UX edge)
+- **Summary:** `handleOpenFolder`'s "is it listed?" check reads `recents`, which is `[]` until the mount-time `prune_missing_projects` + `list_projects` resolve, and Open Folder… is enabled meanwhile. Picking an already-listed folder in that window shows the sheet; the operator's choices are then silently dropped (the backend only touches the row, by the §S.2 insert-only design) and the workspace opens with the RECORD's agent.
+- **Context:** the design is right (stale `recents` must never reset a row); the cost is a silently ignored choice with no feedback. A tiny window in practice (the picker's first IPC round trip).
+- **Suggested action:** disable Open Folder… until the first list load lands, or toast when the returned record does not reflect the sent `initial` (the row was already listed).
 - **Priority:** low
 - **Status:** pending
 
-## SURFACE-2026-12-04-QUALITY-ADD-OR-TOUCH-WITH-REDUNDANT-REBIND
-- **Source:** feature-review-quality (M20 WP1, MINOR)
-- **Type:** tech-debt (style)
-- **Summary:** the insert branch of `config_store::add_or_touch_with` builds `let project = Project { … };` then immediately rebinds `let mut project = project;`.
-- **Context:** cosmetic; a reader pauses to look for an intervening use that is not there.
-- **Suggested action:** declare it `let mut project = Project { … };` directly.
+## SURFACE-2026-12-04-QUALITY-AGENT-TIER-GUARD-REPINS-SUBJECT-TOTAL
+- **Source:** feature-review-quality (M20 WP2, MINOR)
+- **Type:** tech-debt (test)
+- **Summary:** `agentTierGuard.test.tsx` "still 6 arms / 12 subjects" re-pins the OFF-guard's TOTAL subject count (`toHaveLength(12)`), duplicating `offInvariantGuard`'s own `toBe(12)`. Every future arm-subject addition must edit both (WP2's first verify-auto run failed on exactly this, unplanned).
+- **Context:** its real intent is "no M19 agent-tier surface became a subject, and still 6 arms".
+- **Suggested action:** assert the intent directly (no subject name is agent-tier; the arm set is exactly 1–6) and drop the hard-coded total.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-04-QUALITY-OPEN-FOLDER-GUARDS-KEYED-ON-LOCAL-NAME
+- **Source:** feature-review-quality (M20 WP2, MINOR)
+- **Type:** tech-debt (test)
+- **Summary:** `announceRow.test.ts`'s two Open Folder… source guards match `/onOpen\(picked,…/`, so `addAndOpen` keeps its parameter named `picked` only to satisfy them: a guard keyed on a local identifier name.
+- **Context:** the behavior they protect (the Open Folder… door is `"no-fire"` with a `null` action) is now asserted behaviorally on live mounts (`pickerOpenFolderLive.test.tsx`, `pickerNewProjectSheetLive.test.tsx`).
+- **Suggested action:** retire the two regex guards (after confirming the live tests fail on each mutant they covered) or re-key them on something rename-proof.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-04-QUALITY-M19-SUBJECT-COUNT-READS-CURRENT
+- **Source:** feature-review-quality (M20 WP2, MINOR)
+- **Type:** tech-debt (doc)
+- **Summary:** `arch/workflow-gate.md`'s M19 section ("The OFF-invariant guard stays at 6 arms / 11 subjects") and `arch/agent-clis.md` ("unchanged: 6 arms / 11 subjects") are present-tense and now read as current, while the same `workflow-gate.md` says "Current truth: 6 arms / 12 subjects".
+- **Context:** both were true at M19; a reader can take them as current. The CLAUDE.md "grep the retracted claim repo-wide" lesson.
+- **Suggested action:** add an "as of M19" qualifier to both (or point them at the current-truth line).
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-04-QUALITY-SHEET-ARIA-MODAL-WITHOUT-FOCUS-TRAP
+- **Source:** feature-review-quality (M20 WP2, MINOR)
+- **Type:** tech-debt (a11y / keyboard)
+- **Summary:** `NewProjectSheet` declares `aria-modal="true"` but does not trap focus: Tab leaves the sheet into the picker behind the backdrop, where keys skip the layer's `stopPropagation` (Enter on a row could open a project with the sheet pending; Esc in the "+" overlay would close overlay and sheet together).
+- **Context:** outcomes are benign (the picker unmounts, nothing is written), and `ConfirmModal` shares the gap, so it is an existing pattern, but the `aria-modal` claim is not honored.
+- **Suggested action:** a small shared focus-trap for the portaled dialogs (sheet + `ConfirmModal`), or `inert` on the picker while a sheet is open (⚠️ jsdom does not enforce `inert`: verify live).
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-04-QUALITY-DRIVE-MODE-SELECT-OPTIONS-TRIPLICATED
+- **Source:** feature-review-quality (M20 WP2, MINOR)
+- **Type:** tech-debt (duplication)
+- **Summary:** the drive-mode `<select>` option markup (unset placeholder + `DRIVE_MODES.map`) now exists three times (`ProjectModelCell.tsx`, `Workspace.tsx`, `NewProjectSheet.tsx`), the profile options (default label + listed names) twice.
+- **Context:** the vocabulary is shared constants already; only the option markup is copied, so drift risk is in labels/ordering.
+- **Suggested action:** a tiny `<DriveModeOptions />` (and `<ProfileOptions />`) component the three surfaces render inside their own `<select>`.
 - **Priority:** low
 - **Status:** pending

@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: M20 WP2 — the new-project sheet
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** Completed 2026-12-04 (finalized)
 **Created:** 2026-12-04
 
 ## Problem Statement
@@ -88,11 +88,41 @@ Picking an **unlisted** folder in Open Folder… today inserts a row with every 
     — NEW at codify: (1) the approved wording (VH4) pinned exactly: title `Open brand-new`, path line = the full path; (2) because VH6 (real keystrokes) was WAIVED, "Esc in the sheet closes only the sheet; the overlay stays open" on the REAL `PickerOverlay` + `ProjectPicker`, with a positive control (the same Esc on `<body>` after the sheet closes DOES dismiss the overlay). Mutation-proven: removing the sheet's key `stopPropagation` turns both Esc tests red; restored by `cp` + shasum.
 
 ## Current Node
-- **Path:** Feature > review-quality
-- **Active scope:** review-quality
+- **Path:** Feature > done (finalized 2026-12-04)
+- **Active scope:** none
 - **Blocked:** none
-- **Unvisited:** review-quality → finalize (milestone exit → product-finalize)
+- **Unvisited:** product-finalize (M20 milestone close)
 - **Open discoveries:** none
+
+## Code-Quality Review — m20-wp2-new-project-sheet (ship `50fd93f`, reviewed 2026-12-04)
+
+### Strengths
+- `newProjectSheetLines.ts` turns every rule into a pure value derived from the row's own funnels (the workflow funnel handed in as a callback), so the sheet and the row it creates cannot disagree, and the component decides nothing.
+- Two layers keep a hidden value from being sent (`applySheetChange` clears it, `sheetToInitial` nulls it anyway), matching the backend's refuse-not-reset; the "hidden line is NEVER sent" test exercises the second layer on its own.
+- `addAndOpen` gives the listed re-pick and the sheet's Open one path, carrying the `"no-fire"` door and record-agent rule over unchanged.
+- The gate-guard work is careful: the sheet is a subject of arm 4 with anti-vacuity, its caller half is tested on a live mount, and the 11 → 12 count moved across every current-truth site in one commit.
+- The live tests drive the real IPC chain; Esc-in-overlay uses the real `PickerOverlay` with a positive control; the CSS pin checks both directions.
+
+### Issues
+**CRITICAL**
+- (none)
+
+**MAJOR**
+- (none)
+
+**MINOR** (all auto-backlogged per drive_mode=autopilot → `backlog-quality-findings.md` `# m20-wp2-new-project-sheet — 2026-12-04`)
+- [`ProjectPicker.handleOpenFolder`] "Listed?" reads `recents` before the first list load; a listed folder picked then shows the sheet and its choices are silently dropped (`SURFACE-2026-12-04-QUALITY-SHEET-ROUTES-ON-PRE-LOAD-RECENTS`).
+- [`agentTierGuard.test.tsx`] re-pins the OFF-guard's subject total (`SURFACE-2026-12-04-QUALITY-AGENT-TIER-GUARD-REPINS-SUBJECT-TOTAL`).
+- [`announceRow.test.ts`] Open Folder… source guards keyed on the local name `picked` (`SURFACE-2026-12-04-QUALITY-OPEN-FOLDER-GUARDS-KEYED-ON-LOCAL-NAME`).
+- [`arch/workflow-gate.md` M19 section, `arch/agent-clis.md`] "6 arms / 11 subjects" reads as current (`SURFACE-2026-12-04-QUALITY-M19-SUBJECT-COUNT-READS-CURRENT`).
+- [`NewProjectSheet.tsx`] `aria-modal` without a focus trap, shared with `ConfirmModal` (`SURFACE-2026-12-04-QUALITY-SHEET-ARIA-MODAL-WITHOUT-FOCUS-TRAP`).
+- [`NewProjectSheet.tsx`] drive-mode / profile option markup copied across surfaces (`SURFACE-2026-12-04-QUALITY-DRIVE-MODE-SELECT-OPTIONS-TRIPLICATED`).
+
+### Assessment
+Well built and a net improvement. A pure line-derivation module taking the funnel as a picker-built callback keeps every gating rule behind its existing funnel without special-casing the funnel guard; the guard was extended as a subject, not an arm; the two Open Folder… paths share one add-and-open path. Tests are pitched at the right levels and mutation-proven. What remains is small: an acknowledged race window, duplicated/name-coupled guards, as-of drift in two arch lines, and copied option markup.
+
+### If you disagree
+Mark a finding `[DISMISSED]` here before `feature-finalize` archives the WIP.
 
 ## Build log (Phase 1, 2026-12-04)
 
@@ -104,6 +134,15 @@ Picking an **unlisted** folder in Open Folder… today inserts a row with every 
   - `addAndOpen(picked, initial)` is shared by the listed re-pick and the sheet's Open; the parameter keeps the name `picked` so `announceRow.test.ts`'s two source guards still pin the one Open Folder… `onOpen` call.
   - `MODEL_HINTS_ID` exported from `ProjectModelCell.tsx` so the sheet's model field uses the shared datalist.
 - **Mutation proofs (each alone, landed in executable code, GREEN before, restored by `cp` + shasum):** M1 derivation `if (true)` for the drive-mode line → 9 red incl. both arm-4 sheet tests; M2 picker closure gate `true` → the live gate-OFF test red, `offInvariantGuard` green (the machine/caller split, as designed); M3 `sheetToInitial` sends a hidden profile → red; M4 listed pick shows the sheet → `pickerOpenFolderLive` red; M5 unlisted skips the sheet → 11 red; M6 sheet renders all four lines regardless → 4 red; M7 sheet's key `stopPropagation` removed → the Esc-reaches-document test red; M8 a renamed class → both CSS directions red.
+
+## Retrospect
+- **What changed in our understanding:** the design's "the derivation calls `isWorkflowApplicable` with the host from the host funnel" could not be written as stated: the funnel guard pins every call site's host and agent to seam calls and forbids passing the picker's raw `gateOn` anywhere. The workable shape is the `cellLines` one, the derivation takes the funnel's output, here as a picker-built callback because the draft's profile and agent change it. Also, the OFF-guard's subject total is pinned TWICE (`offInvariantGuard` and M19's `agentTierGuard`); the plan knew only the first.
+- **Assumptions that held:** WP1's atomic insert-only write was enough for the sheet to need no other backend change; the sheet could derive every line from the row's existing funnels; the arm-4 subject + live caller test split the MACHINE/CALLER proof exactly (the always-ON-gate mutant turned only the live test red); no spawn/env mechanics changed, so no installed-build WP.
+- **Assumptions that were wrong:** the module name `newProjectSheet.ts` (case-collides with `NewProjectSheet.tsx` on macOS: the trap was already in memory and still hit); a picker toast for an add error (it would sit behind the sheet's backdrop); that `applySheetAgentSwitch` alone covers the reset (a profile change hides the drive mode too).
+- **Approach delta:** one phase as planned. Deviations, all recorded in the build log and arch §S.3's as-built note: the renamed module, the callback funnel with a stored-form agent in the draft, `applySheetChange` for every edit, the in-sheet error, `addAndOpen` shared with the re-pick. Live verify-self ran from the orchestrator (the bridge is not exposed to subagents) and reached the sheet by setting the picker's state, the native dialog being undrivable. VH6 (real keystrokes) was WAIVED by the operator; verify-codify added the real-`PickerOverlay` Esc test in its place.
+
+**Closure (requester = operator, closure notice for self-record):**
+> **Feature complete:** M20 WP2, the new-project sheet, has shipped. Open Folder… on a folder not yet in the list now asks for its agent, profile, model and drive mode (Enter = the defaults) before the first spawn, and writes them once with the insert. See it with `pnpm tauri:dev` → Open Folder… → any unlisted folder.
 
 ## Discoveries
 <!-- Format: [SURFACED-<date>] <target node> — <summary>

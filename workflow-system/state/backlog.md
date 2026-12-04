@@ -715,11 +715,11 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)* — incl. SURFACE-2026-12-03-QUALITY-HOOK-INSTALL-ERROR-HAS-NO-SUBSCRIBER: operator ruling at the M19 close (2026-12-03): **leave backlogged** (not fixed before M20)
 - **Pickup shape:** the MAJOR is a small task (a buffered install-error state + a toast, or a status-log line plus a doc fix), and covers the CC path too; the MINORs are one-line doc or test polish.
 
-## Code-quality findings — m20-wp1-atomic-insert (2026-12-04)
+## Code-quality findings — m20-wp2-new-project-sheet (2026-12-04)
 
-- **Pointer:** **2 MINOR** from the review of `94c21e5` (0 CRITICAL, 0 MAJOR): the `InitialSettings` rustdoc overstates parity with the per-field agent setter (insert REFUSES `agy` + profile where the setter RESETS it; the null-for-hidden-lines contract is written only TS-side), and a redundant `let mut project = project;` rebind in `add_or_touch_with`.
+- **Pointer:** **6 MINOR** from the review of `50fd93f` (0 CRITICAL, 0 MAJOR): Open Folder… routes on a pre-load empty `recents` (a listed folder picked in the first round trip shows the sheet and its choices are silently ignored); `agentTierGuard` re-pins the OFF-guard's subject total; the Open Folder… source guards are keyed on the local name `picked`; two M19 arch lines still read "11 subjects" as current; the sheet claims `aria-modal` without a focus trap (shared with `ConfirmModal`); drive-mode/profile `<select>` options copied across 3/2 surfaces.
 
-  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m20-wp1-atomic-insert — 2026-12-04`.
+  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m20-wp2-new-project-sheet — 2026-12-04`.
 - **Priority:** low (all)
 - **Status:** pending
-- **Pickup shape:** two one-line edits in `config_store/mod.rs`; natural to fold into M20 WP2, which touches the same seam.
+- **Pickup shape:** each is a small, independent edit; the doc qualifier and the guard re-pin are one-liners; the focus trap wants a live check (jsdom ignores `inert`).

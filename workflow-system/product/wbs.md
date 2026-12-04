@@ -1,7 +1,7 @@
 ---
 stage: wbs
 state: complete
-updated: 2026-12-04  # WP1 shipped (94c21e5)
+updated: 2026-12-04  # WP1 shipped (94c21e5); WP2 shipped (50fd93f) — all WPs done
 ---
 
 # WBS — Milestone 20: choose a new project's settings when it is first opened
@@ -40,23 +40,23 @@ updated: 2026-12-04  # WP1 shipped (94c21e5)
 
 ---
 
-### WP2: The new-project sheet
+### WP2: The new-project sheet ✅ SHIPPED 2026-12-04 (commit 50fd93f)
 **Description:** route an **unlisted** folder from Open Folder… through a modal sheet (agent, profile, model, drive mode; Cancel / Open; Enter = Open on the defaults) whose lines derive from the row's own funnels, and register its drive-mode line as arm 4's new subject (§S.1, §S.3, §S.4).
 **Milestone:** M20
 **Dependencies:** WP1
 **Size:** M
 **Tasks:**
-- [ ] 2.1 `newProjectSheetLines(draft, ctx)`: a pure derivation over `agentLineFor`, `agentCaps`, `isWorkflowApplicable` (host from the same host input a local row uses, never a `"local"` literal at the call site), giving each line's presence and options in agent-first order. Plus `applySheetAgentSwitch(draft, to)`, which resets the dependents the new agent hides, and `sheetToInitial(draft, lines)`, which sends `null` for every hidden line. Unit tests cover:
+- [x] 2.1 `newProjectSheetLines(draft, ctx)`: a pure derivation over `agentLineFor`, `agentCaps`, `isWorkflowApplicable` (host from the same host input a local row uses, never a `"local"` literal at the call site), giving each line's presence and options in agent-first order. Plus `applySheetAgentSwitch(draft, to)`, which resets the dependents the new agent hides, and `sheetToInitial(draft, lines)`, which sends `null` for every hidden line. Unit tests cover:
   - `agy` hides profile, model and drive mode;
   - a non-default profile hides the drive mode;
   - gate OFF hides the drive mode;
   - only Claude available → no agent line;
   - a hidden value is never sent.
-- [ ] 2.2 `NewProjectSheet` component: a modal portaled into a fixed `.picker-dialog-layer`; native `<select>`s for agent, profile and drive mode; a free text model field (`normalizeModelValue`, not validated); initial focus on **Open**; Enter submits (including from the model field); Esc = Cancel. Inputs come from the picker's once-per-mount reads (agent availability, profile list without `NEW_PROFILE_OPTION`, the gate). Dark only, styles copied from existing classes.
-- [ ] 2.3 `handleOpenFolder` routing: a listed path (exact `project_path` equality against `recents`) takes today's path unchanged; an unlisted path opens the sheet. Cancel writes and adds nothing. Open calls `addProject(path, sheetToInitial(…))`, folds the record into `recents`, then `onOpen(path, null, "no-fire", draft.agent)`. An IPC error shows the existing error toast and leaves the sheet open.
-- [ ] 2.4 Gate guard: add the `"4 ROW-CELL/newProjectSheetLines"` subject to `armSubjects` (gate OFF → no drive-mode line; anti-vacuity: gate ON + default profile + Claude → the line exists). Update the subject count in `arch.md`'s load-bearing line (11 → 12) in the same commit. Add a render test of the real sheet with the gate OFF (the CALLER half). Mutation-prove the derivation subject and the render test individually.
-- [ ] 2.5 CSS both directions: every class the sheet emits is styled, and no sheet style is dead (the picker-cell precedent).
-- [ ] 2.6 Live verify-self on `pnpm tauri:dev` with scratch folders: the sheet appears for an unlisted folder and not for a listed one. Cancel adds no row (compare row sets, never a shasum across a launch). Open writes the chosen values (read `projects.json`) and the spawn carries them (pane footer / `ps` argv for the model; the drive-mode hook line). An `agy` pick spawns `agy` with no profile/model/drive-mode env. ⚠️ The native folder dialog and real Enter/Esc keystrokes are the operator's checks (the agent cannot send real keystrokes); everything else is the agent's.
+- [x] 2.2 `NewProjectSheet` component: a modal portaled into a fixed `.picker-dialog-layer`; native `<select>`s for agent, profile and drive mode; a free text model field (`normalizeModelValue`, not validated); initial focus on **Open**; Enter submits (including from the model field); Esc = Cancel. Inputs come from the picker's once-per-mount reads (agent availability, profile list without `NEW_PROFILE_OPTION`, the gate). Dark only, styles copied from existing classes.
+- [x] 2.3 `handleOpenFolder` routing: a listed path (exact `project_path` equality against `recents`) takes today's path unchanged; an unlisted path opens the sheet. Cancel writes and adds nothing. Open calls `addProject(path, sheetToInitial(…))`, folds the record into `recents`, then `onOpen(path, null, "no-fire", draft.agent)`. An IPC error shows the existing error toast and leaves the sheet open.
+- [x] 2.4 Gate guard: add the `"4 ROW-CELL/newProjectSheetLines"` subject to `armSubjects` (gate OFF → no drive-mode line; anti-vacuity: gate ON + default profile + Claude → the line exists). Update the subject count in `arch.md`'s load-bearing line (11 → 12) in the same commit. Add a render test of the real sheet with the gate OFF (the CALLER half). Mutation-prove the derivation subject and the render test individually.
+- [x] 2.5 CSS both directions: every class the sheet emits is styled, and no sheet style is dead (the picker-cell precedent).
+- [x] 2.6 Live verify-self on `pnpm tauri:dev` with scratch folders: the sheet appears for an unlisted folder and not for a listed one. Cancel adds no row (compare row sets, never a shasum across a launch). Open writes the chosen values (read `projects.json`) and the spawn carries them (pane footer / `ps` argv for the model; the drive-mode hook line). An `agy` pick spawns `agy` with no profile/model/drive-mode env. ⚠️ The native folder dialog and real Enter/Esc keystrokes are the operator's checks (the agent cannot send real keystrokes); everything else is the agent's.
 
 **WP2 exit = milestone exit.** There is no separate installed-build WP: M20 changes no PATH, env or spawn mechanics (it hands the existing spawn the values it already reads), so dev-vs-installed parity is not at risk. The installed build is checked at the next `/release` as an ordinary smoke test, not as an acceptance gate. ⚠️ Flag this if a WP2 change ends up touching spawn or env after all: that would bring back the installed-build WP.
 

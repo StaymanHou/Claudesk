@@ -516,7 +516,7 @@ this section rather than to add one.
 
 The unclean-exit flag is reused unchanged (still through `key_for()`). `agy` gets **only** the first signal, delivered as `--conversation=<id>` from the **exact** canonical-path key in `~/.gemini/antigravity-cli/cache/last_conversations.json`. ⚠️ Never `agy -c`: WP1 P3 showed it falls back to an ancestor directory's conversation. The `.session.md` signal does not exist for `agy`, and `announce_actions` consults `agent_caps`. The picker gains an agent line (a native `<select>`, closed set, shown only when `agy` is available, delivered with the list payload, never per-row IPC). → [agent-clis](agent-clis.md) §D, §G.
 
-## M20 — the new-project sheet (designed 2026-12-04, not built)
+## M20 — the new-project sheet (designed 2026-12-04; built 2026-12-04, WP1 `94c21e5` + WP2 `50fd93f`)
 
 **Scope (roadmap → Milestone 20, operator ruling at the 2026-12-04 grilling):** picking an **unlisted**
 folder in **Open Folder…** shows a small sheet with the row's spawn-time settings (agent, profile,
@@ -591,6 +591,16 @@ Open Folder… ─▶ native dialog ─▶ picked path
   inside the model field submits; Esc = Cancel. Dark only, styles copied from existing tokens (there
   is no CSS custom-property layer).
 
+- **⚙️ As built (WP2, 2026-12-04, `50fd93f`)** (where this differs from the design text above, this wins):
+  - The pure module is **`components/picker/newProjectSheetLines.ts`** (`newProjectSheet.ts` collides case-insensitively with `NewProjectSheet.tsx` on macOS). Exports: `SheetDraft`, `SheetContext`, `freshSheetDraft`, `newProjectSheetLines` (returns `order` = the present lines, agent first, plus `agentOptions` / `profileNames`), `applySheetChange`, `sheetToInitial`, `sheetFolderName`.
+  - ⚠️ **The funnel is a CALLBACK, not the raw gate + host.** `SheetContext.workflowApplicable(profile, storedAgent)` is built in `ProjectPicker` as `isWorkflowApplicable(gateOn, profile, hostSubstrateFor(path, hostMap), readAgent(agent))`: `workflowApplicableGuard.test.ts` requires every funnel call's host from a seam call and agent from `readAgent(`, and forbids reading the picker's `gateOn` binding except as the funnel's first argument. The `cellLines` precedent (a derivation takes the funnel's OUTPUT). So the draft holds the agent in its **stored** form (`null` = Claude Code).
+  - `applySheetAgentSwitch` became **`applySheetChange(draft, change, ctx)`**: EVERY edit clears what it hides (an `agy` switch clears profile, model, drive mode; a non-default profile clears the drive mode). Switching back restores nothing.
+  - **An `add_project` error shows INSIDE the sheet** (`new-project-sheet-error`, the sheet stays open, Open re-enables), not as the picker toast, which would sit behind the backdrop (operator-approved at verify-human).
+  - `ProjectPicker`: `pendingNewProject` state; the listed re-pick and the sheet's Open share **`addAndOpen(picked, initial)`** (one `"no-fire"` door, record-agent `onOpen`). The parameter keeps the name `picked` for `announceRow.test.ts`'s Open Folder… source guards.
+  - Title **"Open <folder name>"** with the full path under it; profile line present for any agent with the `profiles` cap even when only `default` is listed; drafts start as a fresh row (all four `null`), so Enter on an untouched sheet writes what the pre-M20 Open Folder… wrote (all operator-approved).
+  - Every pointer and key event stops at the sheet's layer, so a document-level Esc (the "+" overlay's) never sees an Esc meant for the sheet (pinned on the real `PickerOverlay`, with a positive control).
+  - Pinned by `newProjectSheetLines.test.ts`, `pickerNewProjectSheetLive.test.tsx` (the consuming surface, Open Folder… → `add_project` → `onOpen`, gate OFF/ON as the caller half), `newProjectSheetCss.test.ts` (both directions) and `pickerOpenFolderLive.test.tsx` (listed → no sheet).
+
 ### §S.4 The gate guard: arm 4 gains a subject, NOT a seventh arm
 
 The sheet's drive-mode line is a new gated surface. It registers nothing (no panel, menu id or chord)
@@ -601,6 +611,7 @@ the line exists). That makes **12 subjects across 6 arms**: update `armSubjects`
 `arch.md`'s load-bearing line in the same change.
 - ⚠️ The derivation guard proves the MACHINE; a **render test of the real sheet** with the gate OFF
   proves the CALLER (the codebase's most-repeated defect shape).
+- **⚙️ As built (WP2):** `offInvariantGuard.test.ts` owns `"4 ROW-CELL/newProjectSheetLines"` (OFF title "renders no workflow line on the OFF-state new-project sheet" over every agent × profile × drive mode, plus the gate-DERIVED anti-vacuity), with the REAL funnel bound in a module-scope `sheetCtx`. The CALLER half is `pickerNewProjectSheetLive.test.tsx` "the sheet's drive-mode line follows the gate". Mutation-proven separately: a derivation ignoring the gate turns the guard red; the picker passing an always-ON gate turns ONLY the live test red. `agentTierGuard.test.tsx`'s second pin of the total moved 11 → 12 with it.
 
 ### §S.5 What M20 does not change
 
