@@ -340,7 +340,8 @@ real chronology.
 
 ## pnpm tauri build
 
-- **Last:** 165s (2026-12-03, /release v0.11.0: cargo clean removed 165684 files / 64.4 GiB + cold build, timed together; Apple-signed + minisign-signed; notarization a separate notarytool round-trip, not counted; the first submit failed on a locked screen and was retried)
+- **Last:** 110s (2026-12-04, /release v0.11.1: cargo clean removed 4667 files / 1.7 GiB + cold build, timed together; Apple-signed + minisign-signed; notarization a separate notarytool round-trip, not counted; a first cut as v0.12.0 built in 112s after removing 13.4 GiB, then was re-versioned to 0.11.1 before publishing)
+- **Prior:** 165s (2026-12-03, /release v0.11.0: cargo clean removed 165684 files / 64.4 GiB + cold build, timed together; Apple-signed + minisign-signed; notarization a separate notarytool round-trip, not counted; the first submit failed on a locked screen and was retried)
 - **Prior:** 246s (2026-11-27, /release v0.10.1: cargo clean removed 96919 files / 40.8 GiB in 9s + cold build, Apple-signed + minisign-signed; notarization a separate 27s notarytool round-trip, not counted; slowest cold build yet, still well inside the 600000 timeout)
 - **Prior:** 154s (2026-11-20, /release v0.10.0: cargo clean + cold build, Apple-signed + minisign-signed; notarization a separate notarytool round-trip, not counted; first release on Xcode 27.2 + CLT 27.2)
 - **Prior:** 129s (2026-11-17, /release v0.9.0: cargo clean removed 243573 files / 85.7 GiB + cold build, Apple-signed + minisign-signed; notarization a separate notarytool round-trip, not counted)
