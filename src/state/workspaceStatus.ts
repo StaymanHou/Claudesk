@@ -256,6 +256,30 @@ export function applyStatusUpdate(
   };
 }
 
+/** The backend command a late-mounting surface reads once: `workspace_status_snapshot`. */
+export const WORKSPACE_STATUS_SNAPSHOT_COMMAND = "workspace_status_snapshot";
+
+/**
+ * Pure reducer: fold the backend's `workspace_status_snapshot` (every open workspace's current
+ * view) into a map a late-mounting surface began folding live events into AFTER subscribing
+ * (2026-12-15: the PiP mounts long after the workspaces' last events, so quiet states read grey).
+ *
+ * ⚠️ A snapshot entry fills ONLY a workspace the map does not hold yet. The surface subscribes
+ * first and fetches second, so a workspace already in the map got a live event since
+ * subscribing, which is as new as the snapshot or newer (the snapshot reply can arrive after a
+ * live event emitted after it was read). The map must start empty at subscribe for this to hold.
+ */
+export function applyStatusSnapshot(
+  map: WorkspaceStatusMap,
+  snapshot: readonly WorkspaceStatusUpdate[],
+): WorkspaceStatusMap {
+  let next = map;
+  for (const update of snapshot) {
+    if (!(update.workspace_id in next)) next = applyStatusUpdate(next, update);
+  }
+  return next;
+}
+
 /**
  * The state to render for a workspace id: its last observed state, or `unknown`
  * if no event has been observed for it yet. This is where the honest default

@@ -336,6 +336,21 @@ pub fn workspace_status_promote(
     Ok(true)
 }
 
+/// What every surface should show right now, for each open workspace with a record
+/// ([`WorkspaceRegistry::snapshot`]). A surface that mounts late (the PiP webview: built on its
+/// first show, reloaded if its WebKit process dies) folds this once after subscribing to
+/// [`STATUS_EVENT`], so it agrees with the surfaces that saw every event (2026-12-15). Read-only:
+/// one short lock, no emit, nothing waits (`sync_commands_do_not_block`).
+#[tauri::command]
+pub fn workspace_status_snapshot(
+    registry: State<'_, SharedRegistry>,
+) -> Result<Vec<super::WorkspaceStatusUpdate>, String> {
+    Ok(registry
+        .lock()
+        .map_err(|_| "workspace registry lock poisoned".to_string())?
+        .snapshot())
+}
+
 /// Clear every live display overlay at once (M16.5 WP4). The frontend calls this when the
 /// M10.9 workflow gate turns OFF. Returns how many workspaces were cleared.
 #[tauri::command]

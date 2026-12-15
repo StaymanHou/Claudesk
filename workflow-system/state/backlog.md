@@ -723,3 +723,13 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Priority:** low (all)
 - **Status:** deferred — carry to next cycle *(M20 close, 2026-12-04)*
 - **Pickup shape:** each is a small, independent edit; the guard re-pin is a one-liner; the focus trap wants a live check (jsdom ignores `inert`).
+
+## SURFACE-2026-12-15-XTERMPANE-SPREAD-DEPS-LINT-WARNING
+- **Source:** task:act (pip-status-snapshot-on-mount)
+- **Target level:** task
+- **Type:** tech-debt
+- **Summary:** `pnpm lint` prints one warning on every run: `XtermPane.tsx` spawn effect, "React Hook useEffect has a spread element in its dependency array" (`react-hooks/exhaustive-deps`). The `eslint-disable-next-line` sits on the `}, [` line, but the rule reports on the `...spawnTriggerDeps(...)` line below it, so the disable covers nothing.
+- **Context:** Present since `92aea81` (M19 WP3, 2026-12-02). Not fatal (`eslint .` has no `--max-warnings 0`), but a standing warning trains readers to skip lint output, and the comment claims a suppression that is not in effect.
+- **Suggested action:** Move the disable to the line the rule reports on (or use a block `eslint-disable`/`enable` pair around the dep array), then confirm `pnpm lint` prints 0 problems. Consider `--max-warnings 0` on `lint` so a new warning fails the gate.
+- **Priority:** low
+- **Status:** pending

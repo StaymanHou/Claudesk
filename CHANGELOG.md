@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-15
+
+- **Task closed:** The PiP no longer shows a grey dot while the main window shows a workspace as running, in the background or awaiting input: on mount it reads every open workspace's current status from the backend (`workspace_status_snapshot`) instead of waiting for each workspace's next hook event.
+
 ## 2026-12-04
 
 - **Feature shipped:** M20 WP1 lets `add_project` take the new-project sheet's chosen agent, profile, model and drive mode as one atomic insert, applied only when the folder is not listed yet, normalized exactly like the picker row's setters and checked against the agent rules before anything is written, so a refused choice writes nothing and a re-picked folder keeps its own settings.

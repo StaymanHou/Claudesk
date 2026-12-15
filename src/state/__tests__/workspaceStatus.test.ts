@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  applyStatusSnapshot,
   applyStatusUpdate,
   displayStateFor,
   emptyStatusMap,
@@ -245,6 +246,49 @@ describe("applyStatusUpdate", () => {
     expect(snippetFor(map, "ws-1")).toBe("May I run this command?");
     map = applyStatusUpdate(map, { workspace_id: "ws-1", state: "idle" });
     expect(snippetFor(map, "ws-1")).toBeUndefined();
+  });
+});
+
+describe("applyStatusSnapshot (late-mounting surface, 2026-12-15)", () => {
+  const running: WorkspaceStatusUpdate = {
+    workspace_id: "ws-a",
+    state: "running",
+  };
+  const background: WorkspaceStatusUpdate = {
+    workspace_id: "ws-b",
+    state: "background_work",
+  };
+
+  it("fills every workspace the map does not hold yet, overlay included", () => {
+    const paused: WorkspaceStatusUpdate = {
+      workspace_id: "ws-c",
+      state: "idle",
+      attention: "verify_human",
+    };
+    const map = applyStatusSnapshot(emptyStatusMap, [
+      running,
+      background,
+      paused,
+    ]);
+    expect(stateFor(map, "ws-a")).toBe("running");
+    expect(stateFor(map, "ws-b")).toBe("background_work");
+    expect(displayStateFor(map, "ws-c")).toBe("awaiting_input");
+  });
+
+  it("never overwrites a workspace a live event already set", () => {
+    // The live Stop landed after the snapshot was read; the stale `running` must not win.
+    const live = applyStatusUpdate(emptyStatusMap, {
+      workspace_id: "ws-a",
+      state: "idle",
+    });
+    const map = applyStatusSnapshot(live, [running, background]);
+    expect(stateFor(map, "ws-a")).toBe("idle");
+    expect(stateFor(map, "ws-b")).toBe("background_work");
+  });
+
+  it("an empty snapshot changes nothing", () => {
+    const live = applyStatusUpdate(emptyStatusMap, running);
+    expect(applyStatusSnapshot(live, [])).toBe(live);
   });
 });
 

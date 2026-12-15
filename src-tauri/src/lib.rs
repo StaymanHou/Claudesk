@@ -728,6 +728,7 @@ pub fn run() {
             status_broadcaster::commands::workspace_deregister,
             status_broadcaster::commands::workspace_status_promote,
             status_broadcaster::commands::workspace_status_clear_attention,
+            status_broadcaster::commands::workspace_status_snapshot,
             // QoL-WP0: start/stop a per-workspace filesystem watcher. The frontend
             // invokes start on workspace-open (alongside workspace_register) and stop
             // on close; the watcher emits debounced, gitignore-filtered `fs-change`

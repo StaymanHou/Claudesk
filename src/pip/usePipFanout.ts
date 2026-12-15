@@ -11,7 +11,9 @@
 // Pure derivation is `derivePipFrame` (pipFrame.ts, vitest-pinned); this hook is the
 // listen/emit wiring (NOT unit-tested — runtime-bound, same posture as
 // useWorkspaceStatus's subscribe). STATUS is NOT fanned out here — the backend already
-// broadcasts `workspace-status` to all webviews incl. the PiP.
+// broadcasts `workspace-status` to all webviews incl. the PiP, and the PiP reads the backend's
+// `workspace_status_snapshot` once on subscribe for the events it mounted too late to see
+// (2026-12-15; see Pip.tsx).
 
 import { useEffect, useRef } from "react";
 import { emitTo } from "@tauri-apps/api/event";

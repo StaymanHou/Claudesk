@@ -820,6 +820,19 @@ impl WorkspaceRegistry {
             .map(|e| overlay_update(&e.update, e.attention, e.link.clone()))
     }
 
+    /// [`current_view`](Self::current_view) of EVERY workspace with a record, for a surface that
+    /// mounts after the events it would have folded (2026-12-15). The PiP webview is built on its
+    /// first show, and WebKit reloads it if its process dies, so its event-folded map starts empty
+    /// long after the workspaces' last events: a quiet state (a long tool call, background work,
+    /// a pending question) read as Unknown grey until the next event. A workspace with no record
+    /// yet is absent, which leaves it Unknown, the same honest default.
+    pub fn snapshot(&self) -> Vec<WorkspaceStatusUpdate> {
+        self.last_emitted
+            .keys()
+            .filter_map(|id| self.current_view(id))
+            .collect()
+    }
+
     /// The live link overlay of `workspace_id`, if any (M17 WP4). The drain stamps it onto every
     /// hook-derived update it emits for that workspace.
     pub fn link_of(&self, workspace_id: &str) -> Option<LinkOverlay> {
@@ -3097,6 +3110,31 @@ mod tests {
             serde_json::to_value(&shown).unwrap()["attention"],
             serde_json::json!("verify_human")
         );
+    }
+
+    #[test]
+    fn snapshot_is_every_recorded_workspace_current_view_and_nothing_else() {
+        let (mut reg, _) = registry_after_stop(100);
+        // A second open workspace with no event yet: absent, so a late surface keeps it Unknown.
+        reg.register(
+            Path::new("/nonexistent-snapshot"),
+            "ws-2".to_string(),
+            crate::agent::Agent::Claude,
+        );
+        reg.promote("ws-1", 100, Attention::VerifyHuman)
+            .expect("the named Stop is still the latest event");
+
+        let snap = reg.snapshot();
+        // Exactly the current view: the overlay is on and the turn markers are cleared, so a late
+        // surface folding it shows what the others show and never reads a second turn end.
+        assert_eq!(snap, vec![reg.current_view("ws-1").unwrap()]);
+        assert_eq!(snap[0].attention, Some(Attention::VerifyHuman));
+        assert_eq!(snap[0].is_turn_end, None);
+        assert_eq!(snap[0].is_turn_start, None);
+
+        // A closed workspace leaves the snapshot with its record.
+        reg.deregister(&std::env::temp_dir());
+        assert_eq!(reg.snapshot(), vec![]);
     }
 
     #[test]

@@ -33,12 +33,14 @@ import { useTauriListen } from "../useTauriListen";
 import { invoke } from "@tauri-apps/api/core";
 import { WorkspaceStatusIndicator } from "../components/workspace/WorkspaceStatusIndicator";
 import {
+  applyStatusSnapshot,
   applyStatusUpdate,
   emptyStatusMap,
   snippetFor,
   displayStateFor,
   linkFor,
   WORKSPACE_STATUS_EVENT,
+  WORKSPACE_STATUS_SNAPSHOT_COMMAND,
   type WorkspaceStatusMap,
   type WorkspaceStatusUpdate,
 } from "../state/workspaceStatus";
@@ -93,9 +95,30 @@ export function Pip() {
   );
 
   // Subscribe to the same workspace-status broadcast the filmstrip reads (the backend
-  // emits to ALL webviews). Honest `unknown` until a workspace's first event.
-  useTauriListen<WorkspaceStatusUpdate>(WORKSPACE_STATUS_EVENT, (event) =>
-    setStatusMap((map) => applyStatusUpdate(map, event.payload)),
+  // emits to ALL webviews), THEN fold the backend's snapshot once. This webview mounts long
+  // after the workspaces' last events (built on the panel's first show; reloaded if WebKit's
+  // process dies), so without the snapshot a quiet workspace (a long tool call, background work,
+  // a pending question) read grey until its next event while the filmstrip showed its real
+  // color (2026-12-15). Subscribe-first leaves no gap; `applyStatusSnapshot` never overwrites a
+  // workspace a live event already set. Honest `unknown` for a workspace with no record yet.
+  useTauriListen<WorkspaceStatusUpdate>(
+    WORKSPACE_STATUS_EVENT,
+    (event) => setStatusMap((map) => applyStatusUpdate(map, event.payload)),
+    () => {
+      void invoke<WorkspaceStatusUpdate[]>(WORKSPACE_STATUS_SNAPSHOT_COMMAND)
+        .then((snapshot) => {
+          // Checked BEFORE the updater: a non-list reply throwing inside setStatusMap would
+          // unmount the whole panel (blank PiP), which is worse than the grey dot this fixes.
+          if (!Array.isArray(snapshot)) {
+            throw new Error(`not a list: ${JSON.stringify(snapshot)}`);
+          }
+          setStatusMap((map) => applyStatusSnapshot(map, snapshot));
+        })
+        .catch((err) => {
+          // Surfaced, never swallowed: a missing snapshot is the grey-dot bug coming back.
+          console.error("[claudesk] workspace_status_snapshot failed:", err);
+        });
+    },
   );
 
   // WP4 — subscribe to the active layout (backend `pip-layout` broadcast). coerce so a
