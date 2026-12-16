@@ -23,6 +23,13 @@ printf %s '{"hook_event_name":"Notification","session_id":"probe","cwd":"<worksp
 - **Deterministic:** the exact event, cwd and origin. It is the real script and the real drain (not a
   mock), and it takes milliseconds.
 - **Not a substitute** for one real CC turn when the question is what CC itself sends (`cc-hook-event-facts`).
+- **A late-mounted PiP check (2026-12-15) needs the PiP NOT built before the event.** The PiP webview is
+  built on its first show, and a dev `settings.json` with `"pip_mode": "on"` builds it the moment the
+  first workspace opens. Copy the settings aside, set `"off"` BEFORE launch, open the workspace, fire the
+  event, confirm `manage_window list` has no `pip`, then `invoke('pip_set_mode', {mode:'on'})`
+  fire-and-forget (the bridge reports a timeout but the call lands). Decisive: the PiP dot matches main
+  AND `awk '$1 >= <summon ms>' status-channel.log | grep -c resolved=<ws-id>` is 0, so only the
+  `workspace_status_snapshot` handshake can have supplied the color.
 
 Related: [[cc-hook-capture-beats-docs]], [[mcp-bridge-seed-held-workspace-status-via-fiber]] (that one
 fakes the MAP; this one drives the real channel).
