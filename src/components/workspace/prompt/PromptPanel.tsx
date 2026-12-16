@@ -22,6 +22,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CodeMirror from "@uiw/react-codemirror";
+import type { EditorView } from "@codemirror/view";
 import { editorDarkTheme } from "../editor/theme";
 import { promptExtensions } from "./promptExtensions";
 import { loadPromptFontSize, savePromptFontSize } from "./promptFontZoom";
@@ -89,6 +90,20 @@ interface PromptPanelProps {
    * as "sent". Read through a ref at failure time (the injection settles after the click).
    */
   onSendFailure?: (toast: string) => void;
+  /**
+   * ⌘⇧O focus request (companion inbox 2026-12-15) — a counter the host bumps on every ⌘⇧O.
+   * Each bump focuses the editor and puts the caret at the END of the draft, whether or not the
+   * panel was already front.
+   *
+   * ⚠️ WHY A COUNTER AND NOT A REGISTERED `focus()` CALLBACK (contrast `onRegisterSend`): when
+   * the panel is NOT yet front, its slot is `display:none` at keydown time, and focusing a hidden
+   * element is a silent no-op. A prop change is read by an effect that runs AFTER the commit that
+   * shows the slot, so "already front" and "becoming front" share one path.
+   *
+   * ⚠️ `autoFocus` alone cannot do this: `@uiw/react-codemirror` focuses only when `autoFocus`
+   * CHANGES to true, so an already-front panel never refocuses.
+   */
+  focusRequest?: number;
 }
 
 export function PromptPanel({
@@ -99,6 +114,7 @@ export function PromptPanel({
   ccSessionId,
   onRegisterSend,
   onSendFailure,
+  focusRequest = 0,
 }: PromptPanelProps) {
   // Seeded from the project's persisted draft (P3.1). Lazy initializer so the read happens
   // once at mount rather than on every render.
@@ -231,6 +247,25 @@ export function PromptPanel({
       runPlanRef.current(planPanelChange(pendingRef.current, panelFront));
     }
   }, [panelFront]);
+
+  // ⌘⇧O — focus the editor, caret at the end of the draft. `view` is STATE (not a ref) so the
+  // effect re-runs when the lazily-loaded panel first creates its view: a ⌘⇧O that arrives
+  // before the chunk loads still lands once the editor exists. `0` means "never requested", so
+  // a plain mount or a tab click (which only `autoFocus` handles) never moves the caret.
+  //
+  // ⚠️ ONE FOCUS PER REQUEST. `handledRef` records the last request acted on, so a later
+  // `visible`/`panelFront` change (a tab click, a workspace switch) never replays an old ⌘⇧O and
+  // yanks the caret to the end. A request is held back only while the view does not exist yet.
+  const [view, setView] = useState<EditorView | null>(null);
+  const handledRef = useRef(0);
+  useEffect(() => {
+    if (focusRequest === handledRef.current || !view) return;
+    handledRef.current = focusRequest;
+    if (!visible || !panelFront) return;
+    view.focus();
+    const end = view.state.doc.length;
+    view.dispatch({ selection: { anchor: end }, scrollIntoView: true });
+  }, [focusRequest, view, visible, panelFront]);
 
   // Flush whatever is pending when the panel goes away, so the window between the last
   // keystroke and the debounce timer is not a hole.
@@ -420,6 +455,7 @@ export function PromptPanel({
         // Autofocus only when this panel is actually the one in front of the operator, so
         // a background workspace never steals the caret.
         autoFocus={visible && panelFront}
+        onCreateEditor={setView}
         data-testid="prompt-editor"
       />
       {/* F-a WP4 Phase 3 — recover a sent draft. ⚠️ MINIMAL BY MANDATE (WBS task 4.4: "the ring

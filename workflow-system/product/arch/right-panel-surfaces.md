@@ -12,6 +12,12 @@ The per-workspace right half: **Docs (gated) · Prompt · Editor · Diff · Term
 > Docs (*where is this project?*) and Prompt (*what am I asking for?*) are orientation surfaces and
 > lead; Editor/Diff/Terminal (*how do I change it?*) follow. Re-ordering by feature similarity or
 > frequency would reverse a ratified operator decision.
+> ⚙️ **⌘⇧O ALWAYS focuses the Prompt editor, caret at the END of the draft** (2026-12-15, companion
+> inbox request), including when the panel is already front. `autoFocus` cannot do it (it fires only on
+> a false → true change), so the host bumps a `focusRequest` counter on every ⌘⇧O and `PromptPanel`
+> acts on each new value ONCE, after the commit that shows the slot. A counter, not a registered
+> `focus()` callback: the slot is still `display:none` at keydown time when the panel is becoming front.
+> Tab clicks and the other panel chords do not move the caret.
 
 ## Editor, Diff & Terminal (as-built)
 

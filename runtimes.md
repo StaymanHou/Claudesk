@@ -31,7 +31,8 @@ real chronology.
 
 ## pnpm verify:auto
 
-- **Last:** 95s (2026-12-15, pip-status-snapshot-on-mount task act (full), EXIT=0 on the 3rd run; the 1st, 11s, EXIT=1 at prettier, the 2nd, 33s, EXIT=1 at vitest on `appBoot`'s PiP mount (a real defect: a null snapshot reply threw in the updater); incremental, timeout kept at the cold-run value)
+- **Last:** 135s (2026-12-15, cmd-shift-o-always-focuses-prompt task act (full), EXIT=0 on the 2nd run; the 1st, 8s, EXIT=1 at eslint (an unused `el` in the new test); first run after the v0.11.2 release build, so cargo partly cold; timeout kept at the cold-run value)
+- **Prior:** 95s (2026-12-15, pip-status-snapshot-on-mount task act (full), EXIT=0 on the 3rd run; the 1st, 11s, EXIT=1 at prettier, the 2nd, 33s, EXIT=1 at vitest on `appBoot`'s PiP mount (a real defect: a null snapshot reply threw in the updater); incremental, timeout kept at the cold-run value)
 - **Prior:** 58s (2026-12-04, m20-wp2-new-project-sheet Phase 1 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 64s (2026-12-04, m20-wp2-new-project-sheet Phase 1 verify-auto (full), EXIT=0 on the 2nd run; the 1st, 32s, EXIT=1 at vitest on `agentTierGuard`'s 11-subject pin; incremental, timeout kept at the cold-run value)
 - **Prior:** 59s (2026-12-04, m20-wp1-atomic-insert Phase 1 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)

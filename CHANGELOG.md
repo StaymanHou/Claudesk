@@ -3,6 +3,7 @@
 ## 2026-12-15
 
 - **Task closed:** The PiP no longer shows a grey dot while the main window shows a workspace as running, in the background or awaiting input: on mount it reads every open workspace's current status from the backend (`workspace_status_snapshot`) instead of waiting for each workspace's next hook event.
+- **Task closed:** ⌘⇧O now always puts the keyboard focus in the Prompt editor, caret at the end of the draft, even when the Prompt panel is already in front (it used to leave the focus in the Claude Code pane, e.g. right after an agent key), in local and remote workspaces alike.
 
 ## 2026-12-04
 

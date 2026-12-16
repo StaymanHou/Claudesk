@@ -221,7 +221,7 @@ export const CHORD_REGISTRY: readonly ChordEntry[] = [
     id: "panel-select-prompt",
     label: "⌘⇧O",
     host: "workspace",
-    outcomes: [{ description: "Show the Prompt panel" }],
+    outcomes: [{ description: "Show the Prompt panel and focus its editor" }],
     matcher: "components/workspace/panelHost.ts",
     claudeskOwned: true,
     // F-a WP3 — ungated. Unlike ⌘⇧K/Docs this chord functions on a bare install, so it is

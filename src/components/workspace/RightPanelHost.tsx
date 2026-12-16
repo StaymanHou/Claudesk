@@ -611,6 +611,10 @@ export function RightPanelHost({
   // would re-run the whole listener effect, and if the registrar's identity changed the panel's
   // registering effect would re-fire on every parent render.
   const promptSendRef = useRef<((mode: SendMode) => void) | null>(null);
+  // ⌘⇧O focus request (companion inbox 2026-12-15): bumped on EVERY ⌘⇧O so the Prompt panel
+  // focuses its editor (caret at the end) even when it was already front — the panel switch
+  // alone moves focus only on the not-front → front edge. See `PromptPanel`'s `focusRequest`.
+  const [promptFocusRequest, setPromptFocusRequest] = useState(0);
   const registerPromptSend = useCallback(
     (send: ((mode: SendMode) => void) | null) => {
       promptSendRef.current = send;
@@ -1107,6 +1111,9 @@ export function RightPanelHost({
       setPanel((cur) =>
         selectPanel(cur, target, workflowFeaturesEnabledRef.current, s),
       );
+      // Same batch as the panel switch, so the panel reads the request in the commit that
+      // shows its slot (a focus on a still-hidden slot would be a silent no-op).
+      if (target === "prompt") setPromptFocusRequest((n) => n + 1);
     };
     document.addEventListener("keydown", onKeyDown, true); // capture phase
     return () => document.removeEventListener("keydown", onKeyDown, true);
@@ -1570,6 +1577,7 @@ export function RightPanelHost({
               ccSessionId={ccSessionId}
               onRegisterSend={registerPromptSend}
               onSendFailure={onInjectFailure}
+              focusRequest={promptFocusRequest}
             />
           </Suspense>
         </div>
