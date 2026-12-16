@@ -46,7 +46,7 @@ docs-only: false
 - **T6:** dev build (agent-launched PID 62123, stopped after), scratch-c, via the tauri bridge: start focus CC pane → ⌘⇧O → PROMPT (becoming front); seeded a 28-char draft with caret 0, refocused CC pane with Prompt front → ⌘⇧O → PROMPT, caret 28/28. Probe draft cleared after. Remote live NOT run (jsdom covers remote; same code path, `target === "prompt"` arm has no surface check); the companion's installed-app probe is the remote/prod check.
 
 ## Follow-up after close (not task scope)
-- `/release` (the companion drives the installed prod app), then reply to `/Users/stayman/Personal/projects/claudesk-companion/workflow-system/inbox/` with the version + commit.
+- ✅ DONE 2026-12-16: released as v0.11.3 (tag `v0.11.3`, release commit `a70243e`, tap `874f293`); replied to the companion inbox (`2026-12-16-claudesk-cmd-shift-o-focus-shipped-v0.11.3.md`). Was: `/release` (the companion drives the installed prod app), then reply to `/Users/stayman/Personal/projects/claudesk-companion/workflow-system/inbox/` with the version + commit.
 
 ## Verification Observable
 
