@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-18
+
+- **Task closed:** The filmstrip draws a thin vertical divider between tile 5 and tile 6 once a 6th workspace is open, in both expanded and collapsed modes and fixed to the slot through drag-reordering, so it reads like Claudesk Companion's two rows of tiles (⌘⇧1–5 | ⌘⇧6–9).
+
 ## 2026-12-15
 
 - **Task closed:** The PiP no longer shows a grey dot while the main window shows a workspace as running, in the background or awaiting input: on mount it reads every open workspace's current status from the backend (`workspace_status_snapshot`) instead of waiting for each workspace's next hook event.

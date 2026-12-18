@@ -16,6 +16,7 @@
 //   - P4 (next): drag-to-reorder + persisted order.
 
 import {
+  Fragment,
   useEffect,
   useRef,
   useState,
@@ -25,7 +26,7 @@ import { WorkspaceStatusIndicator } from "./WorkspaceStatusIndicator";
 import { TileActions } from "./TileActionButton";
 // Only a REMOTE workspace (its key is `ssh://…`) offers Detach.
 import { isRemoteKey } from "../../state/workspaceSurfaces";
-import type { FilmstripTile } from "./filmstripTiles";
+import { rowDividerBefore, type FilmstripTile } from "./filmstripTiles";
 import { readMirrorFrame, subscribeMirrorFrame } from "./mirrorFrame";
 import { shouldRunMirror } from "./mirrorTicker";
 import { insertionIndex } from "./filmstripOrder";
@@ -74,6 +75,19 @@ interface FilmstripProps {
 
 /** Px the pointer must travel before a press becomes a drag (vs a click-to-promote). */
 const DRAG_THRESHOLD_PX = 5;
+
+/** The row divider before slot 6 (see `rowDividerBefore`). Decorative and inert: it carries
+ *  no `data-tile-index`, so the strip's press handler bails on it and `targetIndex` measures
+ *  only real tiles (live, so the divider's width is already in their midpoints). */
+function RowDivider() {
+  return (
+    <span
+      className="filmstrip-row-divider"
+      data-testid="filmstrip-row-divider"
+      aria-hidden="true"
+    />
+  );
+}
 
 export function Filmstrip({
   tiles,
@@ -284,118 +298,45 @@ export function Filmstrip({
         ? // COLLAPSED — a one-line row of mini status pills (project name + M3 dot only,
           // no live mirror). Click-to-promote preserved (vision metric 4: glance→switch
           // from the thin row). No drag wiring (no data-tile-index).
-          tiles.map((tile) => (
-            <button
-              type="button"
-              key={tile.id}
-              data-id={tile.id}
-              className={`filmstrip-pill${tile.active ? " filmstrip-pill--active" : ""}`}
-              data-testid={`filmstrip-pill-${tile.id}`}
-              data-active={tile.active ? "true" : "false"}
-              title={tile.display_name}
-              // The active pill is the current workspace — promoting it is a silent no-op,
-              // so don't advertise "Switch to" or wire a click (aligns with the expanded
-              // branch, which routes promote through the strip pointer-up and skips the
-              // active tile). `aria-current` + a disabled, current-labelled affordance.
-              aria-label={
-                tile.active
-                  ? `Current workspace: ${tile.display_name}`
-                  : `Switch to ${tile.display_name}`
-              }
-              aria-current={tile.active ? "true" : undefined}
-              onClick={tile.active ? undefined : () => onPromote(tile.id)}
-            >
-              <span className="filmstrip-pill-name">{tile.display_name}</span>
-              <WorkspaceStatusIndicator
-                state={statusFor(tile.id)}
-                snippet={snippetFor?.(tile.id)}
-                link={linkFor?.(tile.id)}
-              />
-              {/* QoL-WP1 (P3.6 — operator request) — close (×) on the collapsed pill.
-                  Routes through the SAME onClose → App.requestClose (dirty-guard +
-                  focus-repick + reap unchanged).
-                  M12 WP2 — the × is now a CLUSTER (× + a hover-revealed ⏸). Mechanism
-                  and rationale live in `TileActionButton.tsx` and the
-                  `.tile-actions` block in `App.css` — not restated here. */}
-              <TileActions
-                testIdPrefix="filmstrip"
-                workspaceId={tile.id}
-                displayName={tile.display_name}
-                className="filmstrip-pill-actions"
-                onClose={() => onClose(tile.id)}
-                onPauseClose={() => onPauseClose(tile.id)}
-                onDetach={
-                  isRemoteKey(tile.project_path) && onDetach !== undefined
-                    ? () => onDetach(tile.id)
-                    : undefined
-                }
-              />
-            </button>
-          ))
-        : // EXPANDED — the full WP3 thumbnail tiles.
           tiles.map((tile, index) => (
-            <button
-              type="button"
-              key={tile.id}
-              data-tile-index={index}
-              data-id={tile.id}
-              className={
-                `filmstrip-tile${tile.active ? " filmstrip-tile--active" : ""}` +
-                (draggingId === tile.id ? " filmstrip-tile--dragging" : "")
-              }
-              data-testid={`filmstrip-tile-${tile.id}`}
-              data-active={tile.active ? "true" : "false"}
-              title={tile.display_name}
-              aria-label={`Switch to ${tile.display_name}`}
-              aria-current={tile.active ? "true" : undefined}
-            >
-              {/* The mirror body is the BASE layer filling the whole tile; the header is
-                  a semi-transparent OVERLAY floated on top (operator request P3
-                  verify-human). Background tiles get a live ~1 fps serializeAsHTML()
-                  mirror written into the inner `.filmstrip-tile-mirror` node by the
-                  ticker; the active tile shows no mirror (just the glyph) — it's already
-                  full-size on the center stage. The body clips; the inner node is
-                  terminal-natural-width + scaled (App.css) so lines don't wrap (the P3
-                  white-bar fix). */}
-              <div
-                className="filmstrip-tile-body"
-                data-testid={`filmstrip-tile-body-${tile.id}`}
+            <Fragment key={tile.id}>
+              {rowDividerBefore(index) && <RowDivider />}
+              <button
+                type="button"
+                data-id={tile.id}
+                className={`filmstrip-pill${tile.active ? " filmstrip-pill--active" : ""}`}
+                data-testid={`filmstrip-pill-${tile.id}`}
+                data-active={tile.active ? "true" : "false"}
+                title={tile.display_name}
+                // The active pill is the current workspace — promoting it is a silent no-op,
+                // so don't advertise "Switch to" or wire a click (aligns with the expanded
+                // branch, which routes promote through the strip pointer-up and skips the
+                // active tile). `aria-current` + a disabled, current-labelled affordance.
+                aria-label={
+                  tile.active
+                    ? `Current workspace: ${tile.display_name}`
+                    : `Switch to ${tile.display_name}`
+                }
+                aria-current={tile.active ? "true" : undefined}
+                onClick={tile.active ? undefined : () => onPromote(tile.id)}
               >
-                <div
-                  className="filmstrip-tile-mirror"
-                  data-testid={`filmstrip-tile-mirror-${tile.id}`}
-                  ref={(el) => {
-                    if (el) mirrorRefs.current.set(tile.id, el);
-                    else mirrorRefs.current.delete(tile.id);
-                  }}
-                />
-                {tile.active && (
-                  <span
-                    className="filmstrip-tile-active-glyph"
-                    aria-hidden="true"
-                  />
-                )}
-              </div>
-              <div className="filmstrip-tile-header">
-                <span className="filmstrip-tile-name">{tile.display_name}</span>
+                <span className="filmstrip-pill-name">{tile.display_name}</span>
                 <WorkspaceStatusIndicator
                   state={statusFor(tile.id)}
                   snippet={snippetFor?.(tile.id)}
                   link={linkFor?.(tile.id)}
                 />
-                {/* QoL-WP1 — close (×). stopPropagation on pointerdown so the strip's
-                    drag/promote handler (onStripPointerDown) never treats this as a tile
-                    press; the click closes via onClose (App runs the dirty guard).
-                    M12 WP2 — now a CLUSTER: hover reveals a ⏸ beneath the ×, closing the
-                    workspace while leaving the session marked unfinished. Both controls are
-                    <span role=button> — a nested <button> inside the tile <button> is
-                    invalid HTML and fails SILENTLY (inner clicks surface on the outer
-                    handler). That discipline now lives in TileActions, not copy-pasted. */}
+                {/* QoL-WP1 (P3.6 — operator request) — close (×) on the collapsed pill.
+                  Routes through the SAME onClose → App.requestClose (dirty-guard +
+                  focus-repick + reap unchanged).
+                  M12 WP2 — the × is now a CLUSTER (× + a hover-revealed ⏸). Mechanism
+                  and rationale live in `TileActionButton.tsx` and the
+                  `.tile-actions` block in `App.css` — not restated here. */}
                 <TileActions
                   testIdPrefix="filmstrip"
                   workspaceId={tile.id}
                   displayName={tile.display_name}
-                  className="filmstrip-tile-actions"
+                  className="filmstrip-pill-actions"
                   onClose={() => onClose(tile.id)}
                   onPauseClose={() => onPauseClose(tile.id)}
                   onDetach={
@@ -404,8 +345,87 @@ export function Filmstrip({
                       : undefined
                   }
                 />
-              </div>
-            </button>
+              </button>
+            </Fragment>
+          ))
+        : // EXPANDED — the full WP3 thumbnail tiles.
+          tiles.map((tile, index) => (
+            <Fragment key={tile.id}>
+              {rowDividerBefore(index) && <RowDivider />}
+              <button
+                type="button"
+                data-tile-index={index}
+                data-id={tile.id}
+                className={
+                  `filmstrip-tile${tile.active ? " filmstrip-tile--active" : ""}` +
+                  (draggingId === tile.id ? " filmstrip-tile--dragging" : "")
+                }
+                data-testid={`filmstrip-tile-${tile.id}`}
+                data-active={tile.active ? "true" : "false"}
+                title={tile.display_name}
+                aria-label={`Switch to ${tile.display_name}`}
+                aria-current={tile.active ? "true" : undefined}
+              >
+                {/* The mirror body is the BASE layer filling the whole tile; the header is
+                  a semi-transparent OVERLAY floated on top (operator request P3
+                  verify-human). Background tiles get a live ~1 fps serializeAsHTML()
+                  mirror written into the inner `.filmstrip-tile-mirror` node by the
+                  ticker; the active tile shows no mirror (just the glyph) — it's already
+                  full-size on the center stage. The body clips; the inner node is
+                  terminal-natural-width + scaled (App.css) so lines don't wrap (the P3
+                  white-bar fix). */}
+                <div
+                  className="filmstrip-tile-body"
+                  data-testid={`filmstrip-tile-body-${tile.id}`}
+                >
+                  <div
+                    className="filmstrip-tile-mirror"
+                    data-testid={`filmstrip-tile-mirror-${tile.id}`}
+                    ref={(el) => {
+                      if (el) mirrorRefs.current.set(tile.id, el);
+                      else mirrorRefs.current.delete(tile.id);
+                    }}
+                  />
+                  {tile.active && (
+                    <span
+                      className="filmstrip-tile-active-glyph"
+                      aria-hidden="true"
+                    />
+                  )}
+                </div>
+                <div className="filmstrip-tile-header">
+                  <span className="filmstrip-tile-name">
+                    {tile.display_name}
+                  </span>
+                  <WorkspaceStatusIndicator
+                    state={statusFor(tile.id)}
+                    snippet={snippetFor?.(tile.id)}
+                    link={linkFor?.(tile.id)}
+                  />
+                  {/* QoL-WP1 — close (×). stopPropagation on pointerdown so the strip's
+                    drag/promote handler (onStripPointerDown) never treats this as a tile
+                    press; the click closes via onClose (App runs the dirty guard).
+                    M12 WP2 — now a CLUSTER: hover reveals a ⏸ beneath the ×, closing the
+                    workspace while leaving the session marked unfinished. Both controls are
+                    <span role=button> — a nested <button> inside the tile <button> is
+                    invalid HTML and fails SILENTLY (inner clicks surface on the outer
+                    handler). That discipline now lives in TileActions, not copy-pasted. */}
+                  <TileActions
+                    testIdPrefix="filmstrip"
+                    workspaceId={tile.id}
+                    displayName={tile.display_name}
+                    className="filmstrip-tile-actions"
+                    onClose={() => onClose(tile.id)}
+                    onPauseClose={() => onPauseClose(tile.id)}
+                    onDetach={
+                      isRemoteKey(tile.project_path) && onDetach !== undefined
+                        ? () => onDetach(tile.id)
+                        : undefined
+                    }
+                  />
+                </div>
+              </button>
+            </Fragment>
           ))}
       <button
         type="button"

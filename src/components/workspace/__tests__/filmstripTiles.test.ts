@@ -3,6 +3,7 @@ import {
   deriveTiles,
   orderAfterDrag,
   orderWorkspaces,
+  rowDividerBefore,
   tileForSwitchIndex,
 } from "../filmstripTiles";
 import { makeWorkspace } from "../../../state/workspace";
@@ -121,5 +122,20 @@ describe("tileForSwitchIndex (⌘⇧+digit → tile)", () => {
 
   it("returns null on an empty roster", () => {
     expect(tileForSwitchIndex([], 1)).toBeNull();
+  });
+});
+
+describe("rowDividerBefore", () => {
+  it("is true only before slot 6 (0-based index 5)", () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 8].map(rowDividerBefore)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+    ]);
   });
 });

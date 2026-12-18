@@ -65,6 +65,22 @@ export function tileForSwitchIndex(
 }
 
 /**
+ * The 0-based tile index the filmstrip's row divider sits BEFORE: slot 6, so the strip
+ * reads as Claudesk Companion's two rows of tiles (row 1 = ⌘⇧1–5, row 2 = ⌘⇧6–9 + New
+ * workspace). Asked by the operator 2026-12-17 (inbox 2026-12-18-claudesk-companion-m5).
+ */
+export const ROW_DIVIDER_BEFORE_INDEX = 5;
+
+/**
+ * Does the row divider render immediately before the tile at `index`? Keyed on the
+ * POSITION, never a workspace id, so a drag-reorder cannot carry it along; and since index 5
+ * exists only once a 6th workspace is open, the divider is absent with five or fewer.
+ */
+export function rowDividerBefore(index: number): boolean {
+  return index === ROW_DIVIDER_BEFORE_INDEX;
+}
+
+/**
  * The order a drag leaves behind: the tiles with `from` moved to `to`, as workspace IDS. The
  * one place the order's key is chosen, so `App` and the tests cannot disagree on it. ⚠️ Ids,
  * never paths: a path key puts a reopened project back into its old slot instead of on the

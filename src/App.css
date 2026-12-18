@@ -131,6 +131,22 @@ body,
   border-color: rgba(255, 255, 255, 0.7);
 }
 
+/* The row divider before slot 6 (Filmstrip.tsx `RowDivider`): a 1px vertical rule so the
+   strip reads as Claudesk Companion's two rows (⌘⇧1–5 | ⌘⇧6–9). Positional, decorative,
+   non-interactive. The strip's 8px flex gap spaces it on both sides. Tile-border grey. */
+.filmstrip-row-divider {
+  flex-shrink: 0;
+  align-self: center;
+  width: 1px;
+  height: 56px;
+  background-color: rgba(128, 128, 128, 0.5);
+  pointer-events: none;
+}
+
+.filmstrip--collapsed .filmstrip-row-divider {
+  height: 18px;
+}
+
 /* M4 WP3 — workspace tiles. The filmstrip is 84px tall; a tile is a small
    landscape card: a body (P3 grafts the live ~1 fps serialize mirror here for
    background tiles; the active tile leaves it static) above a one-line footer
