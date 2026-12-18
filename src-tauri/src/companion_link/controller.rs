@@ -1,0 +1,1245 @@
+//! `LinkController`: the one owner of the link's state (arch §B, §C, §D).
+//!
+//! It holds `link.json`, the key-store read outcome, whether the Pair Phone sheet is open, and
+//! the running listener, and it applies THE bind decision ([`net::should_listen`]) every time
+//! any of those changes ([`Inner::apply_bind_decision`]). The server reaches back into it through
+//! [`LinkHooks`] (pin on confirm, unpair over the link).
+//!
+//! ⚠️ With the link off the controller touches nothing outside `link.json`: no key-store read,
+//! no socket. The key is read only once a listener is actually wanted.
+
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
+
+use tokio::runtime::Handle;
+use tokio::task::JoinHandle;
+
+use super::identity::LinkIdentity;
+use super::net;
+use super::pairing;
+use super::server::{accept_loop, LinkHooks, ServerShared, Timings};
+use super::store::keystore::{ensure_link_key, rotate, EnsuredKey, KeyRead, KeyStore, Unreadable};
+use super::store::{
+    link_file_path, read_link_file, write_link_file, LinkFile, PairedPhone, ResetReason,
+};
+use super::tls::{
+    fingerprint_hex, parse_fingerprint_hex, server_config, Fingerprint, LinkCert, PinPolicy,
+};
+
+/// Where the listener may bind: the tailnet address in production, loopback in tests.
+// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+#[allow(dead_code)]
+pub type AddrSource = Arc<dyn Fn() -> Option<IpAddr> + Send + Sync>;
+/// Called after every state change (Phase 3: the `companion-link-state` event).
+// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+#[allow(dead_code)]
+pub type Emit = Arc<dyn Fn() + Send + Sync>;
+
+// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+#[allow(dead_code)]
+pub struct ControllerOptions {
+    pub addr_source: AddrSource,
+    /// Tests bind port 0 (an ephemeral port); production uses `link.json`'s port.
+    pub port_override: Option<u16>,
+    pub timings: Timings,
+    pub claudesk_version: String,
+}
+
+impl ControllerOptions {
+    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+    #[allow(dead_code)]
+    pub fn production(claudesk_version: String) -> Self {
+        ControllerOptions {
+            addr_source: Arc::new(net::current_tailnet_addr),
+            port_override: None,
+            timings: Timings::default(),
+            claudesk_version,
+        }
+    }
+}
+
+/// The key store's state as the controller last read it.
+#[derive(Clone)]
+// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+#[allow(dead_code)]
+enum KeyState {
+    /// Not read yet (the link has not needed a listener since launch, or a retry is due).
+    Unknown,
+    Ready(LinkCert),
+    NotFound,
+    Unreadable(Unreadable),
+}
+
+// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+#[allow(dead_code)]
+struct Running {
+    addr: SocketAddr,
+    cert_fp: Fingerprint,
+    task: JoinHandle<()>,
+}
+
+// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+#[allow(dead_code)]
+struct CtrlState {
+    link: LinkFile,
+    reset_reason: Option<ResetReason>,
+    key: KeyState,
+    sheet_open: bool,
+    listener: Option<Running>,
+    last_error: Option<String>,
+}
+
+// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+#[allow(dead_code)]
+struct Inner {
+    identity: LinkIdentity,
+    link_path: PathBuf,
+    key_store: Arc<dyn KeyStore>,
+    rt: Handle,
+    opts: ControllerOptions,
+    emit: Emit,
+    server: Arc<ServerShared>,
+    st: Mutex<CtrlState>,
+}
+
+/// What the Phone sheet (Phase 3) and the tests read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+#[allow(dead_code)]
+pub struct LinkStateView {
+    pub enabled: bool,
+    pub paired_label: Option<String>,
+    pub paired_at: Option<i64>,
+    pub connected: bool,
+    pub listening: bool,
+    /// `None` when the key is fine (or not needed yet).
+    pub key_problem: Option<String>,
+    pub key_waiting_for_unlock: bool,
+    pub last_error: Option<String>,
+    pub reset_reason: Option<String>,
+    pub sheet_open: bool,
+    pub pairing: Option<PairingStateView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+#[allow(dead_code)]
+pub struct PairingStateView {
+    /// A pair attempt already used this code ("a pairing attempt failed, new code").
+    pub consumed: bool,
+    pub expired: bool,
+    /// The phone waiting for Confirm / Cancel.
+    pub pending_label: Option<String>,
+    pub expires_in_secs: u64,
+}
+
+/// What `pairing_open` hands the sheet for the QR. ⚠️ The code is a one-time secret: Phase 3
+/// renders the QR in Rust from this and never passes the raw code to the webview.
+#[derive(Clone)]
+// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+#[allow(dead_code)]
+pub struct PairingTicket {
+    pub code: String,
+    pub fingerprint: Fingerprint,
+    pub listen_addr: Option<SocketAddr>,
+    pub expires_in_secs: u64,
+}
+
+impl std::fmt::Debug for PairingTicket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PairingTicket { .. }")
+    }
+}
+
+#[derive(Clone)]
+// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+#[allow(dead_code)]
+pub struct LinkController {
+    inner: Arc<Inner>,
+}
+
+// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+#[allow(dead_code)]
+struct CtrlHooks {
+    inner: Weak<Inner>,
+}
+
+// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+#[allow(dead_code)]
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+#[allow(dead_code)]
+fn log(event: &str) {
+    eprintln!("[claudesk] companion-link: {event}");
+}
+
+// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+#[allow(dead_code)]
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+impl LinkHooks for CtrlHooks {
+    fn state_changed(&self) {
+        if let Some(inner) = self.inner.upgrade() {
+            (inner.emit)();
+        }
+    }
+
+    fn paired(&self, cert: Fingerprint, label: &str) -> Result<(), String> {
+        let inner = self.inner.upgrade().ok_or("link stopped")?;
+        {
+            let mut st = lock(&inner.st);
+            st.link.phone = Some(PairedPhone {
+                cert_sha256: fingerprint_hex(&cert),
+                label: label.to_string(),
+                paired_at: unix_now(),
+            });
+            write_link_file(&inner.link_path, &st.link).map_err(|e| e.to_string())?;
+            inner.server.policy.set_pin(Some(cert));
+            st.sheet_open = false;
+            inner.server.close_pairing();
+            inner.apply_bind_decision(&mut st);
+        }
+        (inner.emit)();
+        Ok(())
+    }
+
+    fn unpair_requested(&self) {
+        if let Some(inner) = self.inner.upgrade() {
+            LinkController { inner }.unpair();
+        }
+    }
+}
+
+impl LinkController {
+    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+    #[allow(dead_code)]
+    pub fn new(
+        identifier: &str,
+        app_data_dir: &Path,
+        key_store: Arc<dyn KeyStore>,
+        rt: Handle,
+        opts: ControllerOptions,
+        emit: Emit,
+    ) -> Self {
+        let identity = LinkIdentity::from_identifier(identifier);
+        let link_path = link_file_path(app_data_dir);
+        let (link, reset_reason) = read_link_file(&link_path, identity);
+        let pin = link
+            .phone
+            .as_ref()
+            .and_then(|p| parse_fingerprint_hex(&p.cert_sha256));
+        let inner = Arc::new_cyclic(|weak: &Weak<Inner>| {
+            let hooks: Arc<dyn LinkHooks> = Arc::new(CtrlHooks {
+                inner: weak.clone(),
+            });
+            let server = Arc::new(ServerShared::new(
+                Arc::new(PinPolicy::new(pin)),
+                hooks,
+                opts.claudesk_version.clone(),
+                identity.wire(),
+                opts.timings,
+            ));
+            Inner {
+                identity,
+                link_path,
+                key_store,
+                rt,
+                opts,
+                emit,
+                server,
+                st: Mutex::new(CtrlState {
+                    link,
+                    reset_reason,
+                    key: KeyState::Unknown,
+                    sheet_open: false,
+                    listener: None,
+                    last_error: None,
+                }),
+            }
+        });
+        LinkController { inner }
+    }
+
+    /// Apply the bind decision once at launch (a link left on and paired comes back up).
+    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+    #[allow(dead_code)]
+    pub fn start_link(&self) {
+        self.change_and_rebind(|_, _| {});
+    }
+
+    /// Run `f` on the state, then re-apply the bind decision and notify.
+    fn change_and_rebind(&self, f: impl FnOnce(&Inner, &mut CtrlState)) {
+        {
+            let mut st = lock(&self.inner.st);
+            f(&self.inner, &mut st);
+            self.inner.apply_bind_decision(&mut st);
+        }
+        (self.inner.emit)();
+    }
+
+    fn persist(inner: &Inner, st: &mut CtrlState) {
+        if let Err(e) = write_link_file(&inner.link_path, &st.link) {
+            st.last_error = Some(format!("Could not save the phone link settings: {e}"));
+        }
+    }
+
+    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+    #[allow(dead_code)]
+    pub fn set_enabled(&self, enabled: bool) {
+        self.change_and_rebind(|inner, st| {
+            st.link.enabled = enabled;
+            if !enabled {
+                st.sheet_open = false;
+                inner.server.close_pairing();
+            }
+            st.reset_reason = None;
+            Self::persist(inner, st);
+        });
+    }
+
+    /// The Pair Phone sheet opened, or "New code": turns the link on (arch §B), makes sure a
+    /// key exists, and shows a fresh code. `Err` in plain words when no code can be shown.
+    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+    #[allow(dead_code)]
+    pub fn pairing_open(&self) -> Result<PairingTicket, String> {
+        let mut out = Err("The phone link could not start.".to_string());
+        self.change_and_rebind(|inner, st| {
+            if !st.link.enabled {
+                st.link.enabled = true;
+                Self::persist(inner, st);
+            }
+            st.sheet_open = true;
+            st.reset_reason = None;
+            // Make sure the key and listener exist before a code is shown.
+            inner.apply_bind_decision(st);
+            let KeyState::Ready(cert) = &st.key else {
+                out = Err(inner
+                    .key_problem(st)
+                    .unwrap_or_else(|| "The link key is not ready.".to_string()));
+                return;
+            };
+            let Some(code) = pairing::new_code() else {
+                out = Err("Claudesk could not generate a pairing code.".to_string());
+                return;
+            };
+            let expires = inner.server.open_pairing(code.clone());
+            out = Ok(PairingTicket {
+                code,
+                fingerprint: cert.fingerprint,
+                listen_addr: st.listener.as_ref().map(|l| l.addr),
+                expires_in_secs: expires
+                    .saturating_duration_since(std::time::Instant::now())
+                    .as_secs(),
+            });
+        });
+        out
+    }
+
+    /// The sheet closed.
+    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+    #[allow(dead_code)]
+    pub fn pairing_close(&self) {
+        self.change_and_rebind(|inner, st| {
+            st.sheet_open = false;
+            inner.server.close_pairing();
+        });
+    }
+
+    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+    #[allow(dead_code)]
+    pub fn pairing_confirm(&self) -> bool {
+        let r = self.inner.server.decide_pairing(true);
+        (self.inner.emit)();
+        r
+    }
+
+    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+    #[allow(dead_code)]
+    pub fn pairing_cancel(&self) -> bool {
+        let r = self.inner.server.decide_pairing(false);
+        (self.inner.emit)();
+        r
+    }
+
+    /// Unpair (Claudesk's button or the phone's `unpair`): drop the connection, the pin, and
+    /// Claudesk's key (delete-or-advance, arch §C).
+    pub fn unpair(&self) {
+        self.change_and_rebind(|inner, st| {
+            inner.server.close_live();
+            inner.server.policy.set_pin(None);
+            rotate(inner.key_store.as_ref(), &mut st.link);
+            st.key = KeyState::Unknown;
+            Self::persist(inner, st);
+            log("unpaired; link key rotated");
+        });
+    }
+
+    /// "Try again" on an unreadable key.
+    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+    #[allow(dead_code)]
+    pub fn key_retry(&self) {
+        self.change_and_rebind(|_, st| st.key = KeyState::Unknown);
+    }
+
+    /// "Reset link key" (arch §C): the way out of a permanent refusal. Same effect as Unpair.
+    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+    #[allow(dead_code)]
+    pub fn key_reset(&self) {
+        self.unpair();
+    }
+
+    /// The 5 s poll: follow the tailnet address, retry a locked keychain, retire an expired
+    /// code. Cheap when nothing changed.
+    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+    #[allow(dead_code)]
+    pub fn tick(&self) {
+        let changed = {
+            let mut st = lock(&self.inner.st);
+            if let KeyState::Unreadable(why) = st.key {
+                if why.is_waiting_for_unlock() {
+                    st.key = KeyState::Unknown;
+                }
+            }
+            self.inner.server.expire_pairing_if_due();
+            let before = st.listener.as_ref().map(|l| l.addr);
+            let err_before = st.last_error.clone();
+            self.inner.apply_bind_decision(&mut st);
+            before != st.listener.as_ref().map(|l| l.addr) || err_before != st.last_error
+        };
+        if changed {
+            (self.inner.emit)();
+        }
+    }
+
+    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+    #[allow(dead_code)]
+    pub fn state(&self) -> LinkStateView {
+        let st = lock(&self.inner.st);
+        let now = std::time::Instant::now();
+        LinkStateView {
+            enabled: st.link.enabled,
+            paired_label: st.link.phone.as_ref().map(|p| p.label.clone()),
+            paired_at: st.link.phone.as_ref().map(|p| p.paired_at),
+            connected: self.inner.server.connected(),
+            listening: st.listener.is_some(),
+            key_problem: self.inner.key_problem(&st),
+            key_waiting_for_unlock: matches!(st.key, KeyState::Unreadable(w) if w.is_waiting_for_unlock()),
+            last_error: st.last_error.clone(),
+            reset_reason: st.reset_reason.as_ref().map(|r| r.plain_words()),
+            sheet_open: st.sheet_open,
+            pairing: self.inner.server.pairing_view().map(|p| PairingStateView {
+                consumed: p.consumed,
+                expired: p.expired,
+                pending_label: p.pending_label,
+                expires_in_secs: p.expires_at.saturating_duration_since(now).as_secs(),
+            }),
+        }
+    }
+
+    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+    #[allow(dead_code)]
+    pub fn server(&self) -> Arc<ServerShared> {
+        self.inner.server.clone()
+    }
+
+    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+    #[allow(dead_code)]
+    pub fn identity(&self) -> LinkIdentity {
+        self.inner.identity
+    }
+
+    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+    #[allow(dead_code)]
+    pub fn listen_addr(&self) -> Option<SocketAddr> {
+        lock(&self.inner.st).listener.as_ref().map(|l| l.addr)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn server_cert(&self) -> Option<LinkCert> {
+        match &lock(&self.inner.st).key {
+            KeyState::Ready(c) => Some(c.clone()),
+            _ => None,
+        }
+    }
+}
+
+impl Inner {
+    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
+    #[allow(dead_code)]
+    fn key_problem(&self, st: &CtrlState) -> Option<String> {
+        match st.key {
+            KeyState::Unreadable(why) => Some(format!(
+                "Claudesk could not read the link key ({}).",
+                why.plain_words()
+            )),
+            _ => None,
+        }
+    }
+
+    /// Read the key if it has not been read (never generates: see [`Inner::ensure_key`]).
+    fn read_key(&self, st: &mut CtrlState) {
+        if !matches!(st.key, KeyState::Unknown) {
+            return;
+        }
+        st.key = match self.key_store.read(st.link.key_generation) {
+            KeyRead::Found(blob) => match LinkCert::from_blob(&blob) {
+                Ok(c) => KeyState::Ready(c),
+                Err(_) => KeyState::Unreadable(Unreadable::Corrupt),
+            },
+            KeyRead::NotFound => KeyState::NotFound,
+            KeyRead::Unreadable(why) => KeyState::Unreadable(why),
+        };
+    }
+
+    /// Generate a key ONLY from `NotFound` (arch §C), via the one rule in `ensure_link_key`.
+    fn ensure_key(&self, st: &mut CtrlState) {
+        if !matches!(st.key, KeyState::NotFound) {
+            return;
+        }
+        let identity = self.identity;
+        let generated = ensure_link_key(self.key_store.as_ref(), st.link.key_generation, || {
+            LinkCert::generate(identity).ok().map(|c| c.to_blob())
+        });
+        st.key = match generated {
+            EnsuredKey::Ready { blob, .. } => match LinkCert::from_blob(&blob) {
+                Ok(c) => KeyState::Ready(c),
+                Err(_) => KeyState::Unreadable(Unreadable::Corrupt),
+            },
+            EnsuredKey::Unreadable(why) => KeyState::Unreadable(why),
+            EnsuredKey::WriteFailed(code) => {
+                st.last_error = Some(format!(
+                    "Claudesk could not save a new link key (error {code})."
+                ));
+                KeyState::NotFound
+            }
+        };
+    }
+
+    fn stop_listener(&self, st: &mut CtrlState) {
+        if let Some(r) = st.listener.take() {
+            r.task.abort();
+            self.server.close_live();
+            log("listener stopped");
+        }
+    }
+
+    /// THE bind decision, applied (arch §B).
+    fn apply_bind_decision(&self, st: &mut CtrlState) {
+        let paired = st.link.phone.is_some();
+        // The cheap half first: with the link off (or nothing to listen for) the key store is
+        // never touched.
+        if !net::should_listen(st.link.enabled, paired, st.sheet_open, true) {
+            self.stop_listener(st);
+            st.last_error = None;
+            return;
+        }
+        self.read_key(st);
+        let key_readable = !matches!(st.key, KeyState::Unreadable(_));
+        if !net::should_listen(st.link.enabled, paired, st.sheet_open, key_readable) {
+            self.stop_listener(st);
+            return;
+        }
+        self.ensure_key(st);
+        let KeyState::Ready(cert) = st.key.clone() else {
+            self.stop_listener(st);
+            return;
+        };
+        let Some(ip) = (self.opts.addr_source)() else {
+            self.stop_listener(st);
+            st.last_error = Some(
+                "No tailnet address: the phone link listens only on Tailscale. Is Tailscale running?"
+                    .to_string(),
+            );
+            return;
+        };
+        let port = self.opts.port_override.unwrap_or(st.link.port);
+        if let Some(r) = &st.listener {
+            let same_port = self.opts.port_override == Some(0) || r.addr.port() == port;
+            if r.addr.ip() == ip && same_port && r.cert_fp == cert.fingerprint {
+                return; // already listening where it should
+            }
+        }
+        self.stop_listener(st);
+
+        let std_listener = match std::net::TcpListener::bind(SocketAddr::new(ip, port)) {
+            Ok(l) => l,
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                st.last_error = Some(format!(
+                    "Port {port} is already in use, so the phone link cannot listen. Quit the other program using it."
+                ));
+                return;
+            }
+            Err(e) => {
+                st.last_error = Some(format!("The phone link could not listen: {e}"));
+                return;
+            }
+        };
+        let addr = std_listener
+            .local_addr()
+            .unwrap_or(SocketAddr::new(ip, port));
+        if let Err(e) = std_listener.set_nonblocking(true) {
+            st.last_error = Some(format!("The phone link could not listen: {e}"));
+            return;
+        }
+        let config = match server_config(&cert, self.server.policy.clone()) {
+            Ok(c) => c,
+            Err(e) => {
+                st.last_error = Some(e.to_string());
+                return;
+            }
+        };
+        let listener = {
+            let _guard = self.rt.enter();
+            tokio::net::TcpListener::from_std(std_listener)
+        };
+        let listener = match listener {
+            Ok(l) => l,
+            Err(e) => {
+                st.last_error = Some(format!("The phone link could not listen: {e}"));
+                return;
+            }
+        };
+        // An `async move` block: the accept loop runs on a tokio worker, never on the (possibly
+        // main) thread that applied the bind decision. `sync_commands_do_not_block.rs` cuts the
+        // walk at a spawn's async-block argument, and only there.
+        let acceptor = tokio_rustls::TlsAcceptor::from(config);
+        let shared = self.server.clone();
+        let task = self
+            .rt
+            .spawn(async move { accept_loop(listener, acceptor, shared).await });
+        st.listener = Some(Running {
+            addr,
+            cert_fp: cert.fingerprint,
+            task,
+        });
+        st.last_error = None;
+        log("listener started");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::companion_link::store::keystore::FakeKeyStore;
+    use crate::companion_link::tls::test_support::{client_config, ClientAuth};
+    use serde_json::Value;
+    use std::net::Ipv4Addr;
+    use std::time::Duration;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    type Client = tokio_rustls::client::TlsStream<tokio::net::TcpStream>;
+
+    fn fast() -> Timings {
+        Timings {
+            code_ttl: Duration::from_secs(30),
+            first_message: Duration::from_millis(300),
+            ping_every: Duration::from_secs(30),
+            silence_drop: Duration::from_secs(30),
+            handshake: Duration::from_secs(5),
+        }
+    }
+
+    struct Rig {
+        ctrl: LinkController,
+        store: Arc<FakeKeyStore>,
+        dir: tempfile::TempDir,
+    }
+
+    fn rig_with(timings: Timings, store: Arc<FakeKeyStore>, dir: tempfile::TempDir) -> Rig {
+        let ctrl = LinkController::new(
+            "com.claudesk.app.dev",
+            dir.path(),
+            store.clone(),
+            Handle::current(),
+            ControllerOptions {
+                addr_source: Arc::new(|| Some(IpAddr::V4(Ipv4Addr::LOCALHOST))),
+                port_override: Some(0),
+                timings,
+                claudesk_version: "0.0.0-test".into(),
+            },
+            Arc::new(|| {}),
+        );
+        Rig { ctrl, store, dir }
+    }
+
+    fn rig(timings: Timings) -> Rig {
+        rig_with(
+            timings,
+            Arc::new(FakeKeyStore::new()),
+            tempfile::tempdir().expect("tempdir"),
+        )
+    }
+
+    fn phone() -> LinkCert {
+        LinkCert::generate(LinkIdentity::Dev).expect("cert")
+    }
+
+    /// Connect as `who`. `None` when the server refused the handshake (the client sees EOF
+    /// before any byte; TLS 1.3 reports a client-cert refusal only on the first read).
+    async fn connect(r: &Rig, who: &LinkCert) -> BufReader<Client> {
+        let server_cert = r.ctrl.server_cert().expect("key ready");
+        let addr = r.ctrl.listen_addr().expect("listening");
+        let connector = tokio_rustls::TlsConnector::from(client_config(
+            &server_cert,
+            ClientAuth::Cert(who),
+            false,
+        ));
+        let tcp = tokio::net::TcpStream::connect(addr).await.expect("tcp");
+        let name = rustls::pki_types::ServerName::try_from("claudesk.invalid").expect("name");
+        let tls = connector
+            .connect(name, tcp)
+            .await
+            .expect("client handshake");
+        BufReader::new(tls)
+    }
+
+    /// The next JSON line, or `None` on EOF / error / 2 s of nothing.
+    async fn next(c: &mut BufReader<Client>) -> Option<Value> {
+        match read(c).await {
+            Read::Msg(v) => Some(v),
+            Read::Closed | Read::Silent => None,
+        }
+    }
+
+    /// One read, telling a CLOSED connection (EOF, or the TLS error a refused handshake
+    /// surfaces as) apart from a SILENT one. ⚠️ "Closed" assertions must use [`closed`]: an
+    /// open-but-quiet connection also yields no message, and a test that cannot tell the two
+    /// apart passes when Claudesk forgets to close (the WP2 Phase 2 replace mutant did).
+    async fn read(c: &mut BufReader<Client>) -> Read {
+        let mut line = String::new();
+        match tokio::time::timeout(Duration::from_secs(2), c.read_line(&mut line)).await {
+            Ok(Ok(0)) | Ok(Err(_)) => Read::Closed,
+            Ok(Ok(_)) => match serde_json::from_str(line.trim()) {
+                Ok(v) => Read::Msg(v),
+                Err(_) => Read::Closed,
+            },
+            Err(_) => Read::Silent,
+        }
+    }
+
+    enum Read {
+        Msg(Value),
+        Closed,
+        Silent,
+    }
+
+    /// True only if Claudesk CLOSED the connection (pings before the close are skipped; any
+    /// other message, or 2 s of silence, is `false`).
+    async fn closed(c: &mut BufReader<Client>) -> bool {
+        loop {
+            match read(c).await {
+                Read::Closed => return true,
+                Read::Silent => return false,
+                Read::Msg(v) if v["type"] == "ping" => continue,
+                Read::Msg(_) => return false,
+            }
+        }
+    }
+
+    /// The next non-ping message.
+    async fn next_msg(c: &mut BufReader<Client>) -> Option<Value> {
+        loop {
+            let v = next(c).await?;
+            if v["type"] != "ping" {
+                return Some(v);
+            }
+        }
+    }
+
+    async fn send(c: &mut BufReader<Client>, line: &str) {
+        let s = c.get_mut();
+        s.write_all(line.as_bytes()).await.expect("write");
+        s.write_all(b"\n").await.expect("write");
+        s.flush().await.expect("flush");
+    }
+
+    fn pair_line(code: &str) -> String {
+        format!(r#"{{"type":"pair","req_id":1,"code":"{code}","phone_label":"placeholder-phone"}}"#)
+    }
+
+    async fn wait_for(cond: impl Fn() -> bool) -> bool {
+        for _ in 0..100 {
+            if cond() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        false
+    }
+
+    /// Pair `who` end to end; returns the still-open authenticated connection after `hello`.
+    async fn pair(r: &Rig, who: &LinkCert) -> BufReader<Client> {
+        let ticket = r.ctrl.pairing_open().expect("ticket");
+        let mut c = connect(r, who).await;
+        send(&mut c, &pair_line(&ticket.code)).await;
+        assert!(
+            wait_for(|| r
+                .ctrl
+                .state()
+                .pairing
+                .and_then(|p| p.pending_label)
+                .is_some())
+            .await
+        );
+        assert!(r.ctrl.pairing_confirm());
+        let res = next_msg(&mut c).await.expect("result");
+        assert_eq!(res["type"], "result");
+        assert_eq!(res["ok"], true, "{res}");
+        let hello = next_msg(&mut c).await.expect("hello");
+        assert_eq!(hello["type"], "hello");
+        c
+    }
+
+    // ---- listener lifecycle ---------------------------------------------------------------
+
+    #[tokio::test]
+    async fn link_off_binds_nothing_and_never_reads_the_key() {
+        let r = rig(fast());
+        r.ctrl.start_link();
+        assert_eq!(r.ctrl.listen_addr(), None);
+        // On but unpaired with the sheet closed: still nothing.
+        r.ctrl.set_enabled(true);
+        assert_eq!(r.ctrl.listen_addr(), None);
+        assert!(
+            r.store.writes.lock().expect("lock").is_empty(),
+            "no key generated"
+        );
+        assert!(!r.ctrl.state().listening);
+    }
+
+    #[tokio::test]
+    async fn opening_the_sheet_turns_the_link_on_generates_a_key_and_listens() {
+        let r = rig(fast());
+        let t = r.ctrl.pairing_open().expect("ticket");
+        assert!(r.ctrl.state().enabled);
+        assert!(r.ctrl.listen_addr().is_some());
+        assert_eq!(t.listen_addr, r.ctrl.listen_addr());
+        assert_eq!(*r.store.writes.lock().expect("lock"), vec![0]);
+        assert_eq!(t.code.len(), 26);
+        // Closing the sheet while unpaired stops the listener.
+        r.ctrl.pairing_close();
+        assert_eq!(r.ctrl.listen_addr(), None);
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_key_binds_nothing_writes_nothing_and_says_why() {
+        let store = Arc::new(FakeKeyStore::new());
+        store
+            .items
+            .lock()
+            .expect("lock")
+            .insert(0, b"release-key".to_vec());
+        store
+            .unreadable
+            .lock()
+            .expect("lock")
+            .insert(0, Unreadable::Os(-25293));
+        let r = rig_with(fast(), store, tempfile::tempdir().expect("tempdir"));
+        let err = r.ctrl.pairing_open().expect_err("no ticket without a key");
+        assert!(err.contains("could not read the link key"), "{err}");
+        assert_eq!(r.ctrl.listen_addr(), None);
+        assert!(r.store.writes.lock().expect("lock").is_empty());
+        assert!(r.ctrl.state().key_problem.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_locked_keychain_recovers_on_the_tick_and_then_listens() {
+        let store = Arc::new(FakeKeyStore::new());
+        let cert = LinkCert::generate(LinkIdentity::Dev).expect("cert");
+        store.items.lock().expect("lock").insert(0, cert.to_blob());
+        store.unreadable.lock().expect("lock").insert(
+            0,
+            Unreadable::Os(super::super::store::keystore::ERR_SEC_INTERACTION_NOT_ALLOWED),
+        );
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut link = LinkFile::default_for(LinkIdentity::Dev);
+        link.enabled = true;
+        link.phone = Some(PairedPhone {
+            cert_sha256: fingerprint_hex(&phone().fingerprint),
+            label: "placeholder-phone".into(),
+            paired_at: 1,
+        });
+        write_link_file(&link_file_path(dir.path()), &link).expect("write");
+        let r = rig_with(fast(), store, dir);
+        r.ctrl.start_link();
+        assert_eq!(r.ctrl.listen_addr(), None);
+        assert!(r.ctrl.state().key_waiting_for_unlock);
+
+        r.store.unreadable.lock().expect("lock").clear(); // the keychain unlocked
+        r.ctrl.tick();
+        assert!(r.ctrl.listen_addr().is_some());
+        assert_eq!(
+            r.ctrl.server_cert().expect("cert").fingerprint,
+            cert.fingerprint
+        );
+        assert!(
+            r.store.writes.lock().expect("lock").is_empty(),
+            "the existing key was used"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_taken_port_is_reported_in_plain_words_naming_the_port() {
+        let taken = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
+        let port = taken.local_addr().expect("addr").port();
+        let store = Arc::new(FakeKeyStore::new());
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ctrl = LinkController::new(
+            "com.claudesk.app.dev",
+            dir.path(),
+            store,
+            Handle::current(),
+            ControllerOptions {
+                addr_source: Arc::new(|| Some(IpAddr::V4(Ipv4Addr::LOCALHOST))),
+                port_override: Some(port),
+                timings: fast(),
+                claudesk_version: "0.0.0-test".into(),
+            },
+            Arc::new(|| {}),
+        );
+        let _ = ctrl.pairing_open();
+        let err = ctrl.state().last_error.expect("an error");
+        assert!(err.contains(&port.to_string()), "{err}");
+        assert_eq!(ctrl.listen_addr(), None);
+    }
+
+    #[tokio::test]
+    async fn no_tailnet_address_means_no_listener_and_a_plain_reason() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ctrl = LinkController::new(
+            "com.claudesk.app.dev",
+            dir.path(),
+            Arc::new(FakeKeyStore::new()),
+            Handle::current(),
+            ControllerOptions {
+                addr_source: Arc::new(|| None),
+                port_override: Some(0),
+                timings: fast(),
+                claudesk_version: "0.0.0-test".into(),
+            },
+            Arc::new(|| {}),
+        );
+        let _ = ctrl.pairing_open();
+        assert_eq!(ctrl.listen_addr(), None);
+        assert!(ctrl
+            .state()
+            .last_error
+            .expect("error")
+            .contains("Tailscale"));
+    }
+
+    // ---- pairing ----------------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn confirm_pins_the_phone_in_link_json_and_continues_the_same_connection() {
+        let r = rig(fast());
+        let p = phone();
+        let mut c = pair(&r, &p).await;
+        let (link, _) = read_link_file(&link_file_path(r.dir.path()), LinkIdentity::Dev);
+        let saved = link.phone.expect("pinned");
+        assert_eq!(saved.cert_sha256, fingerprint_hex(&p.fingerprint));
+        assert_eq!(saved.label, "placeholder-phone");
+        assert!(r.ctrl.state().connected);
+        assert!(!r.ctrl.state().sheet_open, "the sheet closes on confirm");
+        // Still the same, now authenticated, connection.
+        send(&mut c, r#"{"type":"ping"}"#).await;
+        assert_eq!(next_msg(&mut c).await.expect("pong")["type"], "pong");
+    }
+
+    #[tokio::test]
+    async fn hello_carries_protocol_version_and_identity() {
+        let r = rig(fast());
+        let ticket = r.ctrl.pairing_open().expect("ticket");
+        let mut c = connect(&r, &phone()).await;
+        send(&mut c, &pair_line(&ticket.code)).await;
+        assert!(
+            wait_for(|| r
+                .ctrl
+                .state()
+                .pairing
+                .and_then(|p| p.pending_label)
+                .is_some())
+            .await
+        );
+        r.ctrl.pairing_confirm();
+        let _ = next_msg(&mut c).await;
+        let hello = next_msg(&mut c).await.expect("hello");
+        assert_eq!(hello["protocol"], 1);
+        assert_eq!(hello["identity"], "dev");
+        assert_eq!(hello["claudesk_version"], "0.0.0-test");
+    }
+
+    #[tokio::test]
+    async fn a_wrong_code_is_refused_closes_and_consumes_the_code() {
+        let r = rig(fast());
+        let ticket = r.ctrl.pairing_open().expect("ticket");
+        let mut c = connect(&r, &phone()).await;
+        send(&mut c, &pair_line("WRONGWRONGWRONGWRONGWRONG0")).await;
+        let res = next_msg(&mut c).await.expect("result");
+        assert_eq!(res["ok"], false);
+        assert_eq!(res["error"]["code"], "pairing_declined");
+        assert!(closed(&mut c).await, "closed after a wrong code");
+        assert!(r.ctrl.state().pairing.expect("window").consumed);
+
+        // The right code is now useless: no unpinned certificate gets past the handshake.
+        let mut c2 = connect(&r, &phone()).await;
+        send(&mut c2, &pair_line(&ticket.code)).await;
+        assert!(closed(&mut c2).await, "consumed code: refused");
+        assert!(r.ctrl.state().paired_label.is_none());
+    }
+
+    #[tokio::test]
+    async fn an_expired_code_is_refused() {
+        let mut t = fast();
+        t.code_ttl = Duration::from_millis(150);
+        let r = rig(t);
+        let ticket = r.ctrl.pairing_open().expect("ticket");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let mut c = connect(&r, &phone()).await;
+        send(&mut c, &pair_line(&ticket.code)).await;
+        let res = next_msg(&mut c).await.expect("result");
+        assert_eq!(res["ok"], false);
+        assert_eq!(res["error"]["code"], "pairing_declined");
+        assert!(r.ctrl.state().paired_label.is_none());
+    }
+
+    #[tokio::test]
+    async fn an_expired_code_stops_admitting_unpinned_certificates_after_the_tick() {
+        let mut t = fast();
+        t.code_ttl = Duration::from_millis(100);
+        let r = rig(t);
+        let ticket = r.ctrl.pairing_open().expect("ticket");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        r.ctrl.tick();
+        let mut c = connect(&r, &phone()).await;
+        send(&mut c, &pair_line(&ticket.code)).await;
+        assert!(closed(&mut c).await, "handshake refused after expiry");
+    }
+
+    #[tokio::test]
+    async fn a_used_code_is_refused_after_a_successful_pairing() {
+        let r = rig(fast());
+        let first = phone();
+        let ticket = r.ctrl.pairing_open().expect("ticket");
+        let mut c = connect(&r, &first).await;
+        send(&mut c, &pair_line(&ticket.code)).await;
+        assert!(
+            wait_for(|| r
+                .ctrl
+                .state()
+                .pairing
+                .and_then(|p| p.pending_label)
+                .is_some())
+            .await
+        );
+        assert!(r.ctrl.pairing_confirm());
+        assert_eq!(next_msg(&mut c).await.expect("result")["ok"], true);
+
+        // A second phone replaying the SAME code (used, window closed) gets nowhere, and the
+        // pin stays the first phone's.
+        let mut c2 = connect(&r, &phone()).await;
+        send(&mut c2, &pair_line(&ticket.code)).await;
+        assert!(closed(&mut c2).await);
+        let (link, _) = read_link_file(&link_file_path(r.dir.path()), LinkIdentity::Dev);
+        assert_eq!(
+            link.phone.expect("pinned").cert_sha256,
+            fingerprint_hex(&first.fingerprint)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_non_pair_first_message_on_a_pairing_connection_closes_it() {
+        let r = rig(fast());
+        let _ticket = r.ctrl.pairing_open().expect("ticket");
+        let mut c = connect(&r, &phone()).await;
+        send(&mut c, r#"{"type":"ping"}"#).await;
+        assert!(closed(&mut c).await, "closed with no reply");
+    }
+
+    #[tokio::test]
+    async fn a_pairing_connection_that_says_nothing_is_closed_at_the_deadline() {
+        let r = rig(fast()); // first_message = 300 ms
+        let _ticket = r.ctrl.pairing_open().expect("ticket");
+        let mut c = connect(&r, &phone()).await;
+        let started = std::time::Instant::now();
+        assert!(closed(&mut c).await);
+        assert!(
+            started.elapsed() < Duration::from_millis(1500),
+            "closed by the deadline"
+        );
+    }
+
+    #[tokio::test]
+    async fn cancel_declines_and_pins_nothing() {
+        let r = rig(fast());
+        let ticket = r.ctrl.pairing_open().expect("ticket");
+        let mut c = connect(&r, &phone()).await;
+        send(&mut c, &pair_line(&ticket.code)).await;
+        assert!(
+            wait_for(|| r
+                .ctrl
+                .state()
+                .pairing
+                .and_then(|p| p.pending_label)
+                .is_some())
+            .await
+        );
+        assert!(r.ctrl.pairing_cancel());
+        let res = next_msg(&mut c).await.expect("result");
+        assert_eq!(res["ok"], false);
+        assert_eq!(res["error"]["code"], "pairing_declined");
+        assert!(closed(&mut c).await);
+        assert!(r.ctrl.state().paired_label.is_none());
+    }
+
+    // ---- the authenticated session -----------------------------------------------------------
+
+    #[tokio::test]
+    async fn a_second_authenticated_connection_replaces_the_first() {
+        let r = rig(fast());
+        let p = phone();
+        let mut first = pair(&r, &p).await;
+        let mut second = connect(&r, &p).await;
+        assert_eq!(next_msg(&mut second).await.expect("hello")["type"], "hello");
+        assert!(closed(&mut first).await, "the first connection is closed");
+        send(&mut second, r#"{"type":"ping"}"#).await;
+        assert_eq!(next_msg(&mut second).await.expect("pong")["type"], "pong");
+    }
+
+    #[tokio::test]
+    async fn a_line_over_64_kib_closes_the_connection() {
+        let r = rig(fast());
+        let mut c = pair(&r, &phone()).await;
+        let big = format!(r#"{{"type":"ping","pad":"{}"}}"#, "x".repeat(64 * 1024));
+        send(&mut c, &big).await;
+        assert!(closed(&mut c).await, "closed, no pong");
+    }
+
+    #[tokio::test]
+    async fn a_line_at_the_cap_is_accepted() {
+        let r = rig(fast());
+        let mut c = pair(&r, &phone()).await;
+        let shell = r#"{"type":"ping","pad":""}"#;
+        let pad = "x".repeat(64 * 1024 - shell.len());
+        send(&mut c, &format!(r#"{{"type":"ping","pad":"{pad}"}}"#)).await;
+        assert_eq!(next_msg(&mut c).await.expect("pong")["type"], "pong");
+    }
+
+    #[tokio::test]
+    async fn an_unsupported_request_gets_bad_request_not_silence() {
+        let r = rig(fast());
+        let mut c = pair(&r, &phone()).await;
+        send(
+            &mut c,
+            r#"{"type":"deliver_text","req_id":9,"workspace_id":"ws-1","text":"hi"}"#,
+        )
+        .await;
+        let res = next_msg(&mut c).await.expect("result");
+        assert_eq!(res["req_id"], 9);
+        assert_eq!(res["ok"], false);
+        assert_eq!(res["error"]["code"], "bad_request");
+        assert!(res["error"]["message"]
+            .as_str()
+            .expect("message")
+            .contains("not supported"));
+    }
+
+    #[tokio::test]
+    async fn requests_are_answered_in_order() {
+        let r = rig(fast());
+        let mut c = pair(&r, &phone()).await;
+        for id in 1..=5 {
+            send(&mut c, &format!(r#"{{"type":"keys","req_id":{id}}}"#)).await;
+        }
+        for id in 1..=5 {
+            assert_eq!(next_msg(&mut c).await.expect("result")["req_id"], id);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_silent_connection_is_pinged_then_dropped() {
+        let mut t = fast();
+        t.ping_every = Duration::from_millis(100);
+        t.silence_drop = Duration::from_millis(400);
+        let r = rig(t);
+        let mut c = pair(&r, &phone()).await;
+        let mut pings = 0;
+        let started = std::time::Instant::now();
+        let end = loop {
+            match read(&mut c).await {
+                Read::Msg(v) if v["type"] == "ping" => pings += 1,
+                Read::Msg(_) => continue,
+                other => break other,
+            }
+        };
+        assert!(
+            matches!(end, Read::Closed),
+            "Claudesk closed it (not just went quiet)"
+        );
+        assert!(pings >= 2, "Claudesk pings: {pings}");
+        assert!(
+            started.elapsed() < Duration::from_millis(1500),
+            "dropped by the silence deadline"
+        );
+        assert!(wait_for(|| !r.ctrl.state().connected).await);
+    }
+
+    #[tokio::test]
+    async fn unpair_over_the_link_answers_then_closes_rotates_the_key_and_stops_listening() {
+        let r = rig(fast());
+        let mut c = pair(&r, &phone()).await;
+        send(&mut c, r#"{"type":"unpair","req_id":"u"}"#).await;
+        let res = next_msg(&mut c).await.expect("result");
+        assert_eq!(res["req_id"], "u");
+        assert_eq!(res["ok"], true);
+        assert!(closed(&mut c).await, "closed after the answer");
+        assert!(
+            wait_for(|| r.ctrl.listen_addr().is_none()).await,
+            "unpaired + sheet closed"
+        );
+        let (link, _) = read_link_file(&link_file_path(r.dir.path()), LinkIdentity::Dev);
+        assert!(link.phone.is_none(), "the pin is gone from link.json");
+        assert_eq!(
+            *r.store.deletes.lock().expect("lock"),
+            vec![0],
+            "the key was retired"
+        );
+        assert!(r.store.items.lock().expect("lock").is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_unpaired_phone_can_no_longer_connect() {
+        let r = rig(fast());
+        let p = phone();
+        let _c = pair(&r, &p).await;
+        r.ctrl.unpair();
+        // Re-open the sheet so a listener exists again; the old phone is not pinned any more
+        // and the new code was never sent, so a plain authenticated connect gets nothing.
+        let _t = r.ctrl.pairing_open().expect("ticket");
+        r.ctrl.server().policy.set_pairing_open(false);
+        let mut c = connect(&r, &p).await;
+        assert!(closed(&mut c).await);
+    }
+
+    #[tokio::test]
+    async fn link_off_closes_the_connection_and_the_listener() {
+        let r = rig(fast());
+        let mut c = pair(&r, &phone()).await;
+        r.ctrl.set_enabled(false);
+        assert!(closed(&mut c).await);
+        assert_eq!(r.ctrl.listen_addr(), None);
+        assert!(
+            r.ctrl.state().paired_label.is_some(),
+            "off keeps the pairing"
+        );
+    }
+}

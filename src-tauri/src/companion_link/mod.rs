@@ -16,10 +16,16 @@
 //! - **No address, fingerprint, pairing code, phone label or delivered text in any log line**:
 //!   counts and message types only (§H).
 //!
-//! WP2 Phase 1: [`identity`], [`store`] and [`tls`]. Pairing, the protocol, the server and the
-//! listener lifecycle land in Phase 2; the read side and the Tauri commands in Phase 3.
+//! WP2 Phase 1: [`identity`], [`store`] and [`tls`]. Phase 2: [`pairing`], [`protocol`],
+//! [`server`], [`net`] and the [`controller`] that owns the state and the listener. Phase 3:
+//! the read side and the Tauri commands.
 
+pub mod controller;
 pub mod error;
 pub mod identity;
+pub mod net;
+pub mod pairing;
+pub mod protocol;
+pub mod server;
 pub mod store;
 pub mod tls;

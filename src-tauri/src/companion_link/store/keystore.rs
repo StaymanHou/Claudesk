@@ -334,11 +334,11 @@ impl KeyStore for FileKeyStore {
 /// [`LinkIdentity`]: crate::companion_link::identity::LinkIdentity
 // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
 #[allow(dead_code)]
-pub fn key_store_for(identifier: &str, app_data_dir: PathBuf) -> Box<dyn KeyStore> {
+pub fn key_store_for(identifier: &str, app_data_dir: PathBuf) -> std::sync::Arc<dyn KeyStore> {
     use crate::companion_link::identity::LinkIdentity;
     match LinkIdentity::from_identifier(identifier) {
-        LinkIdentity::Prod => Box::new(KeychainKeyStore::new(identifier)),
-        LinkIdentity::Dev => Box::new(FileKeyStore::new(app_data_dir)),
+        LinkIdentity::Prod => std::sync::Arc::new(KeychainKeyStore::new(identifier)),
+        LinkIdentity::Dev => std::sync::Arc::new(FileKeyStore::new(app_data_dir)),
     }
 }
 

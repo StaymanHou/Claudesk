@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: M21 WP2 — companion link backend core (keys, pinned verifier, pairing, tailnet listener, read side)
 
 **Workflow:** feature
-**State:** verify-codify (phase 1 complete)
+**State:** verify-codify (phase 2 complete)
 **Created:** 2026-12-18
 **Entry:** spec (complex feature — new data file `link.json`, new Tauri commands, a new inbound network listener)
 
@@ -82,6 +82,8 @@ Design authority: `workflow-system/product/arch/companion-link.md` §B (tailnet 
 
 ## Work Tree
 
+**Phase 2 build notes (2026-12-18):** modules `protocol`, `pairing`, `net`, `server`, `controller` (the one owner of `link.json`, the key state, the sheet state and the listener; the server reaches it through `LinkHooks`). 62 `companion_link::` tests (24 controller tests over real TLS on loopback through the real controller with a `FakeKeyStore` + temp dir), stable over 8 runs. 16 mutants all KILLED (byte-exact restore, `shasum -c` clean). ⚠️ The first run left 4 survivors, 2 of them real holes: (1) the test helper returned `None` for EOF AND for 2 s of silence, so every "closed" assertion also passed on an open-but-quiet connection; the replace-without-close mutant survived that way. Now `read()` returns `Closed | Silent | Msg` and every closed assertion requires `Closed`. (2) no test sent a line that never ends, the case the across-chunk cap check exists for (memory DoS); added. The other 2 were wrong expectations: expiry and the newline-chunk cap each have a second guard at the server level, so only their unit tests can see them. Un-wired Phase 2 items carry the same per-item allows (retired in Phase 3).
+
 **Phase 1 build notes (2026-12-18):** 26 tests in `companion_link::` (identity, `link.json`, KeyStore read outcomes/rotation, P-256, 8 loopback-TLS verifier cases). 10 mutants (verifier any-cert, unchecked TLS 1.3 signature, P-384 key, presence-only pin compare, optional client auth, TLS 1.2 allowed, unreadable-regenerates, refused-delete-not-advancing, unknown-version accepted, file read error as not-found) each KILLED by its named test, landed in executable code, restored by byte compare. The loopback helper distinguishes a refused handshake from one that completed without a client certificate (else the optional-client-auth mutant was equivalent). Un-wired Phase 1 items carry per-item `#[allow(dead_code)]` + a comment naming Phase 3, the repo's rule (`workflow_install/mod.rs`: never a module-wide allow); Phase 3 has an outcome that retires them. Crate set: only `rcgen` + `qrcodegen` (and rcgen's lock-only optional deps, not built) added; no `aws-lc`.
 
 **Plan notes (2026-12-18):** wbs.md already in context (loaded by feature-spec). The backlog has no `high` item in this area; the only high item is the upstream mccc half of the deleted-export gate. No third-party service: the crates were proven by WP1 (the completed probe WP). Each phase lands green under `pnpm verify:auto`. Phases 1–2 are pure Rust plus `cargo test` over real TLS on loopback; Phase 3 wires the app and runs the live check.
@@ -114,7 +116,7 @@ Design authority: `workflow-system/product/arch/companion-link.md` §B (tailnet 
     Test scope: full — suite not long (`runtimes.md` `pnpm verify:auto` Last 65s)
     — evidence: added `pinned_phone_stays_pinned_while_pairing_is_open` (the paired phone is not demoted to a pairing-only connection while the sheet is open), KILLED by the pairing-before-pin order-swap mutant; every other verified behaviour already had a mutation-proven test (no duplicates). `pnpm verify:auto` → EXIT=0 (64 s), vitest 4440 passed, cargo 1756 passed / 0 failed.
 
-- [ ] Phase 2: Pairing, protocol, server, tailnet listener lifecycle  <!-- status: in-progress -->
+- [x] Phase 2: Pairing, protocol, server, tailnet listener lifecycle  <!-- status: done -->
   **Relevance check (before Phase 2):**
   - Requester still needs this: yes — the phone side adopted all 11 protocol deltas and is building its pairing WP against this listener (message 2026-12-18).
   - Requirements unchanged: yes — one addition, `hello.lan` (delta 12), lands at WP5 with the Wi-Fi listener; Phase 2's `hello` omits it. The phone side relies on in-order request handling (P2.3 already requires it).
@@ -128,17 +130,33 @@ Design authority: `workflow-system/product/arch/companion-link.md` §B (tailnet 
   - CLI: `pnpm verify:auto` exits 0.
   **Alignment questions:**
   - none
-  - [ ] P2.1 `pairing`: code (128-bit `getrandom`, Crockford base32 via `data-encoding` with the Crockford alphabet), `PairingSession { code, shown_at, consumed, pending: Option<PendingConfirm> }`, constant-time compare, 120 s expiry and the 10 s first-message deadline behind an injectable clock; confirm/cancel; replace-on-repair; unpair/reset → `store::rotate` + delete pin.  <!-- status: NOT-STARTED -->
-  - [ ] P2.2 `protocol`: serde DTOs for every §E message (incoming requests parsed by `type`, unknown fields ignored, the WP4 commands parsed but answered `bad_request` "not supported yet"), `ErrorCode` enum with the §E codes, `result`, `hello`, `workspaces`, `status`, `focus`, `ping`/`pong`; NDJSON line reader with the 64 KiB cap.  <!-- status: NOT-STARTED -->
-  - [ ] P2.3 `server`: `LinkServer` on `tauri::async_runtime` (tokio): accept → TLS (verifier mode from the current state) → per-connection task; one live connection (new replaces old); in-order request handling; ping every 10 s / drop after 25 s; the pairing-connection path; an outbound channel so later pushes (`status`, `workspaces`, `focus`) reach the live connection. No address/fingerprint/code/label in any log line.  <!-- status: NOT-STARTED -->
-  - [ ] P2.4 `net` (tailnet half): `tailnet_addr()` from `getifaddrs` (pure filter fn + thin libc wrapper); the `LinkController` that owns state (`LinkFile`, key read outcome, pairing, listener handle) and applies the bind decision; the 5 s poll (a tokio interval) that re-evaluates the tailnet address and retries an `errSecInteractionNotAllowed` read.  <!-- status: NOT-STARTED -->
-  - [ ] P2.5 Tests for everything in the outcomes; mutation-prove each.  <!-- status: NOT-STARTED -->
-  - [ ] verify-auto  <!-- status: NOT-STARTED -->
-  - [ ] verify-self  <!-- status: NOT-STARTED -->
-  - [ ] verify-human  <!-- status: NOT-STARTED -->
-  - [ ] verify-codify  <!-- status: NOT-STARTED -->
+  - [x] P2.1 `pairing`: code (128-bit `getrandom`, Crockford base32 via `data-encoding` with the Crockford alphabet), `PairingSession { code, shown_at, consumed, pending: Option<PendingConfirm> }`, constant-time compare, 120 s expiry and the 10 s first-message deadline behind an injectable clock; confirm/cancel; replace-on-repair; unpair/reset → `store::rotate` + delete pin.  <!-- status: done -->
+  - [x] P2.2 `protocol`: serde DTOs for every §E message (incoming requests parsed by `type`, unknown fields ignored, the WP4 commands parsed but answered `bad_request` "not supported yet"), `ErrorCode` enum with the §E codes, `result`, `hello`, `workspaces`, `status`, `focus`, `ping`/`pong`; NDJSON line reader with the 64 KiB cap.  <!-- status: done -->
+  - [x] P2.3 `server`: `LinkServer` on `tauri::async_runtime` (tokio): accept → TLS (verifier mode from the current state) → per-connection task; one live connection (new replaces old); in-order request handling; ping every 10 s / drop after 25 s; the pairing-connection path; an outbound channel so later pushes (`status`, `workspaces`, `focus`) reach the live connection. No address/fingerprint/code/label in any log line.  <!-- status: done -->
+  - [x] P2.4 `net` (tailnet half): `tailnet_addr()` from `getifaddrs` (pure filter fn + thin libc wrapper); the `LinkController` that owns state (`LinkFile`, key read outcome, pairing, listener handle) and applies the bind decision; the 5 s poll (a tokio interval) that re-evaluates the tailnet address and retries an `errSecInteractionNotAllowed` read.  <!-- status: done -->
+  - [x] P2.5 Tests for everything in the outcomes; mutation-prove each.  <!-- status: done -->
+  - [x] verify-auto  <!-- status: done -->
+    — evidence (1st run): `pnpm verify:auto` → EXIT=101: `sync_commands_do_not_block` flagged ~30 existing sync commands via `… update_projects → mutate → evaluate → accept_loop → sleep`. Cause: the guard resolves calls by final name, so `config_store`'s `mutate` reached the controller's `mutate`, and `rt.spawn(accept_loop(..))` passed the async loop as a plain argument (walked), reaching `tokio::time::sleep`. Fixed at the source: the accept loop is spawned inside `async move { .. }` (the guard's spawn boundary, accurate: it runs on a tokio worker), and the controller's generic names became `change_and_rebind` / `apply_bind_decision` / `start_link`. No ledger entry.
+    — evidence (2nd run): `pnpm verify:auto` → EXIT=0 (54 s): eslint 0 errors (the pre-existing `XtermPane.tsx` warning); vitest `Tests 4440 passed (4440)`; `cargo test` 1791 passed, 0 failed (incl. `sync_commands_do_not_block` 24 passed, 62 `companion_link::`); clippy `-D warnings` + `fmt --check` green.
+    — evidence: 16 Phase 2 mutants ALL KILLED (build notes), run before the rename + async-block change, which are behaviour-preserving (the 62 tests are green after).
+  - [x] verify-self  <!-- status: done -->
+    - [x] O1 pairing + session behaviours, bodies read against the outcome; every close assertion uses `closed()` — evidence: `cargo test --lib companion_link::` ×3 → 62 passed, 0 failed each run (no flakes). Weak spots noted (both covered elsewhere): the reused-code test replays a placeholder, not the ticket's code (fixed at codify); the live expired-code test has a second guard (confirm wait ends at expiry), so expiry itself is proven by the pairing unit test.
+    - [x] O2 bind table (incl. key_readable=false rows), tailnet finder on placeholder rows, taken port named — evidence: same runs, `bind_decision_table`, `tailnet_finder_…`, `an_unreadable_key_…`, `a_taken_port_…` ok
+    - [x] O3 16 mutants ALL KILLED post-rename, byte-exact restore (shasum + `git status` identical) — evidence: `mutate.py … p2_mutants.json` → "ALL KILLED"
+    - [x] O4 `pnpm verify:auto` — evidence: EXIT=0; vitest 4440 passed; cargo 1791 passed / 0 failed
+    No integration boundary: new modules only (the one edit to existing code is Phase 1's `key_store_for` return type, used only inside the module).
+  - [x] verify-human  <!-- status: done --> — zero admissible leaves (F11)
+  - [x] verify-codify  <!-- status: done -->
+    Test scope: full — suite not long (`runtimes.md` `pnpm verify:auto` Last 54s)
+    — evidence: tightened `a_used_code_is_refused_after_a_successful_pairing` to replay the ticket's REAL code after a confirmed pairing and assert the pin stays the first phone's (verify-self had found it replayed a placeholder). The scenario has three independent guards (consumed code, policy closed on attempt, window closed on confirm), so it pins the observable rather than one line; P1/P2 mutation-prove the first two. Every other verified behaviour already had a mutation-proven test. `pnpm verify:auto` → EXIT=0 (65 s), vitest 4440 passed, cargo 1791 passed / 0 failed.
 
-- [ ] Phase 3: Read side, Tauri commands, app wiring, stand-in phone, live check  <!-- status: NOT-STARTED; depends on Phase 2 -->
+- [ ] Phase 3: Read side, Tauri commands, app wiring, stand-in phone, live check  <!-- status: in-progress -->
+  **Relevance check (before Phase 3):**
+  - Requester still needs this: yes — the phone side is building its pairing WP against this link; WP3's Phone sheet needs these commands.
+  - Requirements unchanged: yes — `hello.lan` (delta 12) stays WP5; Phase 3's `hello` omits it.
+  - Solution still feasible: yes — the controller exposes every operation the commands need; `server().push` is the read side's outbound path; `STATUS_EVENT` + `display_state` exist.
+  - No superior alternative discovered: yes.
+  **Verdict:** proceed
   **Observable outcomes:**
   - CLI: `cargo test` lists and passes: `hello` carries `protocol:1`, `claudesk_version`, `identity`; on connect the phone receives `status` for every row of `workspace_status_snapshot` and the last published `workspaces` + `focus`; a `WorkspaceStatusUpdate` fed through the Rust-side `STATUS_EVENT` subscriber arrives as `status{display_state}` using the `display_state` funnel (a held verify-human overlay → `awaiting_input`); `companion_publish` forwards to the live connection and replaces the stored copy; the **secrets-out-of-logs** test drives a pairing, a publish and a status burst through the real server with stderr captured and finds no address, fingerprint, code, label or workspace name in it (with a positive control proving the capture sees a planted line).
   - CLI: `cargo test --test sync_commands_do_not_block` exits 0 with every new `companion_*` command classified (sync ones scanned; async ones in `ASYNC_COMMANDS` with a reason).
@@ -158,10 +176,10 @@ Design authority: `workflow-system/product/arch/companion-link.md` §B (tailnet 
   - [ ] verify-codify  <!-- status: NOT-STARTED -->
 
 ## Current Node
-- **Path:** Feature > Phase 2 > P2.1
-- **Active scope:** P2.1 (pairing)
+- **Path:** Feature > Phase 3 > P3.1
+- **Active scope:** P3.1 (read side)
 - **Blocked:** none
-- **Unvisited:** Phase 3, ship, review-quality, finalize
+- **Unvisited:** ship, review-quality, finalize
 - **Open discoveries:** none
 
 ## Discoveries
