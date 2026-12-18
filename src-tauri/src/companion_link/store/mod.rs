@@ -18,18 +18,12 @@ use serde::{Deserialize, Serialize};
 use super::error::LinkError;
 use super::identity::LinkIdentity;
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub const LINK_FILE_NAME: &str = "link.json";
 
 /// The only `link.json` version this build understands.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub const LINK_FILE_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct PairedPhone {
     /// SHA-256 of the phone's certificate (DER), lowercase hex. A pin.
     pub cert_sha256: String,
@@ -40,8 +34,6 @@ pub struct PairedPhone {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct TrustedNetwork {
     pub gateway_mac_sha256: String,
     pub subnet: String,
@@ -51,8 +43,6 @@ pub struct TrustedNetwork {
 
 /// The link's persisted state. Field defaults let an older or partial file read cleanly.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct LinkFile {
     #[serde(default = "current_version")]
     pub version: u32,
@@ -72,16 +62,12 @@ pub struct LinkFile {
     pub trusted_networks: Vec<TrustedNetwork>,
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 fn current_version() -> u32 {
     LINK_FILE_VERSION
 }
 
 impl LinkFile {
     /// The state with no file at all: off, unpaired, the identity's default port.
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn default_for(identity: LinkIdentity) -> Self {
         LinkFile {
             version: LINK_FILE_VERSION,
@@ -96,8 +82,6 @@ impl LinkFile {
 
 /// Why a `link.json` read fell back to off + unpaired. Shown on the Phone sheet in plain words.
 #[derive(Debug, Clone, PartialEq, Eq)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub enum ResetReason {
     /// The file exists but is not valid JSON of the expected shape.
     Corrupt,
@@ -108,8 +92,6 @@ pub enum ResetReason {
 }
 
 impl ResetReason {
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn plain_words(&self) -> String {
         match self {
             ResetReason::Corrupt => {
@@ -126,8 +108,6 @@ impl ResetReason {
     }
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn link_file_path(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join(LINK_FILE_NAME)
 }
@@ -135,8 +115,6 @@ pub fn link_file_path(app_data_dir: &Path) -> PathBuf {
 /// Read `link.json` tolerantly. Absent → the default (no reason). Any other failure → the default
 /// plus the [`ResetReason`]. ⚠️ Every fallback is OFF + UNPAIRED: a damaged file can never leave
 /// a listener up or a stale pin trusted.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn read_link_file(path: &Path, identity: LinkIdentity) -> (LinkFile, Option<ResetReason>) {
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
@@ -168,16 +146,12 @@ pub fn read_link_file(path: &Path, identity: LinkIdentity) -> (LinkFile, Option<
 
 /// Write `link.json` atomically (a `0600` temp file in the same dir, then `rename`), so a crash
 /// mid-write leaves the old file, never a half one.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn write_link_file(path: &Path, file: &LinkFile) -> Result<(), LinkError> {
     let bytes = serde_json::to_vec_pretty(file)?;
     write_atomic_0600(path, &bytes)
 }
 
 /// Shared by `link.json` and the dev key file: temp + `fsync` + `rename`, mode `0600`.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub(crate) fn write_atomic_0600(path: &Path, bytes: &[u8]) -> Result<(), LinkError> {
     let dir = path.parent().ok_or_else(|| {
         LinkError::Io(std::io::Error::new(

@@ -24,26 +24,18 @@ use subtle::ConstantTimeEq;
 use super::error::LinkError;
 use super::identity::LinkIdentity;
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub type Fingerprint = [u8; 32];
 
 /// SHA-256 of a DER certificate: the pin, and the pairing QR's `fp`.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn fingerprint(cert_der: &[u8]) -> Fingerprint {
     Sha256::digest(cert_der).into()
 }
 
 /// Lowercase hex, as `link.json` and the QR carry it. ⚠️ Never log the result.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn fingerprint_hex(fp: &Fingerprint) -> String {
     fp.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn parse_fingerprint_hex(s: &str) -> Option<Fingerprint> {
     if s.len() != 64 {
         return None;
@@ -63,16 +55,12 @@ pub fn parse_fingerprint_hex(s: &str) -> Option<Fingerprint> {
 /// key exchange). The repo locks 0.23.42; this is the only call site, so a `cargo update` past
 /// 0.23.48 trips nowhere else. Revisit only if rustls removes `ring`.
 #[allow(deprecated)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
 /// Claudesk's link identity: a self-signed ECDSA P-256 / SHA-256 certificate and its key.
 #[derive(Clone)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct LinkCert {
     pub cert_der: CertificateDer<'static>,
     pub key_pkcs8: Vec<u8>,
@@ -87,8 +75,6 @@ impl std::fmt::Debug for LinkCert {
 }
 
 #[derive(Serialize, Deserialize)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 struct LinkCertBlob {
     v: u32,
     cert: String,
@@ -101,8 +87,6 @@ impl LinkCert {
     /// ⚠️ Always `generate_for(&PKCS_ECDSA_P256_SHA256)`: rcgen 0.14's `KeyPair::generate()` is
     /// **P-384** (WP1 build finding), and the phone side expects P-256 (Android Keystore signs
     /// only NIST curves, P-256 the common one).
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn generate(identity: LinkIdentity) -> Result<Self, LinkError> {
         let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)?;
         let mut params = rcgen::CertificateParams::new(Vec::<String>::new())?;
@@ -124,8 +108,6 @@ impl LinkCert {
 
     /// The key-store blob (JSON, base64 fields). The certificate is stored, not re-derived: a
     /// re-signed certificate would have a new fingerprint and break the phone's pin.
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn to_blob(&self) -> Vec<u8> {
         let b64 = base64::engine::general_purpose::STANDARD;
         let blob = LinkCertBlob {
@@ -136,8 +118,6 @@ impl LinkCert {
         serde_json::to_vec(&blob).unwrap_or_default()
     }
 
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn from_blob(bytes: &[u8]) -> Result<Self, LinkError> {
         let b64 = base64::engine::general_purpose::STANDARD;
         let blob: LinkCertBlob =
@@ -167,8 +147,6 @@ impl LinkCert {
 // ---------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, Default)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 struct PolicyState {
     pin: Option<Fingerprint>,
     pairing_open: bool,
@@ -177,15 +155,11 @@ struct PolicyState {
 /// What the verifier admits, shared with the server and the pairing state machine. One instance
 /// per running listener; the server reads it again after the handshake ([`classify_peer`]).
 #[derive(Debug, Default)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct PinPolicy {
     state: RwLock<PolicyState>,
 }
 
 impl PinPolicy {
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn new(pin: Option<Fingerprint>) -> Self {
         PinPolicy {
             state: RwLock::new(PolicyState {
@@ -199,14 +173,10 @@ impl PinPolicy {
         *self.state.read().unwrap_or_else(|p| p.into_inner())
     }
 
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn set_pin(&self, pin: Option<Fingerprint>) {
         self.state.write().unwrap_or_else(|p| p.into_inner()).pin = pin;
     }
 
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn set_pairing_open(&self, open: bool) {
         self.state
             .write()
@@ -214,15 +184,11 @@ impl PinPolicy {
             .pairing_open = open;
     }
 
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn pairing_open(&self) -> bool {
         self.get().pairing_open
     }
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 fn is_pinned(state: &PolicyState, presented: &Fingerprint) -> bool {
     match &state.pin {
         Some(pin) => bool::from(pin.ct_eq(presented)),
@@ -233,16 +199,12 @@ fn is_pinned(state: &PolicyState, presented: &Fingerprint) -> bool {
 /// The pinned client-certificate verifier (arch §D). TLS 1.3 only (enforced by the
 /// [`server_config`] protocol list), client auth offered AND mandatory, empty root hints.
 #[derive(Debug)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct PinnedClientVerifier {
     policy: Arc<PinPolicy>,
     algs: WebPkiSupportedAlgorithms,
 }
 
 impl PinnedClientVerifier {
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn new(policy: Arc<PinPolicy>, provider: &CryptoProvider) -> Self {
         PinnedClientVerifier {
             policy,
@@ -311,8 +273,6 @@ impl ClientCertVerifier for PinnedClientVerifier {
 
 /// The server config for one listener: TLS 1.3 only, the pinned verifier, Claudesk's
 /// certificate.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn server_config(
     cert: &LinkCert,
     policy: Arc<PinPolicy>,
@@ -331,8 +291,6 @@ pub fn server_config(
 
 /// How the server treats a connection after its handshake completed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub enum PeerClass {
     /// The pinned phone: authenticated.
     Pinned,
@@ -344,8 +302,6 @@ pub enum PeerClass {
 
 /// Classify a completed handshake's peer against the policy as it is NOW (pairing can close
 /// between the verifier's decision and this read).
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn classify_peer(policy: &PinPolicy, peer_cert_der: &[u8]) -> PeerClass {
     let state = policy.get();
     let presented = fingerprint(peer_cert_der);

@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: M21 WP2 — companion link backend core (keys, pinned verifier, pairing, tailnet listener, read side)
 
 **Workflow:** feature
-**State:** verify-codify (phase 2 complete)
+**State:** verify-codify (all phases complete)
 **Created:** 2026-12-18
 **Entry:** spec (complex feature — new data file `link.json`, new Tauri commands, a new inbound network listener)
 
@@ -82,6 +82,8 @@ Design authority: `workflow-system/product/arch/companion-link.md` §B (tailnet 
 
 ## Work Tree
 
+**Phase 3 build notes (2026-12-18):** `read_side` (status through `display_state`, the published `workspaces`/`focus` copies, the connect replay), `log` (THE log funnel + a test capture), `commands` (10 sync commands, the QR as SVG, the pairing URI, `install` from `.setup()`: controller + the Rust-side `workspace-status` subscriber + the 5 s poll spawned in `async move`), `tooling/companion-client/` (stand-in phone, stdlib + openssl, state outside the repo). All 146 per-item dead-code allows REMOVED; what rustc then reported dead was deleted (5 WP4-only `ErrorCode` variants, two `kind()` loggers, `PairingView.code`, `PairingWindow::code`) or test-gated (`server()`, `listen_addr()`, `KeyStoreKind`). 72 `companion_link::` tests ×3 green; 7 read-side/log mutants KILLED; `sync_commands_do_not_block` green AND positive-controlled (a planted `thread::sleep` in `companion_link_state` is caught by name, restored byte-exact); `stale_dead_code_allows -- --ignored` green.
+
 **Phase 2 build notes (2026-12-18):** modules `protocol`, `pairing`, `net`, `server`, `controller` (the one owner of `link.json`, the key state, the sheet state and the listener; the server reaches it through `LinkHooks`). 62 `companion_link::` tests (24 controller tests over real TLS on loopback through the real controller with a `FakeKeyStore` + temp dir), stable over 8 runs. 16 mutants all KILLED (byte-exact restore, `shasum -c` clean). ⚠️ The first run left 4 survivors, 2 of them real holes: (1) the test helper returned `None` for EOF AND for 2 s of silence, so every "closed" assertion also passed on an open-but-quiet connection; the replace-without-close mutant survived that way. Now `read()` returns `Closed | Silent | Msg` and every closed assertion requires `Closed`. (2) no test sent a line that never ends, the case the across-chunk cap check exists for (memory DoS); added. The other 2 were wrong expectations: expiry and the newline-chunk cap each have a second guard at the server level, so only their unit tests can see them. Un-wired Phase 2 items carry the same per-item allows (retired in Phase 3).
 
 **Phase 1 build notes (2026-12-18):** 26 tests in `companion_link::` (identity, `link.json`, KeyStore read outcomes/rotation, P-256, 8 loopback-TLS verifier cases). 10 mutants (verifier any-cert, unchecked TLS 1.3 signature, P-384 key, presence-only pin compare, optional client auth, TLS 1.2 allowed, unreadable-regenerates, refused-delete-not-advancing, unknown-version accepted, file read error as not-found) each KILLED by its named test, landed in executable code, restored by byte compare. The loopback helper distinguishes a refused handshake from one that completed without a client certificate (else the optional-client-auth mutant was equivalent). Un-wired Phase 1 items carry per-item `#[allow(dead_code)]` + a comment naming Phase 3, the repo's rule (`workflow_install/mod.rs`: never a module-wide allow); Phase 3 has an outcome that retires them. Crate set: only `rcgen` + `qrcodegen` (and rcgen's lock-only optional deps, not built) added; no `aws-lc`.
@@ -150,7 +152,7 @@ Design authority: `workflow-system/product/arch/companion-link.md` §B (tailnet 
     Test scope: full — suite not long (`runtimes.md` `pnpm verify:auto` Last 54s)
     — evidence: tightened `a_used_code_is_refused_after_a_successful_pairing` to replay the ticket's REAL code after a confirmed pairing and assert the pin stays the first phone's (verify-self had found it replayed a placeholder). The scenario has three independent guards (consumed code, policy closed on attempt, window closed on confirm), so it pins the observable rather than one line; P1/P2 mutation-prove the first two. Every other verified behaviour already had a mutation-proven test. `pnpm verify:auto` → EXIT=0 (65 s), vitest 4440 passed, cargo 1791 passed / 0 failed.
 
-- [ ] Phase 3: Read side, Tauri commands, app wiring, stand-in phone, live check  <!-- status: in-progress -->
+- [x] Phase 3: Read side, Tauri commands, app wiring, stand-in phone, live check  <!-- status: done -->
   **Relevance check (before Phase 3):**
   - Requester still needs this: yes — the phone side is building its pairing WP against this link; WP3's Phone sheet needs these commands.
   - Requirements unchanged: yes — `hello.lan` (delta 12) stays WP5; Phase 3's `hello` omits it.
@@ -165,21 +167,41 @@ Design authority: `workflow-system/product/arch/companion-link.md` §B (tailnet 
   - CLI: `pnpm verify:auto` exits 0.
   **Alignment questions:**
   - "Unsupported requests answer `bad_request` 'not supported yet' until WP4" (spec assumption) in action: the stand-in sends `deliver_text` and prints the reply. Now that you see it, still what you want?
-  - [ ] P3.1 Read side: `hello` on authenticate; the Rust `STATUS_EVENT` listener (the tray pattern) that maps each `WorkspaceStatusUpdate` through `display_state` to a `status` push; the snapshot replay on connect via the registry's snapshot read; `companion_publish` storing + forwarding `workspaces`/`focus`.  <!-- status: NOT-STARTED -->
-  - [ ] P3.2 `commands.rs`: `companion_link_state` (enabled, paired label/date, listening address count, key state incl. waiting-for-unlock, last error in plain words, reset reason), `companion_set_enabled`, `companion_pairing_open` (QR SVG via `qrcodegen` of `claudesk-companion://pair?v=1&ts=…&fp=…&code=…` + expiry; the URI itself returned only under the dev identity for the stand-in, never logged), `companion_pairing_confirm`/`_cancel`, `companion_unpair`, `companion_key_retry`, `companion_key_reset`, `companion_publish`; the `companion-link-state` event on every change. Register in `lib.rs` (`.manage` + `.setup` start of the controller + `generate_handler!`).  <!-- status: NOT-STARTED -->
-  - [ ] P3.3 Update `sync_commands_do_not_block.rs` (`ASYNC_COMMANDS` entries with reasons where async).  <!-- status: NOT-STARTED -->
-  - [ ] P3.4 `tooling/companion-client/` (Python stdlib + `openssl` CLI; key/cert in a dev-only state dir outside the repo, default under the scratchpad or `~/.cache`): `pair <uri>` (parse URI, connect, pin `fp`, send `pair`, print replies), `watch` (connect pinned, print each line with fingerprints/addresses elided), `send <json>` (raw request, for the alignment check and WP4). README with usage.  <!-- status: NOT-STARTED -->
-  - [ ] P3.5 Tests for the read side, the secrets guard and the commands; mutation-prove each (the `display_state` funnel vs raw `state`, the snapshot replay, the log guard's positive control).  <!-- status: NOT-STARTED -->
-  - [ ] verify-auto  <!-- status: NOT-STARTED -->
-  - [ ] verify-self  <!-- status: NOT-STARTED -->
-  - [ ] verify-human  <!-- status: NOT-STARTED -->
-  - [ ] verify-codify  <!-- status: NOT-STARTED -->
+  - [x] P3.1 Read side: `hello` on authenticate; the Rust `STATUS_EVENT` listener (the tray pattern) that maps each `WorkspaceStatusUpdate` through `display_state` to a `status` push; the snapshot replay on connect via the registry's snapshot read; `companion_publish` storing + forwarding `workspaces`/`focus`.  <!-- status: done -->
+  - [x] P3.2 `commands.rs`: `companion_link_state` (enabled, paired label/date, listening address count, key state incl. waiting-for-unlock, last error in plain words, reset reason), `companion_set_enabled`, `companion_pairing_open` (QR SVG via `qrcodegen` of `claudesk-companion://pair?v=1&ts=…&fp=…&code=…` + expiry; the URI itself returned only under the dev identity for the stand-in, never logged), `companion_pairing_confirm`/`_cancel`, `companion_unpair`, `companion_key_retry`, `companion_key_reset`, `companion_publish`; the `companion-link-state` event on every change. Register in `lib.rs` (`.manage` + `.setup` start of the controller + `generate_handler!`).  <!-- status: done -->
+  - [x] P3.3 Update `sync_commands_do_not_block.rs` (`ASYNC_COMMANDS` entries with reasons where async).  <!-- status: done -->
+  - [x] P3.4 `tooling/companion-client/` (Python stdlib + `openssl` CLI; key/cert in a dev-only state dir outside the repo, default under the scratchpad or `~/.cache`): `pair <uri>` (parse URI, connect, pin `fp`, send `pair`, print replies), `watch` (connect pinned, print each line with fingerprints/addresses elided), `send <json>` (raw request, for the alignment check and WP4). README with usage.  <!-- status: done -->
+  - [x] P3.5 Tests for the read side, the secrets guard and the commands; mutation-prove each (the `display_state` funnel vs raw `state`, the snapshot replay, the log guard's positive control).  <!-- status: done -->
+  - [x] verify-auto  <!-- status: done -->
+    — evidence: `pnpm verify:auto` → EXIT=0 (68 s): eslint 0 errors (the pre-existing `XtermPane.tsx` warning); vitest `Tests 4440 passed (4440)`; `cargo test` 1801 passed, 0 failed (72 `companion_link::`, `sync_commands_do_not_block` 24/24); clippy `-D warnings` + `fmt --check` green; no `#[allow(dead_code)]` under `companion_link/`.
+    — evidence: 7 Phase 3 mutants KILLED; sync guard positive control (planted sleep caught by name).
+  - [x] verify-self  <!-- status: done -->
+    - [x] O1 read side (runner): hello fields, connect replay (workspaces → focus → one status per registry row, verify-human row → awaiting_input), the real `STATUS_EVENT` subscriber body through the display funnel, publish forwards + last copy wins, secrets-out-of-logs with a positive control (the funnel is the module's only writer: no other `eprintln!`/`println!` under `companion_link/`) — evidence: `cargo test companion_link` → 72 passed, 0 failed
+    - [x] O2 sync guard (runner) — evidence: `cargo test --test sync_commands_do_not_block` → 24 passed, "scanned 136 commands (112 sync, 24 async)"; positive control: a planted sleep in `companion_link_state` → FAILED naming it; restored, shasum matches
+    - [x] O3 LIVE on `pnpm tauri:dev` (dev identity; orchestrator, tauri MCP bridge; placeholders for address/fingerprint/code) — evidence:
+      - launch (dev PID, started after the last source restore): `lsof -nP -iTCP -sTCP:LISTEN -a -p <dev PID>` → only `127.0.0.1:9223` (the MCP bridge); no `link.json`, no key file
+      - `companion_set_enabled(true)` + `companion_pairing_open` → `{enabled:true}`, QR SVG 57×57 viewBox, `expires_in_secs:119`, `dev_uri` present; `lsof` → exactly `<tailnet>:47824` added
+      - `client.py pair '<dev_uri>'` → `[pair sent]`; state showed `pending_label:"stand-in phone"`, code `consumed:true`; `companion_pairing_confirm` → `true`; the client printed `{"type":"result","req_id":1,"ok":true}` then `{"type":"hello","protocol":1,"claudesk_version":"0.11.3","identity":"dev"}`; dev `link.json` (0600) `{enabled:true, port:47824, key_generation:0, phone:{label:"stand-in phone", cert_sha256:<64 hex>}}`, key in `companion-link-key-0.key` (0600, the dev FILE store)
+      - `client.py watch` (reconnect with the stored pin) + a hand-driven `companion_publish(workspaces)` + `workspace_register(scratch-a → ws-probe)` + two REAL hook events through `src-tauri/resources/claudesk-hook.pl` at the dev `hook.sock` (`status-channel.log`: `UserPromptSubmit … resolved=ws-probe outcome=emitted`, `Stop … resolved=ws-probe outcome=emitted`) → the phone printed `hello`, the `workspaces` snapshot, `status ws-probe running`, `status ws-probe idle`
+      - the QR, rendered in the dev window and looked at (screenshot): three finder patterns, quiet zone, black on white, square modules (no decoder on this Mac; a real scan is WP3.7)
+      - `companion_set_enabled(false)` → `{enabled:false, listening:false}` (pairing kept); `lsof` → only `127.0.0.1:9223`; port 47824 held by nothing
+      - cleanup (declared): probe deregistered, bridge stopped, only my dev PIDs stopped (`pgrep -x claudesk` → 0; 1420/9223 free), dev `link.json` + `companion-link-key-0.key` removed, stand-in state (scratchpad) removed
+    - [x] O4 no dead-code allows; clippy green; stale-allow guard green (runner) — evidence: `grep -rc allow(dead_code)` → 0 in all 14 files; `stale_dead_code_allows -- --ignored` → ok
+    - [x] O5 `pnpm verify:auto` (runner) — evidence: EXIT=0; vitest 4440 passed; cargo lib 1730 passed / 0 failed
+    - [x] align: "Unsupported requests answer `bad_request` 'not supported yet' until WP4" — evidence (CAPTURED, live): `client.py send '{"type":"deliver_text","req_id":42,"workspace_id":"ws-probe","text":"hello from the stand-in"}'` → after `hello` + the replayed `workspaces` + `status ws-probe idle`: `{"type":"result","req_id":42,"ok":false,"error":{"code":"bad_request","message":"This request is not supported by this Claudesk yet."}}`
+    Integration boundary: app launch (`lib.rs` `.setup()` → `companion_link::commands::install`) — consuming surface driven live above (O3).
+  - [x] verify-human  <!-- status: done -->
+    - [x] P3.verify-human.1 (align) commands not built yet answer `bad_request` "This request is not supported by this Claudesk yet." — operator: ok (2026-12-18)
+    - [x] P3.verify-human.2 (decision) the prod `KeychainKeyStore` stays first exercised at WP6.1 on the installed release (no prod-identity debug build now: it would orphan a Keychain item the release cannot read or delete) — operator: A, accept the gap (2026-12-18)
+  - [x] verify-codify  <!-- status: done -->
+    Test scope: full — last phase
+    — evidence: added `src-tauri/tests/companion_link_wiring.rs` (the integration boundary, app launch): every `#[tauri::command]` in `companion_link/commands.rs` is in `lib.rs`'s `generate_handler!`, and `lib.rs` CALLS `companion_link::commands::install` (syn-parsed: a comment cannot satisfy it; positive controls for both walks). Mutants: dropping `companion_key_reset` from the handler → only the registration test red; turning the install call into a comment → only the install test red; `lib.rs` restored byte-exact. Every other verified behaviour already had a mutation-proven test. `pnpm verify:auto` → EXIT=0 (68 s), vitest 4440 passed, cargo 1803 passed / 0 failed.
 
 ## Current Node
-- **Path:** Feature > Phase 3 > P3.1
-- **Active scope:** P3.1 (read side)
+- **Path:** Feature > ship
+- **Active scope:** ship
 - **Blocked:** none
-- **Unvisited:** ship, review-quality, finalize
+- **Unvisited:** review-quality, finalize
 - **Open discoveries:** none
 
 ## Discoveries

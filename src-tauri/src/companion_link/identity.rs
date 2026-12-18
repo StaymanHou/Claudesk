@@ -8,24 +8,16 @@ use crate::hook_install::commands::is_dev_identity;
 
 /// The default port per identity (arch §B), so a dev build and the installed app can both run
 /// with the link on. Stored in `link.json` on first enable; it travels in the pairing QR.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub const DEFAULT_PORT_PROD: u16 = 47823;
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub const DEFAULT_PORT_DEV: u16 = 47824;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub enum LinkIdentity {
     Prod,
     Dev,
 }
 
 impl LinkIdentity {
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn from_identifier(identifier: &str) -> Self {
         if is_dev_identity(identifier) {
             LinkIdentity::Dev

@@ -31,7 +31,8 @@ real chronology.
 
 ## pnpm verify:auto
 
-- **Last:** 54s (2026-12-18, m21-wp2 Phase 2 verify-auto (full), EXIT=0 on the 2nd run after a `sync_commands_do_not_block` fix; incremental, timeout kept at the cold-run value)
+- **Last:** 68s (2026-12-18, m21-wp2 Phase 3 verify-auto (full), EXIT=0 on the 1st run; incremental, timeout kept at the cold-run value)
+- **Prior:** 54s (2026-12-18, m21-wp2 Phase 2 verify-auto (full), EXIT=0 on the 2nd run after a `sync_commands_do_not_block` fix; incremental, timeout kept at the cold-run value)
 - **Prior:** 65s (2026-12-18, m21-wp2 Phase 1 verify-auto (full), EXIT=0 on the 1st run; incremental + new Rust module, timeout kept at the cold-run value)
 - **Prior:** 80s (2026-12-18, pip-stuck-on-one-desktop task act (full), EXIT=0 on the 1st run; incremental, timeout kept at the cold-run value)
 - **Prior:** 57s (2026-12-18, m21-wp1-platform-probes Phase 2 verify-codify (full, last phase), EXIT=0; incremental, docs-only change, timeout kept at the cold-run value)

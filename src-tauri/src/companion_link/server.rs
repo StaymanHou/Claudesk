@@ -22,6 +22,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot};
 use tokio_rustls::TlsAcceptor;
 
+use super::log::event as log;
 use super::pairing::{Attempt, PairingWindow};
 use super::protocol::{
     parse_line, read_line_capped, ErrorCode, InMsg, LineRead, OutMsg, MAX_LINE_BYTES,
@@ -31,8 +32,6 @@ use super::tls::{classify_peer, Fingerprint, PeerClass, PinPolicy};
 
 /// The link's timings (arch §D, §E). Injectable so tests use short ones.
 #[derive(Debug, Clone, Copy)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct Timings {
     /// How long a shown pairing code lives.
     pub code_ttl: Duration,
@@ -59,8 +58,6 @@ impl Default for Timings {
 }
 
 /// What the server asks of its owner (the [`super::controller`]).
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub trait LinkHooks: Send + Sync {
     /// Anything the Phone sheet shows changed (a pairing attempt, a confirm pending, a
     /// connection up or down).
@@ -75,8 +72,6 @@ pub trait LinkHooks: Send + Sync {
     }
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 struct LiveConn {
     id: u64,
     tx: mpsc::UnboundedSender<OutMsg>,
@@ -85,8 +80,6 @@ struct LiveConn {
 
 /// State shared by the accept loop, every connection task and the controller. Lives as long as
 /// the controller (a listener restart keeps the pairing window and the live connection slot).
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct ServerShared {
     pub policy: Arc<PinPolicy>,
     pairing: Mutex<Option<PairingWindow>>,
@@ -98,21 +91,11 @@ pub struct ServerShared {
     pub timings: Timings,
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
-fn log(event: &str) {
-    eprintln!("[claudesk] companion-link: {event}");
-}
-
 impl ServerShared {
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn new(
         policy: Arc<PinPolicy>,
         hooks: Arc<dyn LinkHooks>,
@@ -136,8 +119,6 @@ impl ServerShared {
 
     /// Show a new code (the sheet opened, or "New code"). Any earlier pending confirm is
     /// declined. Returns the code and its expiry.
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn open_pairing(&self, code: String) -> std::time::Instant {
         let mut g = lock(&self.pairing);
         if let Some(old) = g.as_mut() {
@@ -169,8 +150,6 @@ impl ServerShared {
     }
 
     /// Stop admitting unpinned certificates once the code is no longer live (the 5 s tick).
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn expire_pairing_if_due(&self) {
         let g = lock(&self.pairing);
         if let Some(w) = g.as_ref() {
@@ -180,12 +159,9 @@ impl ServerShared {
         }
     }
 
-    /// What the sheet shows about the window: `(code, consumed, pending label, expires_at)`.
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
+    /// What the sheet shows about the window (never the code itself).
     pub fn pairing_view(&self) -> Option<PairingView> {
         lock(&self.pairing).as_ref().map(|w| PairingView {
-            code: w.code().to_string(),
             consumed: w.consumed(),
             expired: w.expired(),
             pending_label: w.pending_label().map(str::to_string),
@@ -232,15 +208,11 @@ impl ServerShared {
         }
     }
 
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn connected(&self) -> bool {
         lock(&self.live).is_some()
     }
 
     /// Send a message to the connected phone. `false` when none is connected.
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn push(&self, msg: OutMsg) -> bool {
         lock(&self.live)
             .as_ref()
@@ -251,10 +223,7 @@ impl ServerShared {
 
 /// What the Phone sheet shows about an open pairing window.
 #[derive(Debug, Clone)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct PairingView {
-    pub code: String,
     pub consumed: bool,
     pub expired: bool,
     pub pending_label: Option<String>,
@@ -262,8 +231,6 @@ pub struct PairingView {
 }
 
 /// Accept connections until the task is aborted (listener stop).
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub async fn accept_loop(listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<ServerShared>) {
     loop {
         let tcp = match listener.accept().await {
@@ -279,14 +246,10 @@ pub async fn accept_loop(listener: TcpListener, acceptor: TlsAcceptor, shared: A
     }
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 async fn write_msg<W: AsyncWrite + Unpin>(w: &mut W, msg: &OutMsg) -> bool {
     w.write_all(msg.to_line().as_bytes()).await.is_ok() && w.flush().await.is_ok()
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 async fn handle_connection(tcp: TcpStream, acceptor: TlsAcceptor, shared: Arc<ServerShared>) {
     let tls = match tokio::time::timeout(shared.timings.handshake, acceptor.accept(tcp)).await {
         Ok(Ok(tls)) => tls,
@@ -312,23 +275,13 @@ async fn handle_connection(tcp: TcpStream, acceptor: TlsAcceptor, shared: Arc<Se
     }
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 type Reader = BufReader<tokio::io::ReadHalf<tokio_rustls::server::TlsStream<TcpStream>>>;
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 type Writer = tokio::io::WriteHalf<tokio_rustls::server::TlsStream<TcpStream>>;
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 const DECLINED_CODE: &str = "The pairing code was not accepted. Ask for a new code on the Mac.";
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 const DECLINED_BY_OPERATOR: &str = "The pairing was declined on the Mac.";
 
 /// The one unpinned window (arch §D): exactly one `pair`, within the first-message deadline.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 async fn pairing_connection(
     mut reader: Reader,
     mut writer: Writer,
@@ -423,15 +376,11 @@ async fn pairing_connection(
 
 /// Lines from the peer, read on their own task: `read_line_capped` is not cancel-safe, so it
 /// never sits inside the session's `select!`.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 enum Incoming {
     Line(Vec<u8>),
     End,
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 fn spawn_reader(mut reader: Reader) -> (mpsc::Receiver<Incoming>, tokio::task::JoinHandle<()>) {
     let (tx, rx) = mpsc::channel(16);
     let task = tokio::spawn(async move {
@@ -457,16 +406,10 @@ fn spawn_reader(mut reader: Reader) -> (mpsc::Receiver<Incoming>, tokio::task::J
     (rx, task)
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 const NOT_YET: &str = "This request is not supported by this Claudesk yet.";
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 const BAD_REQUEST: &str = "Claudesk did not understand that request.";
 
 /// An authenticated session: `hello`, the snapshot, then requests in order + pushes + liveness.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 async fn authenticated(reader: Reader, mut writer: Writer, shared: Arc<ServerShared>) {
     let (id, mut outbound, mut close) = shared.install_live();
     shared.hooks.state_changed();

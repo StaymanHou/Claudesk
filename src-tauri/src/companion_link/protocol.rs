@@ -10,34 +10,24 @@ use serde_json::{Map, Value};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 
 /// Protocol version carried in `hello`.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub const PROTOCOL_VERSION: u32 = 1;
 
 /// The longest line accepted, in bytes, excluding the `\n`.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub const MAX_LINE_BYTES: usize = 64 * 1024;
 
 /// `result.error.code` (protocol delta 1): the phone branches on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
+///
+/// WP2 uses the three below. WP4 adds the rest of arch §E's vocabulary with their first users
+/// (`unknown_workspace`, `surface_absent`, `too_large`, `timeout`, `not_in_pairing_mode`).
 pub enum ErrorCode {
-    UnknownWorkspace,
-    SurfaceAbsent,
-    TooLarge,
     BadRequest,
-    Timeout,
     PairingDeclined,
-    NotInPairingMode,
     Internal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct ErrorBody {
     pub code: ErrorCode,
     /// Plain words the phone may display. ⚠️ Never an address, fingerprint, code or label.
@@ -47,8 +37,6 @@ pub struct ErrorBody {
 /// Messages Claudesk sends.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub enum OutMsg {
     Hello {
         protocol: u32,
@@ -70,8 +58,6 @@ pub enum OutMsg {
 }
 
 impl OutMsg {
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn ok(req_id: Value) -> Self {
         OutMsg::Result {
             req_id,
@@ -97,25 +83,10 @@ impl OutMsg {
         s.push('\n');
         s
     }
-
-    /// The `type` name, for count-only logging.
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
-    pub fn kind(&self) -> &'static str {
-        match self {
-            OutMsg::Hello { .. } => "hello",
-            OutMsg::Result { .. } => "result",
-            OutMsg::Ping => "ping",
-            OutMsg::Pong => "pong",
-            OutMsg::Raw(_) => "raw",
-        }
-    }
 }
 
 /// The phone → Claudesk requests WP4 implements. WP2 parses them and answers `bad_request`
 /// "not supported yet" (never a silent drop).
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub const WP4_REQUESTS: &[&str] = &[
     "focus_workspace",
     "deliver_text",
@@ -130,8 +101,6 @@ pub const WP4_REQUESTS: &[&str] = &[
 
 /// A parsed incoming line.
 #[derive(Debug, Clone, PartialEq)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub enum InMsg {
     Pair {
         req_id: Value,
@@ -154,25 +123,7 @@ pub enum InMsg {
     },
 }
 
-impl InMsg {
-    /// The `type` name, for count-only logging (a fixed vocabulary, never peer text).
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
-    pub fn kind(&self) -> &'static str {
-        match self {
-            InMsg::Pair { .. } => "pair",
-            InMsg::Ping => "ping",
-            InMsg::Pong => "pong",
-            InMsg::Unpair { .. } => "unpair",
-            InMsg::NotYet { .. } => "not_yet",
-            InMsg::Bad { .. } => "bad",
-        }
-    }
-}
-
 /// Parse one line. Unknown fields are ignored; anything that is not a JSON object is `Bad`.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn parse_line(line: &[u8]) -> InMsg {
     let Ok(Value::Object(obj)) = serde_json::from_slice::<Value>(line) else {
         return InMsg::Bad {
@@ -207,8 +158,6 @@ pub fn parse_line(line: &[u8]) -> InMsg {
 
 /// What [`read_line_capped`] produced.
 #[derive(Debug, PartialEq, Eq)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub enum LineRead {
     /// One line, without its `\n`.
     Line(Vec<u8>),
@@ -219,8 +168,6 @@ pub enum LineRead {
 }
 
 /// Read one `\n`-terminated line, refusing anything longer than `cap` bytes.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub async fn read_line_capped<R: AsyncBufRead + Unpin>(
     reader: &mut R,
     cap: usize,

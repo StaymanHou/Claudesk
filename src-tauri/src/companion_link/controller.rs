@@ -16,8 +16,11 @@ use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
 use super::identity::LinkIdentity;
+use super::log::event as log;
 use super::net;
 use super::pairing;
+use super::protocol::OutMsg;
+use super::read_side::{status_message, PublishKind, ReadSide, StatusSource};
 use super::server::{accept_loop, LinkHooks, ServerShared, Timings};
 use super::store::keystore::{ensure_link_key, rotate, EnsuredKey, KeyRead, KeyStore, Unreadable};
 use super::store::{
@@ -28,41 +31,34 @@ use super::tls::{
 };
 
 /// Where the listener may bind: the tailnet address in production, loopback in tests.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub type AddrSource = Arc<dyn Fn() -> Option<IpAddr> + Send + Sync>;
 /// Called after every state change (Phase 3: the `companion-link-state` event).
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub type Emit = Arc<dyn Fn() + Send + Sync>;
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct ControllerOptions {
     pub addr_source: AddrSource,
     /// Tests bind port 0 (an ephemeral port); production uses `link.json`'s port.
     pub port_override: Option<u16>,
     pub timings: Timings,
     pub claudesk_version: String,
+    /// The status registry's snapshot, replayed to a phone on connect.
+    pub status_source: StatusSource,
 }
 
 impl ControllerOptions {
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
-    pub fn production(claudesk_version: String) -> Self {
+    pub fn production(claudesk_version: String, status_source: StatusSource) -> Self {
         ControllerOptions {
             addr_source: Arc::new(net::current_tailnet_addr),
             port_override: None,
             timings: Timings::default(),
             claudesk_version,
+            status_source,
         }
     }
 }
 
 /// The key store's state as the controller last read it.
 #[derive(Clone)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 enum KeyState {
     /// Not read yet (the link has not needed a listener since launch, or a retry is due).
     Unknown,
@@ -71,16 +67,12 @@ enum KeyState {
     Unreadable(Unreadable),
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 struct Running {
     addr: SocketAddr,
     cert_fp: Fingerprint,
     task: JoinHandle<()>,
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 struct CtrlState {
     link: LinkFile,
     reset_reason: Option<ResetReason>,
@@ -90,8 +82,6 @@ struct CtrlState {
     last_error: Option<String>,
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 struct Inner {
     identity: LinkIdentity,
     link_path: PathBuf,
@@ -100,13 +90,13 @@ struct Inner {
     opts: ControllerOptions,
     emit: Emit,
     server: Arc<ServerShared>,
+    read_side: Arc<ReadSide>,
     st: Mutex<CtrlState>,
 }
 
-/// What the Phone sheet (Phase 3) and the tests read.
-#[derive(Debug, Clone, PartialEq, Eq)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
+/// What the Phone sheet reads (`companion_link_state` and the `companion-link-state` event).
+/// ⚠️ Carries the phone's label (the sheet shows it) but never a fingerprint, code or address.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct LinkStateView {
     pub enabled: bool,
     pub paired_label: Option<String>,
@@ -122,9 +112,7 @@ pub struct LinkStateView {
     pub pairing: Option<PairingStateView>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct PairingStateView {
     /// A pair attempt already used this code ("a pairing attempt failed, new code").
     pub consumed: bool,
@@ -137,8 +125,6 @@ pub struct PairingStateView {
 /// What `pairing_open` hands the sheet for the QR. ⚠️ The code is a one-time secret: Phase 3
 /// renders the QR in Rust from this and never passes the raw code to the webview.
 #[derive(Clone)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct PairingTicket {
     pub code: String,
     pub fingerprint: Fingerprint,
@@ -153,32 +139,18 @@ impl std::fmt::Debug for PairingTicket {
 }
 
 #[derive(Clone)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct LinkController {
     inner: Arc<Inner>,
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 struct CtrlHooks {
     inner: Weak<Inner>,
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
-fn log(event: &str) {
-    eprintln!("[claudesk] companion-link: {event}");
-}
-
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -217,11 +189,16 @@ impl LinkHooks for CtrlHooks {
             LinkController { inner }.unpair();
         }
     }
+
+    fn connect_snapshot(&self) -> Vec<OutMsg> {
+        self.inner
+            .upgrade()
+            .map(|inner| inner.read_side.connect_messages())
+            .unwrap_or_default()
+    }
 }
 
 impl LinkController {
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn new(
         identifier: &str,
         app_data_dir: &Path,
@@ -248,7 +225,9 @@ impl LinkController {
                 identity.wire(),
                 opts.timings,
             ));
+            let read_side = Arc::new(ReadSide::new(opts.status_source.clone()));
             Inner {
+                read_side,
                 identity,
                 link_path,
                 key_store,
@@ -270,8 +249,6 @@ impl LinkController {
     }
 
     /// Apply the bind decision once at launch (a link left on and paired comes back up).
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn start_link(&self) {
         self.change_and_rebind(|_, _| {});
     }
@@ -292,8 +269,6 @@ impl LinkController {
         }
     }
 
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn set_enabled(&self, enabled: bool) {
         self.change_and_rebind(|inner, st| {
             st.link.enabled = enabled;
@@ -308,8 +283,6 @@ impl LinkController {
 
     /// The Pair Phone sheet opened, or "New code": turns the link on (arch §B), makes sure a
     /// key exists, and shows a fresh code. `Err` in plain words when no code can be shown.
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn pairing_open(&self) -> Result<PairingTicket, String> {
         let mut out = Err("The phone link could not start.".to_string());
         self.change_and_rebind(|inner, st| {
@@ -345,8 +318,6 @@ impl LinkController {
     }
 
     /// The sheet closed.
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn pairing_close(&self) {
         self.change_and_rebind(|inner, st| {
             st.sheet_open = false;
@@ -354,16 +325,12 @@ impl LinkController {
         });
     }
 
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn pairing_confirm(&self) -> bool {
         let r = self.inner.server.decide_pairing(true);
         (self.inner.emit)();
         r
     }
 
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn pairing_cancel(&self) -> bool {
         let r = self.inner.server.decide_pairing(false);
         (self.inner.emit)();
@@ -384,23 +351,17 @@ impl LinkController {
     }
 
     /// "Try again" on an unreadable key.
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn key_retry(&self) {
         self.change_and_rebind(|_, st| st.key = KeyState::Unknown);
     }
 
     /// "Reset link key" (arch §C): the way out of a permanent refusal. Same effect as Unpair.
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn key_reset(&self) {
         self.unpair();
     }
 
     /// The 5 s poll: follow the tailnet address, retry a locked keychain, retire an expired
     /// code. Cheap when nothing changed.
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn tick(&self) {
         let changed = {
             let mut st = lock(&self.inner.st);
@@ -420,8 +381,6 @@ impl LinkController {
         }
     }
 
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn state(&self) -> LinkStateView {
         let st = lock(&self.inner.st);
         let now = std::time::Instant::now();
@@ -445,20 +404,32 @@ impl LinkController {
         }
     }
 
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
+    /// `companion_publish`: the webview's latest `workspaces` / `focus`, stored for the next
+    /// connect and forwarded to the connected phone.
+    pub fn publish(&self, kind: &str, body: serde_json::Value) -> Result<(), String> {
+        let kind = PublishKind::parse(kind)
+            .ok_or_else(|| "companion_publish: kind must be workspaces or focus".to_string())?;
+        let msg = self.inner.read_side.publish(kind, body)?;
+        self.inner.server.push(msg);
+        Ok(())
+    }
+
+    /// One status-broadcaster update → the connected phone (dropped when none is connected; the
+    /// next connect replays the registry's snapshot instead).
+    pub fn on_status(&self, update: &crate::status_broadcaster::WorkspaceStatusUpdate) {
+        self.inner.server.push(status_message(update));
+    }
+
+    #[cfg(test)]
     pub fn server(&self) -> Arc<ServerShared> {
         self.inner.server.clone()
     }
 
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn identity(&self) -> LinkIdentity {
         self.inner.identity
     }
 
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn listen_addr(&self) -> Option<SocketAddr> {
         lock(&self.inner.st).listener.as_ref().map(|l| l.addr)
     }
@@ -472,9 +443,18 @@ impl LinkController {
     }
 }
 
+/// THE body of the Rust-side `workspace-status` subscriber (registered in `lib.rs`, the tray's
+/// pattern): parse the broadcast payload exactly as emitted and forward it. Extracted so a test
+/// drives it with the real wire shape.
+pub fn handle_status_payload(ctrl: &LinkController, payload: &str) {
+    if let Ok(update) =
+        serde_json::from_str::<crate::status_broadcaster::WorkspaceStatusUpdate>(payload)
+    {
+        ctrl.on_status(&update);
+    }
+}
+
 impl Inner {
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     fn key_problem(&self, st: &CtrlState) -> Option<String> {
         match st.key {
             KeyState::Unreadable(why) => Some(format!(
@@ -655,6 +635,15 @@ mod tests {
     }
 
     fn rig_with(timings: Timings, store: Arc<FakeKeyStore>, dir: tempfile::TempDir) -> Rig {
+        rig_full(timings, store, dir, Arc::new(Vec::new))
+    }
+
+    fn rig_full(
+        timings: Timings,
+        store: Arc<FakeKeyStore>,
+        dir: tempfile::TempDir,
+        status_source: StatusSource,
+    ) -> Rig {
         let ctrl = LinkController::new(
             "com.claudesk.app.dev",
             dir.path(),
@@ -665,6 +654,7 @@ mod tests {
                 port_override: Some(0),
                 timings,
                 claudesk_version: "0.0.0-test".into(),
+                status_source,
             },
             Arc::new(|| {}),
         );
@@ -903,6 +893,7 @@ mod tests {
                 port_override: Some(port),
                 timings: fast(),
                 claudesk_version: "0.0.0-test".into(),
+                status_source: Arc::new(Vec::new),
             },
             Arc::new(|| {}),
         );
@@ -925,6 +916,7 @@ mod tests {
                 port_override: Some(0),
                 timings: fast(),
                 claudesk_version: "0.0.0-test".into(),
+                status_source: Arc::new(Vec::new),
             },
             Arc::new(|| {}),
         );
@@ -1241,5 +1233,183 @@ mod tests {
             r.ctrl.state().paired_label.is_some(),
             "off keeps the pairing"
         );
+    }
+
+    // ---- the read side (Phase 3) ---------------------------------------------------------
+
+    fn status_update(id: &str, state: &str, verify_human: bool) -> String {
+        let mut v = serde_json::json!({ "workspace_id": id, "state": state });
+        if verify_human {
+            v["attention"] = Value::from("verify_human");
+        }
+        v.to_string()
+    }
+
+    #[tokio::test]
+    async fn connect_replays_published_workspaces_and_focus_then_every_registry_row() {
+        let source: StatusSource = Arc::new(|| {
+            vec![
+                serde_json::from_str(&status_update("ws-1", "running", false)).expect("u"),
+                serde_json::from_str(&status_update("ws-2", "idle", true)).expect("u"),
+            ]
+        });
+        let r = rig_full(
+            fast(),
+            Arc::new(FakeKeyStore::new()),
+            tempfile::tempdir().expect("tempdir"),
+            source,
+        );
+        r.ctrl
+            .publish(
+                "workspaces",
+                serde_json::json!({"items": [{"workspace_id": "ws-1"}, {"workspace_id": "ws-2"}]}),
+            )
+            .expect("publish");
+        r.ctrl
+            .publish(
+                "focus",
+                serde_json::json!({"panel": "terminal", "claudesk_active": true}),
+            )
+            .expect("publish");
+        let mut c = pair(&r, &phone()).await;
+        let w = next_msg(&mut c).await.expect("workspaces");
+        assert_eq!(w["type"], "workspaces");
+        assert_eq!(w["items"][1]["workspace_id"], "ws-2");
+        assert_eq!(next_msg(&mut c).await.expect("focus")["type"], "focus");
+        let s1 = next_msg(&mut c).await.expect("status");
+        let s2 = next_msg(&mut c).await.expect("status");
+        assert_eq!(
+            (s1["workspace_id"].clone(), s1["display_state"].clone()),
+            (Value::from("ws-1"), Value::from("running"))
+        );
+        assert_eq!(
+            (s2["workspace_id"].clone(), s2["display_state"].clone()),
+            (Value::from("ws-2"), Value::from("awaiting_input")),
+            "the registry's held verify-human pause replays as awaiting_input"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_broadcast_status_payload_reaches_the_phone_through_the_display_funnel() {
+        let r = rig(fast());
+        let mut c = pair(&r, &phone()).await;
+        // The payload exactly as `workspace-status` carries it.
+        handle_status_payload(&r.ctrl, &status_update("ws-7", "idle", true));
+        handle_status_payload(&r.ctrl, "not json at all"); // ignored, not fatal
+        handle_status_payload(&r.ctrl, &status_update("ws-7", "running", false));
+        let a = next_msg(&mut c).await.expect("status");
+        assert_eq!(a["type"], "status");
+        assert_eq!(a["workspace_id"], "ws-7");
+        assert_eq!(a["display_state"], "awaiting_input");
+        assert_eq!(
+            next_msg(&mut c).await.expect("status")["display_state"],
+            "running"
+        );
+    }
+
+    #[tokio::test]
+    async fn publish_forwards_to_the_connected_phone_and_refuses_an_unknown_kind() {
+        let r = rig(fast());
+        let mut c = pair(&r, &phone()).await;
+        r.ctrl
+            .publish("focus", serde_json::json!({"panel": "prompt"}))
+            .expect("publish");
+        let f = next_msg(&mut c).await.expect("focus");
+        assert_eq!(
+            (f["type"].clone(), f["panel"].clone()),
+            (Value::from("focus"), Value::from("prompt"))
+        );
+        assert!(r.ctrl.publish("status", serde_json::json!({})).is_err());
+    }
+
+    /// Arch §H: counts and message types only. Drives a failed attempt, a pairing, a publish, a
+    /// status burst and an unpair through the real server with the log captured, then searches
+    /// every line for each secret the flow handled.
+    #[tokio::test]
+    async fn no_address_fingerprint_code_label_or_name_reaches_the_log() {
+        let cap = crate::companion_link::log::capture();
+        // Positive control: the capture sees a line logged through the funnel.
+        crate::companion_link::log::event("planted-control-line");
+        assert!(cap
+            .take()
+            .iter()
+            .any(|l| l.contains("planted-control-line")));
+
+        let r = rig(fast());
+        let p = phone();
+        // A failed attempt first (its code is a secret too).
+        let first = r.ctrl.pairing_open().expect("ticket");
+        let mut bad = connect(&r, &p).await;
+        let wrong = "ZZZZZZZZZZZZZZZZZZZZZZZZZZ";
+        send(&mut bad, &pair_line(wrong)).await;
+        assert_eq!(next_msg(&mut bad).await.expect("result")["ok"], false);
+        assert!(closed(&mut bad).await);
+        // Then a real pairing on a fresh code.
+        let ticket = r.ctrl.pairing_open().expect("ticket");
+        let mut c = connect(&r, &p).await;
+        send(&mut c, &pair_line(&ticket.code)).await;
+        assert!(
+            wait_for(|| r
+                .ctrl
+                .state()
+                .pairing
+                .and_then(|x| x.pending_label)
+                .is_some())
+            .await
+        );
+        r.ctrl.pairing_confirm();
+        assert_eq!(next_msg(&mut c).await.expect("result")["ok"], true);
+        r.ctrl
+            .publish(
+                "workspaces",
+                serde_json::json!({"items": [{"workspace_id": "ws-1", "name": "secret-project-name"}]}),
+            )
+            .expect("publish");
+        for _ in 0..10 {
+            let mut u: serde_json::Value =
+                serde_json::from_str(&status_update("ws-1", "running", false)).expect("u");
+            u["last_output_snippet"] = Value::from("secret-snippet-text");
+            handle_status_payload(&r.ctrl, &u.to_string());
+        }
+        send(&mut c, r#"{"type":"unpair","req_id":1}"#).await;
+        // hello, the published workspaces and the status burst are queued ahead of the answer.
+        loop {
+            let v = next_msg(&mut c).await.expect("the unpair answer");
+            if v["type"] == "result" {
+                assert_eq!(v["ok"], true);
+                break;
+            }
+        }
+        assert!(closed(&mut c).await);
+
+        let addr = r.ctrl.listen_addr();
+        let lines = cap.take();
+        assert!(
+            lines.iter().any(|l| l.contains("paired")),
+            "the flow's own lines were captured: {lines:?}"
+        );
+        let server_fp = first.fingerprint;
+        let mut secrets = vec![
+            first.code.clone(),
+            ticket.code.clone(),
+            wrong.to_string(),
+            fingerprint_hex(&p.fingerprint),
+            fingerprint_hex(&server_fp),
+            "placeholder-phone".to_string(),
+            "secret-project-name".to_string(),
+            "secret-snippet-text".to_string(),
+            "127.0.0.1".to_string(),
+        ];
+        if let Some(a) = addr {
+            secrets.push(a.to_string());
+        }
+        for line in &lines {
+            for secret in &secrets {
+                assert!(
+                    !line.contains(secret.as_str()),
+                    "a secret reached the log: {line}"
+                );
+            }
+        }
     }
 }

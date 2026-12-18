@@ -8,16 +8,12 @@ use std::net::{IpAddr, Ipv4Addr};
 
 /// One interface address, as `getifaddrs` reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct IfAddr {
     pub name: String,
     pub addr: IpAddr,
 }
 
 /// True for `100.64.0.0/10`.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 fn in_cgnat(v4: Ipv4Addr) -> bool {
     let o = v4.octets();
     o[0] == 100 && (o[1] & 0b1100_0000) == 64
@@ -25,8 +21,6 @@ fn in_cgnat(v4: Ipv4Addr) -> bool {
 
 /// The tailnet address: the first IPv4 in `100.64.0.0/10` on an interface named `utun*`.
 /// Pure, so the rule is tested on captured-shaped input.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn pick_tailnet_addr(ifaces: &[IfAddr]) -> Option<Ipv4Addr> {
     ifaces.iter().find_map(|i| match i.addr {
         IpAddr::V4(v4) if i.name.starts_with("utun") && in_cgnat(v4) => Some(v4),
@@ -35,8 +29,6 @@ pub fn pick_tailnet_addr(ifaces: &[IfAddr]) -> Option<Ipv4Addr> {
 }
 
 /// The machine's interface addresses (IPv4 and IPv6), via `getifaddrs`.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn interface_addrs() -> Vec<IfAddr> {
     let mut out = Vec::new();
     let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
@@ -79,16 +71,12 @@ pub fn interface_addrs() -> Vec<IfAddr> {
 }
 
 /// The machine's tailnet address now, if Tailscale is up.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn current_tailnet_addr() -> Option<IpAddr> {
     pick_tailnet_addr(&interface_addrs()).map(IpAddr::V4)
 }
 
 /// THE bind decision (arch §B): the listener exists iff the link is on AND (a phone is paired OR
 /// the pairing sheet is open) AND the link key is readable (§C: an unreadable key never binds).
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn should_listen(enabled: bool, paired: bool, pairing_open: bool, key_readable: bool) -> bool {
     enabled && (paired || pairing_open) && key_readable
 }

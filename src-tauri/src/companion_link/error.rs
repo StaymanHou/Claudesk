@@ -6,8 +6,6 @@
 use thiserror::Error;
 
 #[derive(Debug, Error)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub enum LinkError {
     /// Certificate or key generation failed (`rcgen`).
     #[error("could not generate the link certificate: {0}")]

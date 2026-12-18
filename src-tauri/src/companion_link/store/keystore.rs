@@ -27,18 +27,12 @@ use super::LinkFile;
 
 /// `errSecInteractionNotAllowed`: the keychain is locked (or would need to prompt). Retried on the
 /// 5 s poll, because it clears by itself once the login keychain unlocks (arch §C).
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub const ERR_SEC_INTERACTION_NOT_ALLOWED: i32 = -25308;
 /// `errSecItemNotFound`.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
 
 /// Why a key could not be read. Never carries key material.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub enum Unreadable {
     /// An OSStatus (Keychain) or errno (dev file).
     Os(i32),
@@ -48,14 +42,10 @@ pub enum Unreadable {
 
 impl Unreadable {
     /// True only for the transient locked-keychain code, which the poll retries by itself.
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn is_waiting_for_unlock(self) -> bool {
         self == Unreadable::Os(ERR_SEC_INTERACTION_NOT_ALLOWED)
     }
 
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn plain_words(self) -> String {
         match self {
             Unreadable::Os(ERR_SEC_INTERACTION_NOT_ALLOWED) => {
@@ -72,8 +62,6 @@ impl Unreadable {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub enum KeyRead {
     Found(Vec<u8>),
     NotFound,
@@ -81,25 +69,22 @@ pub enum KeyRead {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub enum KeyDelete {
     Deleted,
     NotFound,
     Refused(i32),
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub enum KeyStoreKind {
     Keychain,
     File,
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub trait KeyStore: Send + Sync {
+    /// Which impl this is (tests only: the identity → impl choice).
+    #[cfg(test)]
     fn kind(&self) -> KeyStoreKind;
     fn read(&self, generation: u64) -> KeyRead;
     /// Create or replace the item for `generation`. `Err` carries the OS code.
@@ -107,16 +92,12 @@ pub trait KeyStore: Send + Sync {
     fn delete(&self, generation: u64) -> KeyDelete;
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn account_name(generation: u64) -> String {
     format!("link-key-{generation}")
 }
 
 /// The outcome of making sure a key exists before a pairing or a listen.
 #[derive(Debug, Clone, PartialEq, Eq)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub enum EnsuredKey {
     /// The stored blob (read, or just generated and written).
     Ready { blob: Vec<u8>, generated: bool },
@@ -130,8 +111,6 @@ pub enum EnsuredKey {
 ///
 /// ⚠️ `Unreadable` returns at once: never generate, never write, never delete. This is the rule
 /// that keeps an ad-hoc build from clobbering the release's pairing (module docs).
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn ensure_link_key(
     store: &dyn KeyStore,
     generation: u64,
@@ -160,8 +139,6 @@ pub fn ensure_link_key(
 
 /// What [`rotate`] did, for the caller's state + the sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub enum Rotation {
     /// The item was deleted (or was already gone); the generation is unchanged.
     Deleted,
@@ -174,8 +151,6 @@ pub enum Rotation {
 /// Delete-or-advance: delete the current generation's item; if the delete is refused, advance
 /// `key_generation` so the next pairing generates under a fresh account name. Mutates `link`
 /// only; the caller writes `link.json`.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn rotate(store: &dyn KeyStore, link: &mut LinkFile) -> Rotation {
     link.phone = None;
     match store.delete(link.key_generation) {
@@ -193,19 +168,13 @@ pub fn rotate(store: &dyn KeyStore, link: &mut LinkFile) -> Rotation {
 
 /// Serializes every Keychain call: `SecKeychainSetUserInteractionAllowed` is PROCESS-global, so
 /// two concurrent calls could re-enable interaction under each other.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 static KEYCHAIN_LOCK: Mutex<()> = Mutex::new(());
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct KeychainKeyStore {
     service: String,
 }
 
 impl KeychainKeyStore {
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn new(identifier: &str) -> Self {
         KeychainKeyStore {
             service: format!("{identifier}.companion-link"),
@@ -226,6 +195,7 @@ impl KeychainKeyStore {
 }
 
 impl KeyStore for KeychainKeyStore {
+    #[cfg(test)]
     fn kind(&self) -> KeyStoreKind {
         KeyStoreKind::Keychain
     }
@@ -273,15 +243,11 @@ impl KeyStore for KeychainKeyStore {
 // dev: a 0600 file per generation
 // ---------------------------------------------------------------------------------------------
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct FileKeyStore {
     dir: PathBuf,
 }
 
 impl FileKeyStore {
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn new(dir: PathBuf) -> Self {
         FileKeyStore { dir }
     }
@@ -292,13 +258,12 @@ impl FileKeyStore {
     }
 }
 
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 fn errno_of(e: &std::io::Error) -> i32 {
     e.raw_os_error().unwrap_or(-1)
 }
 
 impl KeyStore for FileKeyStore {
+    #[cfg(test)]
     fn kind(&self) -> KeyStoreKind {
         KeyStoreKind::File
     }
@@ -332,8 +297,6 @@ impl KeyStore for FileKeyStore {
 /// `cfg(debug_assertions)`.
 ///
 /// [`LinkIdentity`]: crate::companion_link::identity::LinkIdentity
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn key_store_for(identifier: &str, app_data_dir: PathBuf) -> std::sync::Arc<dyn KeyStore> {
     use crate::companion_link::identity::LinkIdentity;
     match LinkIdentity::from_identifier(identifier) {
@@ -378,6 +341,7 @@ impl FakeKeyStore {
 
 #[cfg(test)]
 impl KeyStore for FakeKeyStore {
+    #[cfg(test)]
     fn kind(&self) -> KeyStoreKind {
         KeyStoreKind::File
     }

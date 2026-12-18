@@ -434,6 +434,10 @@ pub fn run() {
             // workspace_watch_stop on close (mirroring workspace_register/deregister).
             // Managed here so the start/stop commands can reach it via State.
             app.manage(fs_watch::commands::init_watcher_registry());
+            // M21 WP2: the companion link (the paired phone's pinned mutual-TLS listener). Needs the
+            // status registry above (its connect snapshot). With the link off it reads only
+            // `link.json`: no key-store read, no socket (arch `companion-link.md` §B).
+            companion_link::commands::install(app);
             // M3 WP3: bind the AF_UNIX listener that RECEIVES the hook's JSON lines
             // and spawn its accept-loop thread (the receive side of the status
             // channel WP2's hook writes to). A bind failure is surfaced, never
@@ -734,6 +738,16 @@ pub fn run() {
             status_broadcaster::commands::workspace_status_promote,
             status_broadcaster::commands::workspace_status_clear_attention,
             status_broadcaster::commands::workspace_status_snapshot,
+            companion_link::commands::companion_link_state,
+            companion_link::commands::companion_set_enabled,
+            companion_link::commands::companion_pairing_open,
+            companion_link::commands::companion_pairing_confirm,
+            companion_link::commands::companion_pairing_cancel,
+            companion_link::commands::companion_pairing_close,
+            companion_link::commands::companion_unpair,
+            companion_link::commands::companion_key_retry,
+            companion_link::commands::companion_key_reset,
+            companion_link::commands::companion_publish,
             // QoL-WP0: start/stop a per-workspace filesystem watcher. The frontend
             // invokes start on workspace-open (alongside workspace_register) and stop
             // on close; the watcher emits debounced, gitignore-filtered `fs-change`

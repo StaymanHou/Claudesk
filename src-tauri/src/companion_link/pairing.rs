@@ -14,14 +14,10 @@ use subtle::ConstantTimeEq;
 use tokio::sync::oneshot;
 
 /// Crockford base32 without padding: no `I`, `L`, `O`, `U`.
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 const CROCKFORD: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /// 128 random bits as Crockford base32. `None` only if the OS CSPRNG fails (then no code is
 /// shown at all, rather than a weak one).
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub fn new_code() -> Option<String> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).ok()?;
@@ -33,8 +29,6 @@ pub fn new_code() -> Option<String> {
 
 /// Constant-time compare of a presented code with the live one (case-insensitive: the phone may
 /// lowercase a scanned value).
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 fn code_matches(live: &str, presented: &str) -> bool {
     let presented = presented.trim().to_ascii_uppercase();
     if presented.len() != live.len() {
@@ -45,8 +39,6 @@ fn code_matches(live: &str, presented: &str) -> bool {
 
 /// The verdict on one `pair` attempt.
 #[derive(Debug)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub enum Attempt {
     /// The code was right: wait on the receiver for the operator's decision.
     Pending(oneshot::Receiver<bool>),
@@ -58,8 +50,6 @@ pub enum Attempt {
 
 /// One open Pair Phone sheet's code. `consumed` once any attempt was made.
 #[derive(Debug)]
-// Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-#[allow(dead_code)]
 pub struct PairingWindow {
     code: String,
     shown_at: Instant,
@@ -70,8 +60,6 @@ pub struct PairingWindow {
 }
 
 impl PairingWindow {
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn new(code: String, ttl: Duration) -> Self {
         PairingWindow {
             code,
@@ -83,12 +71,6 @@ impl PairingWindow {
         }
     }
 
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
-    pub fn code(&self) -> &str {
-        &self.code
-    }
-
     pub fn expires_at(&self) -> Instant {
         self.shown_at + self.ttl
     }
@@ -98,14 +80,10 @@ impl PairingWindow {
     }
 
     /// A code the verifier may still admit an unpinned certificate for.
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn live(&self) -> bool {
         !self.consumed && !self.expired()
     }
 
-    // Un-wired until WP2 Phase 3 wires the link into the app (`lib.rs` `.setup()`).
-    #[allow(dead_code)]
     pub fn consumed(&self) -> bool {
         self.consumed
     }
