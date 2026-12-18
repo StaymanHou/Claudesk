@@ -93,6 +93,7 @@ The message's protocol is adopted **with the deltas below** (they go in the repl
 9. **`scroll.lines`**: clamped to ±500.
 10. **No Bonjour** (§B): the address comes from the QR.
 11. **`status.display_state`** uses Claudesk's wire strings: `idle`, `running`, `awaiting_input`, `background_work`, `unknown` (the `display_state` funnel, so a verify-human pause reads `awaiting_input`). An `agy` workspace sends only the states its hooks report. `link` is present only while the M17 remote-link overlay is live.
+12. **`hello` gains an optional `lan`** (asked by the phone side 2026-12-18, after the reply; accepted): the Wi-Fi listener's `host:port`, the same form as the QR's `lan=`, present **only while the current network is trusted and the Wi-Fi listener is up**, absent otherwise. The phone caches it from a tailnet `hello` and tries it on its next connect (the hotspot / offline path), since without Bonjour the QR was its only source and goes stale when the address changes or a network is trusted after pairing. No new message type: a fresh value on the next `hello` is enough. It travels only inside the authenticated link; like every address it never reaches a log line. Built with the Wi-Fi listener (WBS WP5.2).
 
 **Confirmed for the reply:** dot colours `running #d97757`, `idle #6e7681`, `awaiting_input #539bf5`, `background_work #a371f7`, `unknown #484f58` (`src/App.css` `.status-dot-*`; `.status-dot-unknown` is `#484f58`). The authority is `App.css`; there is no token layer.
 

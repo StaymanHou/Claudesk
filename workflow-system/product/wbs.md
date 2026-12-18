@@ -100,7 +100,7 @@ updated: 2026-12-18  # WP1 review findings folded in (WP2 2.1/2.2/2.9, WP3 3.2, 
 **Size:** M
 **Tasks:**
 - [ ] 5.1 `net`: the default-route interface, its address + subnet, and the gateway MAC (routing/ARP data, no permission, no CoreWLAN), stored as `gateway_mac_sha256 + subnet`; the 5 s poll compares and acts.
-- [ ] 5.2 Listener: bind the Wi-Fi address iff the current network is trusted; on any change drop it at once, then re-evaluate; the QR's `lan=` only when trusted.
+- [ ] 5.2 Listener: bind the Wi-Fi address iff the current network is trusted; on any change drop it at once, then re-evaluate; the QR's `lan=` only when trusted; `hello.lan` (arch §E delta 12) carries the same `host:port` only while the Wi-Fi listener is up, absent otherwise (a test covers both).
 - [ ] 5.3 The Phone sheet's trusted-networks list: the current network with a Trust switch (default off, no confirm) and a label field; previously seen networks; untrust removes the listener.
 - [ ] 5.4 Tests: the network-identity parser on captured `route`/`arp`-shaped input (placeholders, no real MACs); the bind decision table (trusted/untrusted × changed/unchanged); a simulated change closes the Wi-Fi listener. Mutation-proven.
 - [ ] 5.5 Live: on a trusted network the stand-in connects on the Wi-Fi address; untrust → `lsof -nP -iTCP -sTCP:LISTEN` shows only the tailnet listener; switch to the phone's hotspot (untrusted, then trusted) and back; with the link off, `lsof` shows no Claudesk listener at all.
