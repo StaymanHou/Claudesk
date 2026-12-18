@@ -35,6 +35,10 @@ tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-pn
 # Bus-factor: single-maintainer crate; monitor tauri-apps/tauri#13034 for
 # first-party NSPanel support. See docs/product/wbs.md → M5 WP1 "Probe outcomes".
 tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", branch = "v2.1" }
+# The PiP's Space-change re-join observer (`pip::commands::install_space_change_rejoin`) hands
+# NSNotificationCenter an Objective-C block. Already in the lock transitively (0.6.x, via
+# tauri/wry), so pinning it adds no crate.
+block2 = "0.6"
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }

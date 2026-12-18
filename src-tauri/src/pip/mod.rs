@@ -92,6 +92,16 @@ pub fn on_mode_should_show(mode: PipMode, open_count: usize) -> Option<bool> {
     }
 }
 
+/// Pure decision (pip-stuck-on-one-desktop, 2026-12-18): after the active Space changes, has the
+/// shown panel been left behind on another Space and so must re-join all Spaces? True only when
+/// the panel is ordered in (`shown`) AND macOS says it is NOT on the now-active Space. A hidden
+/// panel (Auto at rest, Off, On with no workspace) is left alone: re-fronting it would summon a
+/// panel the mode says should be down. A sticky panel is always on the active Space, so the
+/// healthy case never touches AppKit. Pure → unit-testable without a live app.
+pub fn should_rejoin_all_spaces(shown: bool, on_active_space: bool) -> bool {
+    shown && !on_active_space
+}
+
 /// The inset (in points) from the screen's visible-frame top + right edges when the PiP panel
 /// is auto-anchored on first summon (M10.5 WP1). The operator asked for a gap from the corner
 /// rather than a flush anchor (confirmed "Top + right", 2026-07-18) so the panel doesn't crowd
@@ -152,6 +162,32 @@ mod tests {
         assert!(!should_arm_summon(PipMode::Off, false, 3));
         assert!(!should_arm_summon(PipMode::On, false, 3));
         assert!(!should_arm_summon(PipMode::Auto, true, 3));
+    }
+
+    #[test]
+    fn rejoin_only_a_shown_panel_left_off_the_active_space() {
+        // The stuck case: shown, but stranded on another Space → re-join.
+        assert!(should_rejoin_all_spaces(true, false));
+        // Healthy sticky panel: already on the active Space → leave AppKit alone.
+        assert!(!should_rejoin_all_spaces(true, true));
+        // Hidden panel (Auto at rest / Off / On with nothing open) → never re-front it.
+        assert!(!should_rejoin_all_spaces(false, false));
+        assert!(!should_rejoin_all_spaces(false, true));
+    }
+
+    #[test]
+    fn setup_installs_the_space_change_rejoin_observer() {
+        // The decision above is only half the fix: without the observer nothing ever asks it.
+        // Guard the live caller (comments stripped, so a mention in prose cannot satisfy it).
+        let code: String = include_str!("../lib.rs")
+            .lines()
+            .map(|l| l.split("//").next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            code.contains("pip::commands::install_space_change_rejoin(&handle)"),
+            "lib.rs .setup() must install the PiP Space-change re-join observer"
+        );
     }
 
     #[test]

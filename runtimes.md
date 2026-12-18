@@ -31,7 +31,8 @@ real chronology.
 
 ## pnpm verify:auto
 
-- **Last:** 57s (2026-12-18, m21-wp1-platform-probes Phase 2 verify-codify (full, last phase), EXIT=0; incremental, docs-only change, timeout kept at the cold-run value)
+- **Last:** 80s (2026-12-18, pip-stuck-on-one-desktop task act (full), EXIT=0 on the 1st run; incremental, timeout kept at the cold-run value)
+- **Prior:** 57s (2026-12-18, m21-wp1-platform-probes Phase 2 verify-codify (full, last phase), EXIT=0; incremental, docs-only change, timeout kept at the cold-run value)
 - **Prior:** 71s (2026-12-18, m21-wp1-platform-probes Phase 1 verify-codify (full), EXIT=0; incremental, no code change since the previous run, timeout kept at the cold-run value)
 - **Prior:** 153s (2026-12-18, filmstrip-row-divider task act (full), EXIT=0 on the 1st run; incremental, timeout kept at the cold-run value)
 - **Prior:** 135s (2026-12-15, cmd-shift-o-always-focuses-prompt task act (full), EXIT=0 on the 2nd run; the 1st, 8s, EXIT=1 at eslint (an unused `el` in the new test); first run after the v0.11.2 release build, so cargo partly cold; timeout kept at the cold-run value)

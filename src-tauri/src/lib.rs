@@ -545,6 +545,9 @@ pub fn run() {
             // the `workspace-status` broadcast so its glyph lights up when any workspace is
             // AwaitingInput. A build failure is surfaced, never swallowed (the IPC-error
             // discipline) — the app still runs, just without the ambient alarm.
+            // Keep a shown PiP on every Space: re-join it if a Space change finds it left
+            // behind (pip-stuck-on-one-desktop; WHY at the fn). `.setup()` is main-thread.
+            pip::commands::install_space_change_rejoin(&handle);
             if let Err(e) = tray::commands::init_tray(&handle) {
                 eprintln!("[claudesk] tray init failed: {e}");
             }

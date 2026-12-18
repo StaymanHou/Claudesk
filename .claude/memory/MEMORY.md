@@ -57,6 +57,7 @@
 
 - [Stub hides the boundary](verify-self-stub-cannot-cross-subprocess-boundary.md) — A stubbed check passes exactly where it can't reach.
 - [PTY via ps/screencapture](verify-native-pty-via-ps-screencapture-stderr.md) — When Playwright can't see the WKWebView.
+- [Space membership via SkyLight](read-window-space-membership-via-skylight.md) — Which desktops any window is on, no Space switch; Finder desktop = control; cross-process window tags are a false zero.
 - [Main-thread freeze](verify-main-thread-freeze-via-sample.md) — `sample` during a fire-then-poll invoke, plus a HEAD positive control.
 - [HEAD control vs moved exports](positive-control-from-head-can-break-on-moved-exports.md) — Blanks the app; revert only the behavior.
 - [jsdom ignores inert](jsdom-does-not-enforce-inert.md) — Focus into a background workspace "works" in jsdom, is refused live (lands on `<body>`); reproduce live, check `closest("[inert]")`.
@@ -145,6 +146,7 @@
 - [find -newer binds to one -o branch](find-newer-binds-only-to-its-own-or-branch.md) — Prunes first, `-newer` on the print branch, plus a positive control.
 - [Check payload first](check-payload-before-outward-send.md) — `test -s` + `head` before any outward send (an empty public issue).
 - [zsh no word-split](zsh-unquoted-var-does-not-word-split.md) — `$rev:src/x` is a modifier; write `"${rev}:path"`.
+- [zsh `log` builtin](zsh-log-builtin-shadows-usr-bin-log.md) — Shadows `/usr/bin/log`; an empty `log show` is a false negative.
 - [zsh =word expansion](zsh-equals-expansion-eats-tmux-exact-targets.md) — `-t =cd-x` fails; quote it or send the script on stdin.
 - [cargo PATH](bash-cargo-env.md) — Bash subshells lack `~/.cargo/env`; prefix PATH.
 - [Bound cross-thread test waits](bound-cross-thread-waits-in-tests.md) — `recv_timeout`, or a mutant hangs `cargo test` and leaves itself on disk.

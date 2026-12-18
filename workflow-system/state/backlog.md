@@ -735,14 +735,14 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Status:** pending
 
 ## SURFACE-2026-12-18-PIP-STUCK-ON-ONE-DESKTOP
-- **Source:** operator report (2026-12-18, during M21 WP1)
-- **Target level:** task (or incident if it is a regression with a known start)
+- **Source:** operator report (2026-12-18, during M21 WP1); fixed in code by task `pip-stuck-on-one-desktop` (2026-12-18), archived in `workflow-system/state/archive/`.
+- **Target level:** task (verification only)
 - **Type:** bug
-- **Summary:** The PiP panel appears only on desktop 1 and is not visible after switching to desktop 3/4, **with PiP mode set to On** (not only Auto), so Auto's focus logic is ruled out; the fault is at the panel/macOS level.
-- **Context:** The panel is still built with `CollectionBehavior::can_join_all_spaces().full_screen_auxiliary().stationary()` (`pip/commands.rs`, unchanged since July); `tauri` 2.11.2 and `tauri-nspanel` `a3122e8` are identical across v0.10.1–v0.11.3. This Mac: one display, 4 normal Spaces, no Dock "Assign To" binding (`com.apple.spaces` `app-bindings` empty), macOS 27.2.1 installed 2026-11-11, installed Claudesk 0.11.3. Operator says "now", so it once worked; when it stopped is unknown.
-- **Suggested action:** Next session: reproduce in the dev app (by PID, the dev identity's own PiP); read the live NSPanel's `collectionBehavior` and `level` after build/show (maybe something resets it: `order_front_regardless`, a later `set_level`, a WebKit process restart rebuilding the panel, or `pip_move`'s frame calls); compare to macOS 27 behaviour for a non-activating panel joining all Spaces (re-apply the behaviour after show? `NSWindowCollectionBehaviorCanJoinAllSpaces` vs `MoveToActiveSpace`); bisect against an older installed release if needed.
-- **Priority:** medium-high
-- **Status:** pending
+- **Summary:** Remaining open work: confirm the fix in an INSTALLED build. The code fix (re-join a shown PiP stranded on another desktop, on every desktop switch) is dev-verified live but is not in any release yet, so the installed 0.11.3 still has the bug.
+- **Context:** The macOS-side trigger that drops the panel to one Space was never reproduced; the fix heals it at the next desktop switch whatever the cause. Installed-build stderr is not visible, so the `re-joined all Spaces` log line cannot be the evidence there.
+- **Suggested action:** After the next `/release` is installed: with PiP mode On and a workspace open, switch desktops several times over a working day, then read the installed PiP's Space membership with SkyLight `SLSCopySpacesForWindows` (the task's `spaces.swift` recipe is in the archived WIP): all 4 user Spaces = PASS. A positive observable, not "no complaints".
+- **Priority:** medium
+- **Status:** pending (release-gated)
 
 ## Code-quality findings — m21-wp1-platform-probes (2026-12-18)
 
@@ -752,6 +752,3 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Priority:** medium (3 MAJOR) / low (4 MINOR)
 - **Status:** pending
 - **Pickup shape:** fold the 3 MAJORs into the WBS/arch **before WP2's `/feature-plan`** (doc edits to `wbs.md` WP2/WP3/WP6 and `arch/companion-link.md` §C/§G); the MINORs ride along.
-
-## Session Handoff — 2026-12-18 14:51
-Handed off. See `workflow-system/state/.session.md` to restore.

@@ -21,12 +21,14 @@
 // `.app_handle()` on the window). `Emitter` is needed for `app.emit` (the
 // pip-visibility broadcast).
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, WebviewUrl};
-use tauri_nspanel::{
-    tauri_panel, CollectionBehavior, ManagerExt, PanelBuilder, PanelLevel, StyleMask,
-};
+use tauri_nspanel::objc2_app_kit::NSWindowCollectionBehavior;
+use tauri_nspanel::{tauri_panel, ManagerExt, PanelBuilder, PanelLevel, StyleMask};
 
 use super::layout::{PipLayout, PipMode};
-use super::{on_mode_should_show, should_arm_summon, should_auto_dismiss, PipAutoStateLock};
+use super::{
+    on_mode_should_show, should_arm_summon, should_auto_dismiss, should_rejoin_all_spaces,
+    PipAutoStateLock,
+};
 use crate::status_broadcaster::SharedRegistry;
 
 /// Read the number of currently-open workspaces from the managed [`SharedRegistry`]
@@ -413,22 +415,92 @@ pub fn pip_set_visible(app: &AppHandle, show: bool) -> Result<bool, String> {
         .movable_by_window_background(true)
         // floats above normal windows.
         .level(PanelLevel::Floating)
-        // visible on every Space + (over-fullscreen flag kept though #3 dropped
-        // from the requirement) + pinned.
-        .collection_behavior(
-            CollectionBehavior::new()
-                .can_join_all_spaces()
-                .full_screen_auxiliary()
-                .stationary(),
-        )
         .has_shadow(true)
         .build()
         .map_err(|e| format!("pip panel build: {e}"))?;
+    // Visible on every Space + (over-fullscreen flag kept though #3 dropped from the
+    // requirement) + pinned. Applied here rather than via the builder's
+    // `.collection_behavior(...)` (which sets it at the same point, after the window is
+    // built) so the build and the Space-change re-join share ONE constant.
+    panel.set_collection_behavior(pip_collection_behavior());
 
     // Show without activating Claudesk.
     panel.order_front_regardless();
     let _ = app.emit(PIP_VISIBILITY_EVENT, true);
     Ok(true)
+}
+
+/// The PiP's collection behavior: joins every Space, rides over full-screen apps, and stays
+/// put in Mission Control. The ONE definition: the build applies it and the Space-change
+/// re-join ([`rejoin_all_spaces_if_stranded`]) re-applies it.
+fn pip_collection_behavior() -> NSWindowCollectionBehavior {
+    NSWindowCollectionBehavior::CanJoinAllSpaces
+        | NSWindowCollectionBehavior::FullScreenAuxiliary
+        | NSWindowCollectionBehavior::Stationary
+}
+
+/// Install (once, from `.setup()`, on the main thread) the observer that keeps a shown PiP on
+/// every Space.
+///
+/// WHY (pip-stuck-on-one-desktop, 2026-12-18): a long-lived installed panel was found tied to
+/// ONE Space (`SLSCopySpacesForWindows` → `[1]`) while a freshly built one joins all four, even
+/// though nothing in the app, Tauri or tao clears `CanJoinAllSpaces` after build. The trigger is
+/// on the macOS side and was not reproduced (display sleep/wake, hide/show, drag and mode changes
+/// were all ruled out live). What WAS proven live: re-setting the behavior after a real value
+/// change re-joins a stranded panel to every Space. So on each `NSWorkspace` active-Space change,
+/// a shown panel that is not on the new Space is re-joined ([`rejoin_all_spaces_if_stranded`]).
+///
+/// The block runs on the main queue, so its AppKit calls need no marshaling (the PiP
+/// main-thread rule). The notification center holds the copied block for the app's lifetime;
+/// the observer is never removed.
+pub fn install_space_change_rejoin(app: &AppHandle) {
+    use block2::RcBlock;
+    use std::ptr::NonNull;
+    use tauri_nspanel::objc2::runtime::AnyObject;
+    use tauri_nspanel::objc2::{class, msg_send};
+    use tauri_nspanel::objc2_foundation::NSString;
+
+    let handle = app.clone();
+    let block = RcBlock::new(move |_note: NonNull<AnyObject>| {
+        rejoin_all_spaces_if_stranded(&handle);
+    });
+    let name = NSString::from_str("NSWorkspaceActiveSpaceDidChangeNotification");
+    unsafe {
+        let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let center: *mut AnyObject = msg_send![workspace, notificationCenter];
+        let main_queue: *mut AnyObject = msg_send![class!(NSOperationQueue), mainQueue];
+        let _observer: *mut AnyObject = msg_send![
+            center,
+            addObserverForName: &*name,
+            object: std::ptr::null::<AnyObject>(),
+            queue: main_queue,
+            usingBlock: &*block
+        ];
+    }
+}
+
+/// On an active-Space change: if the PiP is shown but was left behind on another Space,
+/// re-join it to every Space and bring it to the front. MUST run on the main thread (the
+/// observer's block is queued on the main queue).
+///
+/// The behavior is CLEARED and then re-set: on the stuck installed panel AppKit may still
+/// report the right bits while the window server has dropped the window to one Space, and
+/// re-setting an unchanged value is not proven to reach the window server. A real change is
+/// (the live 0x0 → 0x111 probe re-joined all Spaces).
+fn rejoin_all_spaces_if_stranded(app: &AppHandle) {
+    use tauri_nspanel::objc2::msg_send;
+
+    let Ok(panel) = app.get_webview_panel(PANEL_LABEL) else {
+        return; // never built (no PiP shown yet this launch) → nothing to strand.
+    };
+    let on_active_space: bool = unsafe { msg_send![panel.as_panel(), isOnActiveSpace] };
+    if !should_rejoin_all_spaces(panel.is_visible(), on_active_space) {
+        return;
+    }
+    panel.set_collection_behavior(NSWindowCollectionBehavior::empty());
+    panel.set_collection_behavior(pip_collection_behavior());
+    panel.order_front_regardless();
+    eprintln!("[claudesk] pip: re-joined all Spaces after the panel was left on another Space");
 }
 
 /// WP5 Phase 2 (rework) — the auto-summon/dismiss state machine, driven by the main

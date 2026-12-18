@@ -5,6 +5,8 @@
 - **Task closed:** The filmstrip draws a thin vertical divider between tile 5 and tile 6 once a 6th workspace is open, in both expanded and collapsed modes and fixed to the slot through drag-reordering, so it reads like Claudesk Companion's two rows of tiles (⌘⇧1–5 | ⌘⇧6–9).
 - **Feature shipped:** M21 WP1 proved the platform facts the companion link stands on (a pinned mutual-TLS listener on the tailnet and Wi-Fi addresses with no OS prompt, P-256 client interop, a prompt-free Keychain key on a signed build, webview delivery while hidden or locked) and revised the link's architecture for four findings (explicit P-256, keep `ring` in one constructor, a failed Keychain read never regenerates the key, ⌘⇧M kept beside Terminal's man-page Service).
 - **Milestone:** WP1: Probe — the platform facts the link stands on
+- **Task closed:** A shown PiP that macOS has left tied to one desktop now re-joins every desktop on the next desktop switch, so it appears on desktops 3 and 4 again instead of only on the desktop it was first shown on.
+- **Backlog resolved:** SURFACE-2026-12-18-PIP-STUCK-ON-ONE-DESKTOP — fixed in code by re-joining a stranded PiP to every desktop on each desktop switch (dev-verified live); only the installed-build confirmation after the next release stays open.
 
 ## 2026-12-15
 
