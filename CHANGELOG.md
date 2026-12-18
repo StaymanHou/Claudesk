@@ -7,6 +7,14 @@
 - **Milestone:** WP1: Probe — the platform facts the link stands on
 - **Task closed:** A shown PiP that macOS has left tied to one desktop now re-joins every desktop on the next desktop switch, so it appears on desktops 3 and 4 again instead of only on the desktop it was first shown on.
 - **Backlog resolved:** SURFACE-2026-12-18-PIP-STUCK-ON-ONE-DESKTOP — fixed in code by re-joining a stranded PiP to every desktop on each desktop switch (dev-verified live); only the installed-build confirmation after the next release stays open.
+- **Task closed:** The M21 WP1 review findings are folded into the WBS and the companion-link arch, so WP2 is planned with the key-read recovery rule, explicit P-256 generation and their tests, and WP6 owns the three conditions WP1 could not observe.
+- **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP1-ARCH-REVISIONS-NOT-IN-WP2-TASKS — WBS WP2 2.1/2.2/2.9 now carry explicit P-256 generation, the never-regenerate read rule, the single `ring` constructor and their tests.
+- **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP1-KEYSTORE-READ-FAILURE-RECOVERY-UNSPECIFIED — arch §C now defines the three key-read outcomes, the retry rule and a confirmed Reset link key (delete-or-advance rotation), with the Phone-sheet state in §G and WP3.2.
+- **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP1-UNOBSERVED-CONDITIONS-HAVE-NO-OWNING-TASK — new WBS task WP6.5 owns the firewall-on prompt, the signed build's Local Network behaviour with the phone, and ⌘⇧M with text selected; "all four HOLD" now reads "held where observable".
+- **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP1-RESEARCH-CONFIDENCE-LABELS-STALE — the three research.md risk lines now state their post-WP1 evidence.
+- **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP1-WBS-PROBE-OUTCOMES-HEADING-LEVEL — the two WBS WP1 plan lines now cite `## Probe outcomes`.
+- **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP1-CMD-SHIFT-M-NOTE-CONTRADICTS-CHECKED-FREE — arch §G now says ⌘⇧M is free of app, CM6 and system hotkeys and shares its chord only with a Terminal text Service.
+- **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP1-RING-RATIONALE-OMITS-LAN-PATH — the arch §D keep-`ring` rationale now weighs the trusted-Wi-Fi path, which has no WireGuard layer.
 
 ## 2026-12-15
 
