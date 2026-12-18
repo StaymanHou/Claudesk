@@ -1,7 +1,7 @@
 ---
 stage: arch
 state: complete
-updated: 2026-12-04  # M20 product-finalize: session-resumption row to BUILT; was: /product-arch M20 the new-project sheet (designed)
+updated: 2026-12-18  # /product-arch M21: companion-link row (designed) + its warnings; was: M20 product-finalize
 shape: index
 archive-root: workflow-system/product/archive/
 ---
@@ -31,6 +31,7 @@ subsystem you need.
 | [Workflow supervisor](arch/workflow-supervisor.md) | the typed policy graph (⚠️ only feature/task/session-ops edges chain), turn-end detection (the emitted-token rule), the `claude -p` adjudicator (full-id pin + resolved-model check; question re-measured and kept at M16.5 WP3), context-pressure recycle (on the F15 edge only since M16.5 WP9), observability (activity record + failure alarm), the mccc ownership boundary |
 | [Agent CLIs (M19, ✅ built 2026-12-03)](arch/agent-clis.md) | the agent axis (`claude` / `agy`): the row field + `agent_caps` funnel, the parameterized spawn (no second `CcSession` impl), `agy` hooks into the same socket (agy arm first, agent-matched routing), per-agent resume (`agy`: `--conversation=<id>` from the exact cache key, never `-c`), `workspaceSurfaces`' `AGY` object, the funnel's fourth input, `agentTierGuard`, the time-analytics exclusion, probes P1–P3 |
 | [Remote workspaces (M17)](arch/remote-workspaces.md) | a workspace whose CC runs on another Mac: the per-host SSH master link + hook forward, `SpawnTarget::Remote`, the `(origin, cwd)` hook match, R-1–R-4 lifecycle, `remote_fs` polling, the `workspaceSurfaces` funnel |
+| [Companion link (M21, 🛠 designed 2026-12-18)](arch/companion-link.md) | the paired phone: listener only while on + paired (tailnet + trusted Wi-Fi, never `0.0.0.0`), the pinned mTLS verifier + the pairing bootstrap, Keychain (prod) vs file (dev) key store, protocol v1 + the reply's deltas, webview-routed commands + the per-workspace focus record, the Phone sheet + ⌘⇧M |
 
 **Writing here:** add to the **subsystem** file — never a new milestone section; that append habit is
 what grew the old file monotonically. A superseded design survives only as a `⚠️ do not reinstate` note
@@ -73,6 +74,11 @@ Each line is a *pointer*; the full reasoning stays at the anchor.
 - **A doc-correction scope list is a FLOOR** — grep the retracted *claim* repo-wide. → "Verification method" below
 
 **Architectural lines you must not cross:**
+
+- **Never bind the companion link when it is off, or on `0.0.0.0`/`::`**: the listener exists only while the link is on AND (paired OR the pairing sheet is open), and only on the tailnet address and a trusted network's Wi-Fi address. → [companion-link](arch/companion-link.md) §B
+- **Never accept a pinned certificate without the real TLS 1.3 signature check**: `verify_tls13_signature` delegates to the provider; pinning alone does not prove key possession. → [companion-link](arch/companion-link.md) §D
+- **Never derive the link's keystroke target from `document.activeElement`**: one global focus, background workspaces are `inert`; read the per-workspace focus record. → [companion-link](arch/companion-link.md) §F
+- **Never log a link address, fingerprint, pairing code, phone label or delivered text**: counts and message types only. → [companion-link](arch/companion-link.md) §H
 
 - **The gate seam is `useWorkflowFeaturesEnabled`** — a gated surface must **not exist** when off. Never `invoke()` ad hoc, never the raw wrapper. The guard bites at the **type declaration**, and the chord arm **strips comments**, so the seam reference must be executable source. → [gate](arch/workflow-gate.md)
 - **⚠️ The gate applies PER ARM, not per feature** — the discriminator is *applicability*, never audience size. → [session-resumption](arch/session-resumption.md)

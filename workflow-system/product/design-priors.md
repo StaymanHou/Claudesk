@@ -1,7 +1,7 @@
 ---
 stage: design-priors
 state: active
-updated: 2026-12-02
+updated: 2026-12-18
 ---
 
 # Design Priors — Claudesk
@@ -430,3 +430,19 @@ A basic-tier agent gets **good-enough** versions of what is in scope, not parity
 
 **Origin:** M19 WP4 Phase 2 verify-human (2026-12-02). After the agent switch was made to reset a non-default profile and clear the row's pending `↻ continue`, the operator asked for a confirmation. Built as `agentSwitchLosses` / `agentSwitchSpec` (`src/components/picker/agentLine.ts`). Related: [[a-choice-that-decides-relevance-leads-and-resets-its-dependents]] (the reset this guards), [[paired-actions-need-paired-affordances]].
 
+
+## guard-the-trust-boundary-not-each-action
+
+**Axis:** security vs. friction on a control surface the operator trusts
+
+**Lean:** When a device or channel is the operator's own, put the protection at the **boundary**: who may connect (pairing, pinned keys), whether it is on (off by default, no surface bound), and whether it is visible and revocable (a connected indicator, one-click revoke). Do **not** add per-action confirms, command allow-lists, or context refusals (locked screen, app in the background).
+
+**Decision rule:** ask **"is the actor already authenticated as the operator?"**
+- **Yes** → it acts with the operator's full reach; the effort goes into the boundary and into making the connection visible.
+- **No** → it never gets in at all. A half-trusted actor with a filtered command set is not a state we design for.
+
+**Why (⚠️ INFERRED; approved as proposed by the operator 2026-12-18, why not yet sharpened; directional + overridable):** The use case is away-from-desk control. Every per-action gate breaks exactly the moment the surface exists for, so it costs the operator constantly while stopping nothing the pinned boundary did not already stop.
+
+**Boundary with [[confirm-before-an-irreversible-loss]] (complementary):** this prior forbids gating the trusted actor's *actions*; that one still governs the operator's own destructive controls around the boundary. Unpair deletes the pins (a re-pair needs the QR again), so Unpair confirms; pairing a phone and turning the link on lose nothing, so they don't.
+
+**Origin:** M21 `/util-grill-me` (2026-12-18), the companion link: a paired phone counts as the operator's keyboard (full input into every workspace incl. remote ones, works while the Mac is locked), protected by pinned mutual TLS, default-off with no socket bound, a connected indicator, one-click Unpair, and a Keychain-held key. Related: [[gate-substrate-dependent-feature-class-behind-default-off-opt-in]] (the default-off half), [[escape-hatch-to-the-os-over-in-app-infrastructure]] (its listener tie-breaker was ruled not to apply: phone control is an everyday path, not an edge case).

@@ -156,3 +156,13 @@ pane's tmux copy (a drag) and remote CC's `/copy` reach the Mac.
   (paydown-2026-11-27 WP8): a refused copy, or a `clipboard_write` that fails, shows an error
   notice in the workspace saying the copy did not happen and the clipboard still holds the
   previous copy. A read query or a malformed payload is ignored silently, as before.
+
+### Inbound network link (M21, designed 2026-12-18): the first listener Claudesk has
+
+Until M21 Claudesk accepted no inbound network connection: the hook channel is a local `AF_UNIX` socket, remote workspaces go *out* over ssh, and the dev-only MCP bridge binds `localhost` only (and is not linked into a release). M21's companion link is the first inbound listener. Its posture (full design: `arch/companion-link.md`):
+
+- **Exposure:** none with the link off (no socket bound). With it on: only the tailnet address, plus the Wi-Fi address of a network the operator marked trusted. Never `0.0.0.0`.
+- **The gate is the handshake:** TLS 1.3, mutual, both certificates pinned by SHA-256 fingerprint, no CA. A client without the pinned certificate, or holding the certificate without its key, never reaches the protocol. The one unpinned window is pairing: the sheet open, a single-use 128-bit code alive for 120 s, consumed by any attempt, then a confirm on the Mac.
+- **What a paired phone can do:** everything the operator's keyboard can do in Claudesk, including typing into yolo sessions and remote workspaces, while the Mac is locked. **Accepted by the operator** (2026-12-18, prior `guard-the-trust-boundary-not-each-action`): the protection is the boundary (pinning, default-off, the connected indicator, one-click Unpair that also rotates Claudesk's key, the Keychain-held key, and a phone-side unlock requirement), not per-command gates. A stolen *unlocked, paired* phone is shell-equivalent until Unpair; that is the residual risk.
+- **Secrets at rest:** Claudesk's private key in the login Keychain (prod); a `0600` file in the dev identity's app-data dir (dev only). `link.json` holds pins and settings, no secrets.
+- **Logs:** no addresses, fingerprints, codes, labels or delivered text; counts and message types only, pinned by a test.

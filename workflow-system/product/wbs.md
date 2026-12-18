@@ -1,0 +1,135 @@
+---
+stage: wbs
+state: complete
+updated: 2026-12-18  # /product-wbs M21: decomposed (6 WPs), none started
+---
+
+# WBS — Milestone 21: Companion link (a paired phone controls Claudesk directly)
+
+**Scope:** Milestone 21 only (`roadmap.md` → "Milestone 21", scoped at the 2026-12-18 `/util-grill-me` pass + `/product-vision` revisit). Design: [`arch/companion-link.md`](arch/companion-link.md) §A–§H (designed 2026-12-18). Stack and risks: `research.md`. Source request: `inbox/archive/2026-12-18-claudesk-companion-m5-companion-link.md`.
+
+**Priors consulted:**
+- `[PRIOR: guard-the-trust-boundary-not-each-action]`: WP4's commands carry **no** per-command confirm, allow-list or locked-screen refusal. The effort goes into WP2's verifier/pairing tests and WP3's indicator + Unpair. Agrees with the ruling it was recorded from.
+- `[PRIOR: gate-substrate-dependent-feature-class-behind-default-off-opt-in]`: the link is default OFF with no socket bound (WP2 "nothing listens" tests). Agrees.
+- `[PRIOR: confirm-before-an-irreversible-loss]`: **Unpair confirms** (the pins are deleted and Claudesk's key is rotated, so re-pairing needs the QR again). The link switch and a network's Trust switch do **not** confirm (nothing is lost) (WP3, WP5).
+- `[PRIOR: a-silent-non-action-must-not-read-as-done]`: a listener that cannot start (port taken, no tailnet address) and a refused command each say so in plain words (the Phone sheet; `result.error.message`) (WP2, WP3, WP4).
+- `[PRIOR: background-work-only-for-what-is-on-screen]`: does **not** fire. The phone is a status surface seen from elsewhere, the case the prior itself exempts, so the snapshot publisher and status stream run while Claudesk is hidden. The 5 s network poll (WP5) is a security close, not a display refresh, so it is outside the prior's axis (over-infer guard).
+
+**Standing rules for every WP here:** `pnpm verify:auto` is the gate. A guard is mutation-proven per subject, and the mutation must land in executable code. Live checks run on `pnpm tauri:dev` (the dev identity, its own port and pin), driven by the **stand-in phone** built in WP2 (`tooling/companion-client/`), never against the prod app. A security property is tested over **real TLS on loopback**, never against a stubbed verifier. ⚠️ This repo is **public**: no tailnet address, gateway MAC, fingerprint or phone label in any committed file, test fixture or WIP evidence (use placeholders). A dependency spike lives **outside** the repo (a `tmp/` spike still rewrites `pnpm-lock.yaml` / `Cargo.lock`).
+
+---
+
+### WP1: Probe — the platform facts the link stands on
+**Type:** probe
+**Milestone:** M21
+**Dependencies:** none
+**Size:** M
+**Learning objective:** Do the four platform behaviours `arch/companion-link.md` §H assumes actually hold on this Mac, before any of the module is written?
+**Timebox:** 1 day
+**Success criterion:** a written verdict per question in this WBS (`### Probe outcomes`), each with its evidence, and any assumption that failed turned into an arch revision (a P8 back-loop) **before** WP2 starts.
+**Tasks:**
+- [ ] 1.1 **Bind + reach:** a throwaway Rust spike (outside the repo, `rustls` + `tokio-rustls` with a pinned verifier) binds on the tailnet `utun` 100.x address and on the Wi-Fi address. A second device connects to each (the operator's phone over Tailscale and on the LAN, or the mini as the client). Record: did the application firewall prompt (firewall on), did a Local Network prompt appear, for an ad-hoc-signed binary and for a Developer-ID-signed one.
+- [ ] 1.2 **Client interop:** a P-256 client certificate from Python's `ssl` and from `openssl s_client -cert/-key` completes the TLS 1.3 handshake against the pinned verifier. The same certificate **without its key** (a mismatched key) and a wrong certificate are refused. This is the stand-in for Android's TLS stack.
+- [ ] 1.3 **Keychain:** a generic-password item written by a Developer-ID-signed build is read back with no prompt, and still with no prompt after re-signing a rebuilt binary with the same identity (the update path). Confirm an ad-hoc build prompts (the reason dev uses a file).
+- [ ] 1.4 **Hidden / locked webview:** with the dev app's window hidden, and with the screen locked, a Rust-emitted event reaches a webview listener, the listener writes a CM6 transaction and a `localStorage` value, and replies by `invoke` within 5 s. (Memory: a hidden dev window gets no rAF; the handler must not need one.)
+- [ ] 1.5 **⌘⇧M:** check it against the macOS system shortcuts and the Services menu on this Mac (an AppKit service binding would take the key before the webview).
+- [ ] 1.6 Write `### Probe outcomes`; on any failed assumption, revise `arch/companion-link.md` first.
+
+**WP1 → WP2 rationale:** every later WP assumes these four facts (a bindable tailnet address with no prompt, Android-compatible P-256 interop, a prompt-free Keychain on the release, an event path that works while hidden). Any one failing changes the design (e.g. a Local Network prompt would add an Info.plist entry and a first-run explanation). Learning that after the module exists would mean a rewrite.
+
+---
+
+### WP2: Backend core — keys, the pinned verifier, pairing, the listener, the read side
+**Description:** the Rust `companion_link/` module and a stand-in phone. Everything the phone needs to pair and to **see** Claudesk, with no command yet. Arch §B (tailnet address only; the Wi-Fi half is WP5), §C, §D, §E, the `status` and snapshot half of §F.
+**Milestone:** M21
+**Dependencies:** WP1
+**Size:** L
+**Tasks:**
+- [ ] 2.1 `store`: `link.json` (tolerant read: corrupt or unknown version reads as off + unpaired, with a reason the sheet can show) and `KeyStore` with the Keychain (prod) and `0600` file (dev) impls, chosen from the running identifier (the `script_basename` single-source pattern, not `cfg(debug_assertions)`).
+- [ ] 2.2 `tls`: P-256 self-signed certificate generation (`rcgen`), `PinnedClientVerifier` (constant-time fingerprint match; `verify_tls13_signature` delegating to the provider; TLS 1.3 only; client auth mandatory) with the pairing-mode branch (§D).
+- [ ] 2.3 `pairing`: the state machine (code from the CSPRNG, Crockford base32, 120 s expiry, consumed by any attempt, 10 s first-message deadline, confirm/cancel from the UI, replace-on-repair, unpair + key rotation).
+- [ ] 2.4 `protocol` DTOs (`snake_case`, unknown fields ignored, the §E deltas) and `server`: the accept loop on Tauri's tokio runtime, NDJSON framing with the 64 KiB line cap, one live connection (a new one replaces the old), in-order request handling, ping/pong (10 s / 25 s).
+- [ ] 2.5 `net` (tailnet half): find the `100.64.0.0/10` address on a `utun*` interface; bind only there; re-bind when it appears or disappears (the 5 s poll thread, which WP5 extends). The listener exists iff on ∧ (paired ∨ pairing open).
+- [ ] 2.6 Read side: `hello` (+ `identity`), `status` as the 4th `status_broadcaster` subscriber (the `display_state` funnel + the link overlay) with the `workspace_status_snapshot` read on connect, and the `companion_publish` command that receives `workspaces` / `focus` from the webview and forwards the last copy to the phone.
+- [ ] 2.7 Tauri commands for the UI: `companion_link_state`, `companion_set_enabled`, `companion_pairing_open` (returns the QR SVG from `qrcodegen` + expiry, never the raw code), `companion_pairing_confirm` / `_cancel`, `companion_unpair`; an event for connected/disconnected and pairing requests.
+- [ ] 2.8 **Stand-in phone** `tooling/companion-client/` (Python, dev-only, P-256 key + `ssl`): `pair <uri>`, `watch` (prints the read side), and later WP4's commands. It is the live-check driver for WP2–WP5.
+- [ ] 2.9 Tests over real TLS on loopback (§H): no certificate, wrong certificate, right certificate without its key, unpinned outside pairing, wrong code (closed + consumed), expired code, reused code, non-`pair` message on a pairing connection, a second connection replacing the first, the 64 KiB cap, link off → nothing bound, no log line carrying an address/fingerprint/code/label (captured log). Each mutation-proven individually. `sync_commands_do_not_block.rs` covers the new sync commands.
+
+**WP2 → WP3 rationale:** the security core is the whole gate (`security-posture.md` → "Inbound network link"), so it is built and adversarially tested before any UI can make it look done. The UI then talks to a real, tested backend instead of stubs.
+
+---
+
+### WP3: Frontend — the Phone sheet, Pair Phone…, the indicator, the snapshot publisher
+**Description:** the operator-facing half of pairing and the webview's half of the read side (arch §F publisher + focus record, §G). **End state: the phone (or the stand-in) pairs from a QR and shows tiles that match the filmstrip**, the phone app's own M5 exit criterion.
+**Milestone:** M21
+**Dependencies:** WP2
+**Size:** M
+**Tasks:**
+- [ ] 3.1 App menu "Pair Phone…" (display-only ⌘⇧M accelerator per `arch/app-menu.md`) + the capture-phase chord in `chordRegistry.ts`, both opening the Phone sheet; the chord-registry test updated.
+- [ ] 3.2 The Phone sheet (`.picker-dialog-layer` portal): link switch; unpaired → the QR SVG + 120 s countdown + "New code"; the "Pair this phone? <label>" confirm (Cancel focused); paired → label, date, **Unpair** (confirms, naming the loss); listener errors in plain words. (Trusted networks are added in WP5.)
+- [ ] 3.3 The connected indicator at the filmstrip's trailing end: present only while the link is on, lit when connected; click opens the sheet.
+- [ ] 3.4 The per-workspace focus record (`companionFocus`): written by real focus through the existing capture-phase handler that feeds `deriveFocusHalf` (terminal vs Prompt editor), defaults to `terminal`, dropped on workspace close.
+- [ ] 3.5 The publisher: `workspaces` (filmstrip order, names, `agent`, `commands` from the same funnels that render the clear/restore buttons) and `focus` (`panel` from the picker state + the center stage's focus record; `claudesk_active` from the window focus), pushed via `companion_publish` on change, debounced without rAF.
+- [ ] 3.6 Tests: jsdom renders of the sheet's three states and the indicator's presence/absence; the publisher's snapshot through open, close, reorder, rename, a picker open and an agy workspace; `commands` agrees with the rendered buttons (the same funnel, not a copy). Mutation-proven.
+- [ ] 3.7 Live: pair the stand-in from the dev app's QR (decoded from a screenshot, or the URI from the sheet), `watch` tiles + dots through open/close/reorder/rename and a held verify-human status. Then **send the companion inbox reply** (see "The reply" below) if it has not gone yet, so the phone side can build its M5 against a real Claudesk.
+
+**WP3 → WP4 rationale:** read-only first (the grilling's order). It closes the phone side's critical-path criterion (tiles = filmstrip) without waiting on the input half, and it proves the bridge's other direction (webview → Rust → phone) before WP4 adds Rust → webview requests.
+
+---
+
+### WP4: Input commands — the request bridge and every command
+**Description:** arch §F: the `companion-request` / `companion_reply` bridge and the webview handlers, each calling the **same** function its Claudesk control calls. No per-command confirm (`[PRIOR: guard-the-trust-boundary-not-each-action]`).
+**Milestone:** M21
+**Dependencies:** WP3
+**Size:** L
+**Tasks:**
+- [ ] 4.1 Rust: route requests to the webview with a 5 s reply timeout (`timeout`); `activate` and the window half of `focus_workspace` on the main thread; `unpair` over the link.
+- [ ] 4.2 `src/companion/linkBridge.ts`, registered once at app level, no rAF dependency: `focus_workspace`, `deliver_text` (append through `promptDraftSync`/`draftStore`, caret at end, record → prompt; front the Prompt tab only if center stage; never sends, never activates), `send_prompt` (the ⌘↵ path incl. the dictated wrapper), `run_command` (the clear/restore button functions; absent → `surface_absent`), `scroll` (xterm `scrollLines`; the front tab's scroll container), `new_workspace` (the ⌘⇧N handler), `picker` (the picker's selection model).
+- [ ] 4.3 `keys` by the focus record: terminal → `cc_inject` with the VT byte map; prompt → CM6 transactions/commands on that workspace's Prompt view (⏎ = newline, not send). Never a synthetic `KeyboardEvent`. Limits per §E (64 entries, tokens ≤ 8 chars).
+- [ ] 4.4 Tests (jsdom + `mockIPC`, real functions): every command on the **center-stage** workspace AND on a **background** one (deliver_text, keys→prompt, keys→terminal, send_prompt, clear); restore with the gate OFF → `surface_absent`; an agy workspace's `commands`; a remote workspace's `cc_inject` path; size limits; unknown workspace id. Mutation-proven per command.
+- [ ] 4.5 Live with the stand-in, Claudesk **behind another app**: dictate-shaped text (incl. 中文) into a background workspace's Prompt, tokens, send; ↑/↓/⏎ answer an `AskUserQuestion` in a scratch workspace (`../claudesk-scratch/`); clear; scroll both halves; the picker; `activate`. Then once more with the screen locked.
+
+**WP4 → WP5 rationale:** the tailnet listener alone covers every remote case the operator has (home and away), so the input half delivers the milestone's value without the Wi-Fi half. Trusted Wi-Fi is the offline path (the phone's hotspot) and carries the most network-change edge cases, so it goes last, on top of a working link.
+
+---
+
+### WP5: Trusted Wi-Fi — the offline path
+**Description:** arch §B's Wi-Fi half: network identity, the trust list, binding the Wi-Fi address only on a trusted network, closing it on change.
+**Milestone:** M21
+**Dependencies:** WP4 (WP2 for the poll thread)
+**Size:** M
+**Tasks:**
+- [ ] 5.1 `net`: the default-route interface, its address + subnet, and the gateway MAC (routing/ARP data, no permission, no CoreWLAN), stored as `gateway_mac_sha256 + subnet`; the 5 s poll compares and acts.
+- [ ] 5.2 Listener: bind the Wi-Fi address iff the current network is trusted; on any change drop it at once, then re-evaluate; the QR's `lan=` only when trusted.
+- [ ] 5.3 The Phone sheet's trusted-networks list: the current network with a Trust switch (default off, no confirm) and a label field; previously seen networks; untrust removes the listener.
+- [ ] 5.4 Tests: the network-identity parser on captured `route`/`arp`-shaped input (placeholders, no real MACs); the bind decision table (trusted/untrusted × changed/unchanged); a simulated change closes the Wi-Fi listener. Mutation-proven.
+- [ ] 5.5 Live: on a trusted network the stand-in connects on the Wi-Fi address; untrust → `lsof -nP -iTCP -sTCP:LISTEN` shows only the tailnet listener; switch to the phone's hotspot (untrusted, then trusted) and back; with the link off, `lsof` shows no Claudesk listener at all.
+
+**WP5 → WP6 rationale:** WP6 is acceptance, which needs the full feature on an installed build.
+
+---
+
+### WP6: Installed-build acceptance with the real phone
+**Description:** the roadmap's exit criteria on a release (Keychain, firewall, TCC and the GUI launch differ from `tauri:dev`; a release is a verification prerequisite). The release itself is the operator's `/release` (manual-only).
+**Milestone:** M21
+**Dependencies:** WP5, a release containing WP2–WP5
+**Size:** S
+**Tasks:**
+- [ ] 6.1 After `/release`: pair the real phone with the installed app (⌘⇧M from Keyboard & mouse mode), Keychain item created with no prompt on later launches and after the next self-update.
+- [ ] 6.2 **Conformance:** the phone app, built against its stand-in, works against Claudesk unchanged: tiles = filmstrip through open, close, reorder, rename and a verify-human pause; text (incl. 中文) into a named workspace's Prompt; ↑/↓/⏎ answer an `AskUserQuestion`; tokens; send, clear, restore, scroll, the picker, `activate`, all with Claudesk behind another app, and while locked.
+- [ ] 6.3 **Security:** `openssl s_client` with no certificate and with a wrong one is refused on the tailnet and a trusted Wi-Fi address; nothing listens on an untrusted network's Wi-Fi address; nothing listens with the link off; a used and an expired pairing code are refused; the log carries none of the secrets.
+- [ ] 6.4 **No regressions:** with the link unused, the Bluetooth-HID hotkeys (⌘⇧1–9, ⌘⇧O, ⌘↵, ⌘⇧N) work as before.
+
+---
+
+## Dependency map
+
+`WP1 → WP2 → WP3 → WP4 → WP5 → WP6`, a single critical path. That is deliberate: each WP's live check needs the previous WP's link. The one parallel opportunity: WP3's sheet layout (3.2, 3.3) can start against WP2's command signatures before WP2's tests are finished.
+
+## The reply to the companion inbox
+
+The operator ruled one reply after arch. It goes once WP1's probes confirm the design (so the protocol deltas are not retracted) and **no later than WP3's live check**. It carries: taken, and the order (read side first, so the phone's M5 criterion can be met before the input half); the protocol deltas (arch §E 1–11, incl. per-launch `workspace_id`s, `error {code, message}`, `items[].agent`/`commands`, `hello.identity`, `unpair`, no Bonjour); the pairing details (§D: same-connection completion, any attempt consumes the code); the default port per identity; the dot colours confirmed; the asks of the phone side (the link key usable only with the phone unlocked; a Pair Phone button sending ⌘⇧M in Keyboard & mouse mode is the operator's to settle with the phone side).
+
+## Probe outcomes
+
+*(WP1 writes these.)*

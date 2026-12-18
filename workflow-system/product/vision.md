@@ -1,7 +1,7 @@
 ---
 stage: vision
 state: complete
-updated: 2026-12-01  # /product-vision revisit: a second agent CLI (agy), CC-first / others-basic
+updated: 2026-12-18  # /product-vision revisit: a paired phone (the companion link, M21)
 ---
 
 # Vision — Claudesk
@@ -21,6 +21,11 @@ updated: 2026-12-01  # /product-vision revisit: a second agent CLI (agy), CC-fir
 > 3. **The agent is a per-project setting on the picker row,** stored in `projects.json`. One project opens one workspace, using its agent.
 > 4. **An `agy` workspace keeps** the right-half IDE and the Sublime buttons, live filmstrip thumbnails, and a basic resume on reopen after an unclean exit (as built: `--conversation=<id>`; ⚠️ never `agy -c`, see below). **Everything else is absent:** the workflow layer, smart auto-resume's `.session.md` branch, drive mode, the skill and Recycle buttons, the supervisor, the model override, time analytics, and remote (SSH) hosts.
 
+> **Revision 2026-12-18 (`/product-vision` revisit: a paired phone, after a `/util-grill-me` pass).** Source: the accepted claudesk-companion inbox request (`inbox/archive/2026-12-18-claudesk-companion-m5-companion-link.md`). The operator made three rulings:
+> 1. **A network listener is in scope, as a core feature that is OFF by default.** It is the first inbound network surface Claudesk has. **No socket is bound at all** until the operator turns the link on and pairs a phone; unpairing closes every listener. A fresh install, or anyone else running the public build, has zero network surface. *(The listener tie-breaker of `escape-hatch-to-the-os-over-in-app-infrastructure` does not apply: phone control is the operator's everyday path, not an edge case.)*
+> 2. **A paired phone counts as the operator's own keyboard.** It may put text and keys into every workspace, remote ones included, while Claudesk is in the background and while the Mac is locked; that away-from-desk use is the point. With yolo sessions this is shell-equivalent on this Mac and on every open remote host, and that is accepted. The protection sits at the **boundary**, not on each action: pinned mutual TLS, a visible "phone connected" indicator, one-click Unpair, Claudesk's private key in the macOS Keychain, and (asked of the phone side) a link key usable only with the phone unlocked. **No** per-command confirm, **no** command allow-list, **no** refusal while the Mac is locked.
+> 3. **Pairing starts from Claudesk:** a **"Pair Phone…"** item in the app menu **with a key combo** (chosen at arch; it must not clash with ⌘⇧1–9 / O / N / A / E), so the phone's Keyboard & mouse mode can open it. Whether the phone gets a button for it is settled on the phone side.
+
 ## Vision
 
 **The problem.** Starting work on any given project takes minutes of repetitive setup. You open a terminal, `cd`, and launch `claude`; you open Sublime Text and load the project; you open Sublime Merge and load it again; sometimes you open a second terminal and `cd` again. The cost is small once and ruinous in aggregate: 20+ projects rotate through the queue, 3–4 are in flight on any given day, and every context switch pays the setup tax again. A second tax sits on top of that one: with several projects in flight, finding the one waiting on input means clicking through windows or switching Spaces. **The scarce resource is the operator's attention across parallel CC sessions,** not keystrokes inside any one of them.
@@ -37,6 +42,7 @@ updated: 2026-12-01  # /product-vision revisit: a second agent CLI (agy), CC-fir
 - **Status surfaces that reach beyond the window.** Every workspace carries one of four states (idle, running, awaiting input, background work) plus an attention overlay that reads blue at every verify-human pause. The state shows on the filmstrip, on a display-only **PiP** NSPanel (Off / On / **Auto**, which summons itself when Claudesk loses focus), and on a **menu-bar** alarm with an actuator menu. All three read one broadcast stream. → `arch/status-channel-and-surfaces.md`
 - **A stateful CC controller, not just a terminal.** Claudesk owns each session's lifecycle and reads CC's official hook channel and known workflow files. It **never** infers state from terminal output.
 - **An opt-in workflow layer** for operators who run the companion workflow system (gated, default OFF; see Target Audience). It adds the docs viewer, smart auto-resume, the drive mode, a fixed five-button skill row plus **Recycle Session**, and the headless **workflow supervisor**.
+- **A paired phone (planned, M21, off by default).** The operator's Android app (Claudesk Companion) mirrors every workspace's name and status dot and drives Claudesk directly over a pinned mutual-TLS link: dictated text into a named workspace's Prompt panel, keys, send, clear and restore, scroll, the picker, and bring-to-front. Never through macOS keystrokes, and whether Claudesk is in front or not.
 - **Escape hatches, permanently.** One-click Sublime Text and Sublime Merge buttons, plus a write-gated time-analytics panel (default OFF).
 
 Built with Tauri 2: one WKWebView, one Rust process, and one PTY host owning N child sessions.
@@ -87,6 +93,27 @@ Built with Tauri 2: one WKWebView, one Rust process, and one PTY host owning N c
 5. How `agy --continue` scopes "most recent conversation" (per directory or global?). If it is global, the basic resume may need `--conversation <id>`, or it may not be viable. → **Answered (WP1 P3):** neither. It falls back to an **ancestor** directory's conversation, so the resume uses `--conversation=<id>` (arch §D).
 6. Which standing guards (the workflow-gate OFF invariant, `workspaceSurfaces`) must learn the new agent axis.
 
+### The direction from here: a paired phone (2026-12-18)
+
+**The operator's phone becomes a second control surface for Claudesk, over a network link Claudesk owns.** These constraints are product-level:
+
+- **Off until paired.** The link is a core-tier setting, default OFF and not behind the workflow gate. Nothing listens until the operator enables it and completes a pairing; Unpair (in Claudesk or on the phone) closes every listener and deletes the pins.
+- **Where it listens (the operator's design):** always on the Mac's tailnet address; on the Wi-Fi address **only** on networks the operator marks trusted (identified by default gateway MAC + subnet, no Location Services), closed the moment the network changes. Never `0.0.0.0`. The authentication is the real gate, not the network.
+- **Who may connect:** exactly one phone, by pinned mutual TLS 1.3 on both sides, with no CA. Pairing is a QR code on a Claudesk sheet carrying a single-use code that expires in 2 minutes, then a **"Pair this phone?"** confirm on the Mac. Pairing again replaces the old pin.
+- **Trust = the operator's keyboard** (ruling 2 above): no per-command gate, remote workspaces included, works while locked. The connected state is always visible in Claudesk, and Unpair is one click.
+- **A display and command surface only.** The phone's status is the same `display_state` the filmstrip shows (verify-human reads blue), from the hook-driven broadcaster: never PTY parsing (Core Principle 2). Workspaces are addressed by id, never by slot. Commands do what the matching Claudesk control does, nothing more; a command whose surface is absent for that workspace (e.g. restore with the workflow gate OFF) is refused in plain words (Core Principle 7).
+- **Bluetooth HID is untouched.** The phone's Keyboard & mouse mode keeps sending Claudesk's own hotkeys; nothing in the link may change or break them.
+- **Secrets stay out of logs.** No addresses, fingerprints, codes or delivered text in any log; counts only.
+
+**Left for research and arch** (questions, not decisions):
+1. The TLS stack (`rustls` + `tokio`?), self-signed certificate generation, and Keychain storage of Claudesk's private key from an unsigned dev build vs the signed release.
+2. How the listener tracks the tailnet address and the Wi-Fi network: gateway-MAC detection from the routing/ARP tables, and the re-bind on a network change.
+3. Whether Bonjour (`_claudesk-link._tcp`) is needed on trusted networks, and with which crate.
+4. How `keys` reaches "whatever has focus inside that workspace" (terminal vs Prompt editor) without macOS keystrokes, and how `focus.panel` is derived.
+5. How `deliver_text` and `send_prompt` drive the Prompt panel of a workspace that is not center stage.
+6. Dev/prod isolation: separate port, pin and Keychain item per identity; the dev link off by default.
+7. Which standing guards bind the new surface (the workflow-gate OFF invariant, `agent_caps`, `workspaceSurfaces`, the main-thread rule for window activation).
+
 ## Target Audience
 
 **A single operator: the author.** This is a personal tool designed against one person's workflow: heavy Claude Code use, the companion workflow system at `~/.claude/skills/`, daily Sublime use, macOS, 20+ rotating projects, and now more than one Mac. It is open-sourced so anyone with a similar setup can use or adapt it.
@@ -95,7 +122,7 @@ Built with Tauri 2: one WKWebView, one Rust process, and one PTY host owning N c
 - **The workflow-independent core** is for any Claude Code user, out of the box, with zero config: the picker, the workspaces, the PTY terminals, the IDE half, and the hook-driven status surfaces. **Remote workspaces' terminal and status sit in this tier.**
 - **The workflow-orchestration layer** covers everything that assumes the workflow system: the docs viewer, auto-resume, drive mode, skill buttons and the supervisor. It is opt-in behind `workflow_features_enabled` (default OFF), and with the gate OFF the app is **byte-identical** to one that never had the layer. A one-time invite explains how to enable it.
 
-**"No concession" still means** that nothing is built *for* a secondary user at the operator's expense, and the roadmap is not bent for them. The refinement only forbids dead affordances. Remote workspaces follow the same rule: they exist because the operator needs them, and they get no general remote-dev features beyond that. → `design-priors.md` → `gate-substrate-dependent-feature-class-behind-default-off-opt-in`.
+**"No concession" still means** that nothing is built *for* a secondary user at the operator's expense, and the roadmap is not bent for them. The refinement only forbids dead affordances. Remote workspaces follow the same rule: they exist because the operator needs them, and they get no general remote-dev features beyond that. **So does the phone link (2026-12-18):** it is core-tier but default OFF with no socket bound, so a user without the companion app meets neither an affordance that does nothing nor an open port. → `design-priors.md` → `gate-substrate-dependent-feature-class-behind-default-off-opt-in`.
 
 ## Success Metrics
 
@@ -109,6 +136,7 @@ Metrics name an **outcome**, never a mechanism or "every X". Both shapes were re
 6. ✅ **The same <1 s glance works with Claudesk out of focus** (PiP Auto mode and the menu-bar alarm).
 7. **A project whose compute lives on another Mac is as one-click and as glanceable as a local one.** Picking it opens a workspace on its CC session. Metrics 4–6 hold for it unchanged. After a network drop or the remote sleeping, the operator is back in the **same** session without retyping anything. *(The open-time budget is set against metric 1's <10s once the probe has measured a warm connection; it is not asserted here.)*
 8. **(New 2026-12-01) A project the operator works in with `agy` no longer needs a terminal outside Claudesk.** Picking it opens a workspace with `agy` ready to type in the project directory in <10s (metric 1). It sits in the same filmstrip as the CC workspaces, and a CC project's behavior is unchanged. *(Its dot is as glanceable as `agy`'s official hooks allow: a partial state set is acceptable, and scraping is not.)*
+9. **(New 2026-12-18) From the phone, the operator can see which workspace needs them and answer it without touching the Mac.** The phone's tiles show each workspace's name and dot exactly as the filmstrip does, and dictated text (any language), ↑/↓/⏎ and send reach the named workspace with Claudesk behind another app or the Mac locked. With the link off, Claudesk has no listening socket and behaves exactly as before.
 
 ## Core Principles
 
@@ -117,7 +145,7 @@ Metrics name an **outcome**, never a mechanism or "every X". Both shapes were re
 3. **The Sublime *features* are sacred, and both Sublime apps stay one click away.** The in-app editor is the primary editing surface and must be a genuine replacement (multi-cursor, ⌘P, palette, project find/replace, splits, minimap). Sublime Text and Sublime Merge stay as permanent buttons, Merge for staging, blame, history and blob-at-revision.
 4. **One window, many workspaces, fewer prompt-level rituals.** Never manage OS windows for Claudesk itself. A state that affects how every skill runs is visible at a glance and changeable in one click: spawn-time choices on the picker row, skill buttons in the workspace header.
 5. **No per-project config burden.** Projects are added and removed in the UI. Nothing goes in the repo: no `.claudesk.json`, no launcher scripts. A remote workspace's host settings live in `projects.json` with everything else.
-6. **Status visibility scales beyond the foreground.** Every session's state is reachable with at most one action from any app, Space or workspace, including sessions running on another machine.
+6. **Status visibility scales beyond the foreground.** Every session's state is reachable with at most one action from any app, Space or workspace, including sessions running on another machine, and (once paired) from the operator's phone.
 7. **(New 2026-11-14) A surface works or it is absent.** Workspaces now come in kinds (local project, profile, remote). A surface that cannot function for a workspace's kind is **hidden for that workspace**: never greyed out, never empty, never erroring. This extends the no-dead-affordances rule from the workflow gate to workspace kinds.
 
 ## Anti-Goals
@@ -125,7 +153,8 @@ Metrics name an **outcome**, never a mechanism or "every X". Both shapes were re
 - Not a VSCode replacement or a general-purpose IDE.
 - **Not a remote-development platform.** Remote means the operator's own Macs over SSH. There is no multi-host management screen, no cloud dev environments or containers, no remote editing or diffing (for now), and no system extension on the main box.
 - Not cross-platform. macOS only, but avoid needlessly foreclosing a later Windows client.
-- Not multi-user; no team or sharing features. Teammates watch over screen sharing.
+- Not multi-user; no team or sharing features. Teammates watch over screen sharing. *(A paired phone does not change this: one operator, one phone, 2026-12-18.)*
+- **Not a remote-access server** (2026-12-18). The phone link is the only inbound listener: one paired device, one protocol, off by default. No web UI, no API for other clients, no second paired device, no listener on an untrusted network.
 - Not a Claude Code fork. Claudesk wraps the official CLI.
 - **Not an agent-agnostic abstraction layer** (2026-12-01). Other agent CLIs get the core shell. Claudesk does not generalize CC features, hooks or the workflow layer to them.
 - Not an extension ecosystem.
