@@ -1,7 +1,7 @@
 ---
 stage: wbs
 state: complete
-updated: 2026-12-18  # /product-wbs M21: decomposed (6 WPs), none started
+updated: 2026-12-18  # WP1 probes done (GO, outcomes below); WP2 next
 ---
 
 # WBS — Milestone 21: Companion link (a paired phone controls Claudesk directly)
@@ -19,7 +19,7 @@ updated: 2026-12-18  # /product-wbs M21: decomposed (6 WPs), none started
 
 ---
 
-### WP1: Probe — the platform facts the link stands on
+### WP1: Probe — the platform facts the link stands on ✅ DONE 2026-12-18 (GO; see "Probe outcomes")
 **Type:** probe
 **Milestone:** M21
 **Dependencies:** none
@@ -28,12 +28,12 @@ updated: 2026-12-18  # /product-wbs M21: decomposed (6 WPs), none started
 **Timebox:** 1 day
 **Success criterion:** a written verdict per question in this WBS (`### Probe outcomes`), each with its evidence, and any assumption that failed turned into an arch revision (a P8 back-loop) **before** WP2 starts.
 **Tasks:**
-- [ ] 1.1 **Bind + reach:** a throwaway Rust spike (outside the repo, `rustls` + `tokio-rustls` with a pinned verifier) binds on the tailnet `utun` 100.x address and on the Wi-Fi address. A second device connects to each (the operator's phone over Tailscale and on the LAN, or the mini as the client). Record: did the application firewall prompt (firewall on), did a Local Network prompt appear, for an ad-hoc-signed binary and for a Developer-ID-signed one.
-- [ ] 1.2 **Client interop:** a P-256 client certificate from Python's `ssl` and from `openssl s_client -cert/-key` completes the TLS 1.3 handshake against the pinned verifier. The same certificate **without its key** (a mismatched key) and a wrong certificate are refused. This is the stand-in for Android's TLS stack.
-- [ ] 1.3 **Keychain:** a generic-password item written by a Developer-ID-signed build is read back with no prompt, and still with no prompt after re-signing a rebuilt binary with the same identity (the update path). Confirm an ad-hoc build prompts (the reason dev uses a file).
-- [ ] 1.4 **Hidden / locked webview:** with the dev app's window hidden, and with the screen locked, a Rust-emitted event reaches a webview listener, the listener writes a CM6 transaction and a `localStorage` value, and replies by `invoke` within 5 s. (Memory: a hidden dev window gets no rAF; the handler must not need one.)
-- [ ] 1.5 **⌘⇧M:** check it against the macOS system shortcuts and the Services menu on this Mac (an AppKit service binding would take the key before the webview).
-- [ ] 1.6 Write `### Probe outcomes`; on any failed assumption, revise `arch/companion-link.md` first.
+- [x] 1.1 **Bind + reach:** a throwaway Rust spike (outside the repo, `rustls` + `tokio-rustls` with a pinned verifier) binds on the tailnet `utun` 100.x address and on the Wi-Fi address. A second device connects to each (the operator's phone over Tailscale and on the LAN, or the mini as the client). Record: did the application firewall prompt (firewall on), did a Local Network prompt appear, for an ad-hoc-signed binary and for a Developer-ID-signed one.
+- [x] 1.2 **Client interop:** a P-256 client certificate from Python's `ssl` and from `openssl s_client -cert/-key` completes the TLS 1.3 handshake against the pinned verifier. The same certificate **without its key** (a mismatched key) and a wrong certificate are refused. This is the stand-in for Android's TLS stack.
+- [x] 1.3 **Keychain:** a generic-password item written by a Developer-ID-signed build is read back with no prompt, and still with no prompt after re-signing a rebuilt binary with the same identity (the update path). Confirm an ad-hoc build prompts (the reason dev uses a file).
+- [x] 1.4 **Hidden / locked webview:** with the dev app's window hidden, and with the screen locked, a Rust-emitted event reaches a webview listener, the listener writes a CM6 transaction and a `localStorage` value, and replies by `invoke` within 5 s. (Memory: a hidden dev window gets no rAF; the handler must not need one.)
+- [x] 1.5 **⌘⇧M:** check it against the macOS system shortcuts and the Services menu on this Mac (an AppKit service binding would take the key before the webview).
+- [x] 1.6 Write `### Probe outcomes`; on any failed assumption, revise `arch/companion-link.md` first.
 
 **WP1 → WP2 rationale:** every later WP assumes these four facts (a bindable tailnet address with no prompt, Android-compatible P-256 interop, a prompt-free Keychain on the release, an event path that works while hidden). Any one failing changes the design (e.g. a Local Network prompt would add an Info.plist entry and a first-run explanation). Learning that after the module exists would mean a rewrite.
 
@@ -71,7 +71,7 @@ updated: 2026-12-18  # /product-wbs M21: decomposed (6 WPs), none started
 - [ ] 3.4 The per-workspace focus record (`companionFocus`): written by real focus through the existing capture-phase handler that feeds `deriveFocusHalf` (terminal vs Prompt editor), defaults to `terminal`, dropped on workspace close.
 - [ ] 3.5 The publisher: `workspaces` (filmstrip order, names, `agent`, `commands` from the same funnels that render the clear/restore buttons) and `focus` (`panel` from the picker state + the center stage's focus record; `claudesk_active` from the window focus), pushed via `companion_publish` on change, debounced without rAF.
 - [ ] 3.6 Tests: jsdom renders of the sheet's three states and the indicator's presence/absence; the publisher's snapshot through open, close, reorder, rename, a picker open and an agy workspace; `commands` agrees with the rendered buttons (the same funnel, not a copy). Mutation-proven.
-- [ ] 3.7 Live: pair the stand-in from the dev app's QR (decoded from a screenshot, or the URI from the sheet), `watch` tiles + dots through open/close/reorder/rename and a held verify-human status. Then **send the companion inbox reply** (see "The reply" below) if it has not gone yet, so the phone side can build its M5 against a real Claudesk.
+- [ ] 3.7 Live: pair the stand-in from the dev app's QR (decoded from a screenshot, or the URI from the sheet), `watch` tiles + dots through open/close/reorder/rename and a held verify-human status. Then **send the companion inbox reply** (see "The reply" below) if it has not gone yet, so the phone side can build its M5 against a real Claudesk. **Plus (from WP1, deferred by operator decision A, 2026-12-18):** the real phone completes the pinned TLS 1.3 handshake against the dev app (the phone's own TLS stack, Conscrypt/BoringSSL; Phase 1 proved only OpenSSL 3.6 / 4.1 and LibreSSL 3.3).
 
 **WP3 → WP4 rationale:** read-only first (the grilling's order). It closes the phone side's critical-path criterion (tiles = filmstrip) without waiting on the input half, and it proves the bridge's other direction (webview → Rust → phone) before WP4 adds Rust → webview requests.
 
@@ -132,4 +132,11 @@ The operator ruled one reply after arch. It goes once WP1's probes confirm the d
 
 ## Probe outcomes
 
-*(WP1 writes these.)*
+**WP1, 2026-12-18** (feature WIP `m21-wp1-platform-probes`; spike outside the repo; addresses, hosts, identities and fingerprints redacted). **Verdict: GO.** Every assumption in `arch/companion-link.md` §H held; four details changed the arch (revised the same day, §C/§D/§G/§H ⚙️ notes).
+
+- **1.1 Bind + reach — ✅ HOLDS.** A rustls 0.23 TLS 1.3 listener with the pinned verifier binds the tailnet `utun` 100.x address and the default-route Wi-Fi address; `lsof` shows exactly those two sockets (no `*`, no `::`). Reached from a second Mac over the tailnet and over the LAN (the mini shares the LAN, so it can be WP5's Wi-Fi client). No Local Network prompt for inbound TCP. ⚠️ The application firewall is **off** on this Mac, so its prompt was not observable; it is keyed to the designated requirement, so the Developer-ID release keeps an approval and dev rebuilds would re-prompt where the firewall is on.
+- **1.2 Client interop — ✅ HOLDS.** A pinned P-256 client certificate completes TLS 1.3 from Python `ssl` (OpenSSL 3.6.3), OpenSSL 4.1.0 and LibreSSL 3.3.6. Refused: no certificate (alert 116), an unpinned certificate (`not pinned`), the pinned certificate signed with another key (`BadSignature` / `DecryptError`). A mutant verifier that skips the TLS 1.3 signature check **accepts** the wrong-key case, so the delegated signature check is the guard (arch §D warning confirmed). The phone's own handshake is **deferred to WP3.7 / WP6** (operator, 2026-12-18): Conscrypt/BoringSSL is the same family as the three stacks proven.
+- **1.3 Keychain — ✅ HOLDS, with one consequence.** A Developer-ID-signed binary writes and reads a generic-password item with no prompt; a changed rebuild re-signed with the same identity (different cdhash, identical designated requirement) reads it with no prompt (the ACL is DR-keyed with a teamid partition). An ad-hoc rebuild is refused (`-25293`, errSecAuthFailed, with interaction disabled), so dev needs the file store, and **any ad-hoc build of the prod identity cannot read the release's item** (arch §C ⚙️).
+- **1.4 Hidden / locked webview — ✅ HOLDS.** A backend-emitted event reaches a webview listener, which writes a CM6 transaction (incl. CJK) and `localStorage` and replies by `invoke`: visible 7 ms; app hidden 2 ms; after 196 s hidden, immediate; with the **screen locked** (confirmed by `ioreg` `CGSSessionScreenIsLocked` before and after), 6 ms. No rAF needed.
+- **1.5 ⌘⇧M — ✅ KEEP (operator decision A).** No system hotkey, user key equivalent, Claudesk chord or CM6 binding. Terminal's text Service "Open man Page in Terminal" is bound to ⌘⇧M, the same class as ⌘⇧A / ⌘⇧F / ⌘⇧L, which Claudesk already ships beside a same-chord Service. WP6 keeps the real-keystroke check with text selected.
+- **Build findings:** `rcgen` 0.14's `KeyPair::generate()` is **P-384**; P-256 needs `generate_for(&PKCS_ECDSA_P256_SHA256)`. `rustls::crypto::ring::default_provider()` is **deprecated since 0.23.48** (no post-quantum); the repo locks 0.23.42. **Operator decision A: keep `ring`**, built in ONE constructor with a scoped `#[allow(deprecated)]` (not `aws-lc-rs`).
