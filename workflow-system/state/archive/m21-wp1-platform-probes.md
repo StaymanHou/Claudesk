@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: M21 WP1 — Probe: the platform facts the link stands on
 
 **Workflow:** feature
-**State:** verify-codify (all phases complete)
+**State:** Completed 2026-12-18
 **Created:** 2026-12-18
 
 ## Problem Statement
@@ -76,8 +76,8 @@ drive_mode: autopilot
     Test scope: full — last phase — `pnpm verify:auto` EXIT=0 in 57s (vitest 4440 passed; cargo 1656 + integration suites passed)
 
 ## Current Node
-- **Path:** Feature > ship
-- **Active scope:** ship
+- **Path:** Feature > finalize (complete)
+- **Active scope:** none (archived)
 - **Blocked:** none
 - **Unvisited:** none (Phase 2 is the last)
 - **Open discoveries:** none
@@ -93,6 +93,24 @@ drive_mode: autopilot
 - **P1.4 Keychain** (`<scratchpad>/m21-probe/kc`, `security-framework` 3, user interaction disabled): Developer-ID-signed `kc-signed` → `write: written`, `read: read ok (21 bytes)`; changed rebuild re-signed with the same identity (cdhash `d0c37b5bdb` → `9622f6086b`) → `read ok` with no prompt; ad-hoc-signed rebuild → `read: ERR code=-25293` (would prompt with interaction allowed). Item deleted; `security find-generic-password -s com.claudesk.probe.m21` → not found.
 - **P1.5 hidden webview** (dev app PID launched by this session; listener via `plugin:event|listen`, CM6 `EditorView` from Vite deps, emit via the MCP bridge's backend `ipc_emit_event`): visible control → handled in 7 ms (doc `visible-1 中文`, `inv: ok:list`); app hidden by PID (System Events `visible of (process whose unix id is <pid>)`, since `plugin:window|hide` is not in the capability set: `core:window:allow-hide`) → `hidden: true`, handled in 2 ms; after **196 s hidden** → handled immediately (done 44 ms before the read-back). The dev app is left hidden with the listener in place for P2.2.
 - **P1.6 ⌘⇧M:** no symbolic hotkey (59 scanned), no `NSUserKeyEquivalents`, not in `chordRegistry.ts` or CM6 default keymaps. **But** Terminal's text Service "Open man Page in Terminal" is bound to ⌘⇧M (and Stickies' "Make Sticky" to ⌘⇧Y). Claudesk already ships ⌘⇧A, ⌘⇧F and ⌘⇧L, which each share a chord with a text Service (man-page index, Spotlight, web search) and work, so ⌘⇧M is in the same, already-accepted class; the real-keystroke check (with text selected) stays in WP6.
+
+## Retrospect
+- **What changed in our understanding:** two library defaults would have bitten WP2 silently: `rcgen` 0.14 generates P-384 by default (the phone's Keystore wants P-256), and rustls deprecated its `ring` provider at 0.23.48. The Keychain ACL is keyed to the designated requirement, so any ad-hoc build of the prod identity is locked out of the release's key, which made "a failed read never regenerates" a necessary rule. And macOS text Services share ⌘⇧ chords with app shortcuts (⌘⇧M with Terminal's man-page service), which Claudesk already lives with for ⌘⇧A/F/L.
+- **Assumptions that held:** every arch §H assumption, where observable: tailnet + Wi-Fi bind with no Local Network prompt; P-256 pinned interop across OpenSSL 3.6/4.1 and LibreSSL 3.3; a prompt-free Keychain read across a re-signed rebuild; a backend event handled by a hidden (196 s) and a locked-screen webview with no rAF.
+- **Assumptions that were wrong:** none in the design. Not observable here: the firewall prompt (the operator's firewall is off) and the Local Network behaviour of a Developer-ID-signed build; both now need an owning WP6 task (review MAJOR).
+- **Approach delta:** the phone's own handshake moved to WP3.7 (operator decision A). Two of my own checks failed silently and were caught: a zsh unquoted-variable false green in an identifier grep (caught by a positive control) and a `str.replace` without an assert that never wrote the WP3.7 line (caught by the verify-self runner; fixed via the shortcut). The review found the arch revisions had not reached the WP2/WP6 task lists.
+
+**Closure notice:** Requester = operator — closure notice for self-record. M21 WP1 has shipped: the platform facts the companion link depends on are proven on this Mac (pinned mTLS over the tailnet and Wi-Fi, Keychain on a signed build, webview delivery while hidden or locked), and the architecture is revised for four findings. Read `wbs.md` → "Probe outcomes" and the ⚙️ WP1 notes in `arch/companion-link.md`.
+
+## Code-Quality Review
+
+Review of `7aaa9d3` (fresh `code-quality-reviewer`, 2026-12-18): **0 CRITICAL, 3 MAJOR, 4 MINOR**, all auto-backlogged per drive_mode=autopilot to `workflow-system/state/backlog-quality-findings.md` → `# m21-wp1-platform-probes — 2026-12-18` (pointer in `backlog.md`).
+
+- **Strengths:** evidence traceable end to end (numbers agree across WBS / arch / WIP); the mutant proves the signature delegation is the guard; the Keychain no-regenerate rule is the right defensive default; public-repo hygiene holds (incl. the caught zsh false green); operator decisions recorded with reasons and revisit triggers.
+- **MAJOR** — `…ARCH-REVISIONS-NOT-IN-WP2-TASKS` (WP2.1/2.2/2.9 lack P-256-explicit, read-failure-never-regenerates and their tests, the single `ring` constructor); `…KEYSTORE-READ-FAILURE-RECOVERY-UNSPECIFIED` (no retry for a transient failure, no recovery path, no Phone-sheet state); `…UNOBSERVED-CONDITIONS-HAVE-NO-OWNING-TASK` (firewall-on prompt, signed-build Local Network, ⌘⇧M with text selected not in WP6's tasks; "all four HOLD" overstates).
+- **MINOR** — research.md risk labels stale; `###` vs `##` in two WBS plan lines; the §G ⌘⇧M note vs "checked free"; the keep-`ring` rationale omits the LAN path.
+- **Assessment (reviewer):** a well-run probe; the debt is in the handoff — fold the WBS/§G updates in before WP2 starts.
+- **If you disagree:** mark a line `[DISMISSED]` here before finalize archives this file.
 
 ## Discoveries
 <!-- Format: [SURFACED-<date>] <target node> — <summary>

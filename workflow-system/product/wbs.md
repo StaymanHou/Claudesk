@@ -1,7 +1,7 @@
 ---
 stage: wbs
 state: complete
-updated: 2026-12-18  # WP1 probes done (GO, outcomes below); WP2 next
+updated: 2026-12-18  # WP1 shipped (7aaa9d3, GO); WP2 next — fold the 3 WP1 review MAJORs in first
 ---
 
 # WBS — Milestone 21: Companion link (a paired phone controls Claudesk directly)
@@ -19,7 +19,7 @@ updated: 2026-12-18  # WP1 probes done (GO, outcomes below); WP2 next
 
 ---
 
-### WP1: Probe — the platform facts the link stands on ✅ DONE 2026-12-18 (GO; see "Probe outcomes")
+### WP1: Probe — the platform facts the link stands on ✅ SHIPPED 2026-12-18 (commit 7aaa9d3; GO, see "Probe outcomes")
 **Type:** probe
 **Milestone:** M21
 **Dependencies:** none

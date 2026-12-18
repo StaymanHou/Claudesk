@@ -76,6 +76,7 @@
 - [F-b dev profile](dev-profile-for-f-b-verification.md) — Use `~/.config/claude-original-dev`, never real profiles.
 - [Debug bundle origin](debug-bundle-verifies-bundled-origin.md) — `tauri build --debug --bundles app` + `open` verifies `tauri://localhost`.
 - [Hidden dev window: no rAF](hidden-dev-window-blocks-raf-and-term-spawn.md) — Right-panel terminal never spawns, screenshots stale; write into the real xterm `Terminal` via its fiber; relaunch → bridge stop+start.
+- [Hidden/locked dev app](verify-dev-app-hidden-or-locked.md) — Hide by PID (window.hide not permitted), detect lock via `ioreg` CGSSessionScreenIsLocked, bridge-registered listener; events land hidden and locked.
 - [Installed-build checks](installed-build-verify-deferred-to-release.md) — Installed-`.app` and native-window checks wait for the `/release` gate.
 - [Run CLI captures yourself](verify-human-agent-runs-cli-captures.md) — Ask the operator only for judgment calls.
 - [TCC granted, still flaky](macos-tcc-permissions-granted.md) — `screencapture` can fail a session; use the bridge screenshot.
@@ -132,6 +133,7 @@
 - [Command removal sweep](tauri-command-removal-needs-invoke-sweep.md) — Sweep frontend `invoke()` calls, then smoke-launch.
 - [PiP AppKit gotchas](tauri-nspanel-pip-gotchas.md) — Four, each found via a live crash.
 - [⌘⇧digit reserved](cmd-shift-digit-reserved-for-filmstrip.md) — For workspace/filmstrip switching.
+- [⌘⇧ chords vs Services](macos-services-share-cmd-shift-chords.md) — `pbs -dump` shows text Services' chords (⌘⇧M/A/F/L/Y); plists miss them; sharing one is an accepted class.
 - [No CM6 Compartment by analogy](cm6-dont-copy-compartment-by-analogy.md) — Check the case needs live reconfigure first.
 
 ## Toolchain & environment traps

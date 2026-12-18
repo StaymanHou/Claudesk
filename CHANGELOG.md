@@ -3,6 +3,8 @@
 ## 2026-12-18
 
 - **Task closed:** The filmstrip draws a thin vertical divider between tile 5 and tile 6 once a 6th workspace is open, in both expanded and collapsed modes and fixed to the slot through drag-reordering, so it reads like Claudesk Companion's two rows of tiles (⌘⇧1–5 | ⌘⇧6–9).
+- **Feature shipped:** M21 WP1 proved the platform facts the companion link stands on (a pinned mutual-TLS listener on the tailnet and Wi-Fi addresses with no OS prompt, P-256 client interop, a prompt-free Keychain key on a signed build, webview delivery while hidden or locked) and revised the link's architecture for four findings (explicit P-256, keep `ring` in one constructor, a failed Keychain read never regenerates the key, ⌘⇧M kept beside Terminal's man-page Service).
+- **Milestone:** WP1: Probe — the platform facts the link stands on
 
 ## 2026-12-15
 

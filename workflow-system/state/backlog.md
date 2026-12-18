@@ -733,3 +733,12 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Suggested action:** Move the disable to the line the rule reports on (or use a block `eslint-disable`/`enable` pair around the dep array), then confirm `pnpm lint` prints 0 problems. Consider `--max-warnings 0` on `lint` so a new warning fails the gate.
 - **Priority:** low
 - **Status:** pending
+
+## Code-quality findings — m21-wp1-platform-probes (2026-12-18)
+
+- **Pointer:** **3 MAJOR + 4 MINOR** from the review of `7aaa9d3` (0 CRITICAL): the WP1 arch revisions are not yet in the WP2 task list (P-256 explicit, read-failure-never-regenerates, their tests, the single `ring` constructor); the key-store read-failure rule lacks retry/recovery/UI; WP1's unobserved conditions (firewall-on prompt, signed-build Local Network, ⌘⇧M with text selected) have no owning WP6 task; plus 4 doc nits.
+
+  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m21-wp1-platform-probes — 2026-12-18`.
+- **Priority:** medium (3 MAJOR) / low (4 MINOR)
+- **Status:** pending
+- **Pickup shape:** fold the 3 MAJORs into the WBS/arch **before WP2's `/feature-plan`** (doc edits to `wbs.md` WP2/WP3/WP6 and `arch/companion-link.md` §C/§G); the MINORs ride along.
