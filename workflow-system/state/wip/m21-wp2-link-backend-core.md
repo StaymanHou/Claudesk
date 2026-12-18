@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: M21 WP2 — companion link backend core (keys, pinned verifier, pairing, tailnet listener, read side)
 
 **Workflow:** feature
-**State:** plan (complete)
+**State:** verify-codify (phase 1 complete)
 **Created:** 2026-12-18
 **Entry:** spec (complex feature — new data file `link.json`, new Tauri commands, a new inbound network listener)
 
@@ -82,9 +82,11 @@ Design authority: `workflow-system/product/arch/companion-link.md` §B (tailnet 
 
 ## Work Tree
 
+**Phase 1 build notes (2026-12-18):** 26 tests in `companion_link::` (identity, `link.json`, KeyStore read outcomes/rotation, P-256, 8 loopback-TLS verifier cases). 10 mutants (verifier any-cert, unchecked TLS 1.3 signature, P-384 key, presence-only pin compare, optional client auth, TLS 1.2 allowed, unreadable-regenerates, refused-delete-not-advancing, unknown-version accepted, file read error as not-found) each KILLED by its named test, landed in executable code, restored by byte compare. The loopback helper distinguishes a refused handshake from one that completed without a client certificate (else the optional-client-auth mutant was equivalent). Un-wired Phase 1 items carry per-item `#[allow(dead_code)]` + a comment naming Phase 3, the repo's rule (`workflow_install/mod.rs`: never a module-wide allow); Phase 3 has an outcome that retires them. Crate set: only `rcgen` + `qrcodegen` (and rcgen's lock-only optional deps, not built) added; no `aws-lc`.
+
 **Plan notes (2026-12-18):** wbs.md already in context (loaded by feature-spec). The backlog has no `high` item in this area; the only high item is the upstream mccc half of the deleted-export gate. No third-party service: the crates were proven by WP1 (the completed probe WP). Each phase lands green under `pnpm verify:auto`. Phases 1–2 are pure Rust plus `cargo test` over real TLS on loopback; Phase 3 wires the app and runs the live check.
 
-- [ ] Phase 1: Security core: `link.json`, `KeyStore`, certificate, pinned verifier  <!-- status: in-progress -->
+- [x] Phase 1: Security core: `link.json`, `KeyStore`, certificate, pinned verifier  <!-- status: done -->
   **Observable outcomes:**
   - CLI: `cargo test --manifest-path src-tauri/Cargo.toml companion_link::` exits 0, and the run lists (by name) tests for: P-256 curve of the generated certificate; `link.json` tolerant read (corrupt → off+unpaired with a reason; unknown version → same; absent `key_generation` → 0); atomic write round-trip; KeyStore `Unreadable` leaves the item byte-identical; delete-refused rotation advances `key_generation` and the next key is written under `link-key-<n>`; identity → impl/port selection (prod → Keychain/47823, dev → file/47824).
   - CLI: loopback TLS tests (real `tokio-rustls` server with `PinnedClientVerifier`, client from `rustls`) list by name and pass: no client cert → handshake refused; unpinned cert → refused; pinned cert with a CertificateVerify from another key → refused; pinned cert with its key → accepted; TLS 1.2-only client → refused; pairing-mode verifier admits an unpinned cert and reports its fingerprint.
@@ -92,18 +94,33 @@ Design authority: `workflow-system/product/arch/companion-link.md` §B (tailnet 
   - CLI: `pnpm verify:auto` exits 0.
   **Alignment questions:**
   - none
-  - [ ] P1.1 Cargo: make `rustls` (`ring` feature, no default aws-lc), `tokio-rustls`, `security-framework`, `subtle`, `getrandom`, `data-encoding`, `sha2` direct; add `rcgen` 0.14 (ring backend) and `qrcodegen`. Check `Cargo.lock` adds only `rcgen`/`qrcodegen` (+ their own deps) and no second crypto backend (`aws-lc-*`).  <!-- status: NOT-STARTED -->
-  - [ ] P1.2 `companion_link/mod.rs` skeleton (`tls`, `pairing`, `store`, `net`, `server`, `protocol`, `identity`, `error` via `thiserror`); `identity`: prod/dev from the identifier via `hook_install`'s `is_dev_identity` (default port, KeyStore impl, `hello.identity`).  <!-- status: NOT-STARTED -->
-  - [ ] P1.3 `store`: `LinkFile` serde (`enabled`, `port`, `key_generation`, `phone`, `trusted_networks`, `version`), tolerant read returning `(LinkFile, Option<ResetReason>)`, atomic write (temp + rename, `0600`).  <!-- status: NOT-STARTED -->
-  - [ ] P1.4 `store::KeyStore` trait (`read`, `write`, `delete` → `Found/NotFound/Unreadable{code}` / `Ok/Refused{code}`), `KeychainKeyStore` (generic password, service `<identifier>.companion-link`, account `link-key-<generation>`, interaction disabled) and `FileKeyStore` (`0600`, file name by generation); `rotate()` = delete-or-advance. A `FakeKeyStore` for tests.  <!-- status: NOT-STARTED -->
-  - [ ] P1.5 `tls`: `generate_identity()` via `generate_for(&PKCS_ECDSA_P256_SHA256)` (CN `Claudesk <identity>`, returns cert DER + PKCS#8 key + SHA-256 fp); `provider()` the ONE `#[allow(deprecated)]` ring constructor with the decision-A comment; `PinnedClientVerifier` (mode `Strict { pin } | Pairing { pin: Option }`, constant-time compare via `subtle`, delegated TLS 1.3 signature check, TLS 1.3 only, mandatory auth, empty root hints), recording the presented fingerprint for the server.  <!-- status: NOT-STARTED -->
-  - [ ] P1.6 Tests for everything in the outcomes, over real TLS on loopback for the verifier cases; mutation-prove each.  <!-- status: NOT-STARTED -->
-  - [ ] verify-auto  <!-- status: NOT-STARTED -->
-  - [ ] verify-self  <!-- status: NOT-STARTED -->
-  - [ ] verify-human  <!-- status: NOT-STARTED -->
-  - [ ] verify-codify  <!-- status: NOT-STARTED -->
+  - [x] P1.1 Cargo: make `rustls` (`ring` feature, no default aws-lc), `tokio-rustls`, `security-framework`, `subtle`, `getrandom`, `data-encoding`, `sha2` direct; add `rcgen` 0.14 (ring backend) and `qrcodegen`. Check `Cargo.lock` adds only `rcgen`/`qrcodegen` (+ their own deps) and no second crypto backend (`aws-lc-*`).  <!-- status: done -->
+  - [x] P1.2 `companion_link/mod.rs` skeleton (`tls`, `pairing`, `store`, `net`, `server`, `protocol`, `identity`, `error` via `thiserror`); `identity`: prod/dev from the identifier via `hook_install`'s `is_dev_identity` (default port, KeyStore impl, `hello.identity`).  <!-- status: done -->
+  - [x] P1.3 `store`: `LinkFile` serde (`enabled`, `port`, `key_generation`, `phone`, `trusted_networks`, `version`), tolerant read returning `(LinkFile, Option<ResetReason>)`, atomic write (temp + rename, `0600`).  <!-- status: done -->
+  - [x] P1.4 `store::KeyStore` trait (`read`, `write`, `delete` → `Found/NotFound/Unreadable{code}` / `Ok/Refused{code}`), `KeychainKeyStore` (generic password, service `<identifier>.companion-link`, account `link-key-<generation>`, interaction disabled) and `FileKeyStore` (`0600`, file name by generation); `rotate()` = delete-or-advance. A `FakeKeyStore` for tests.  <!-- status: done -->
+  - [x] P1.5 `tls`: `generate_identity()` via `generate_for(&PKCS_ECDSA_P256_SHA256)` (CN `Claudesk <identity>`, returns cert DER + PKCS#8 key + SHA-256 fp); `provider()` the ONE `#[allow(deprecated)]` ring constructor with the decision-A comment; `PinnedClientVerifier` (mode `Strict { pin } | Pairing { pin: Option }`, constant-time compare via `subtle`, delegated TLS 1.3 signature check, TLS 1.3 only, mandatory auth, empty root hints), recording the presented fingerprint for the server.  <!-- status: done -->
+  - [x] P1.6 Tests for everything in the outcomes, over real TLS on loopback for the verifier cases; mutation-prove each.  <!-- status: done -->
+  - [x] verify-auto  <!-- status: done -->
+    — evidence: `pnpm verify:auto` → EXIT=0 (65 s): eslint 0 errors (1 pre-existing warning, `XtermPane.tsx`, untouched); prettier, `tsc`, `check:link` green; vitest `Tests 4440 passed (4440)`; `cargo fmt --check` + `cargo clippy --all-targets -D warnings` green; `cargo test` 1755 passed, 0 failed, incl. the 26 `companion_link::` tests.
+    — evidence: the 10 Phase 1 mutants KILLED (build notes above), `mutate.py` with byte-exact restore.
+  - [x] verify-self  <!-- status: done -->
+    - [x] O1 26 `companion_link::` tests, bodies read against the outcome — evidence: `cargo test … companion_link::` → EXIT=0, "26 passed; 0 failed" (limit: `link-key-<n>` proven via `account_name` + the fake store, not a real Keychain account; see the Discoveries note)
+    - [x] O2 8 loopback-TLS verifier cases, verdict from the server-side accept — evidence: same run, all 8 `tls::tests` ok
+    - [x] O3 10 mutants KILLED, landed in code, files byte-identical after (`shasum -c` 4× OK, `git diff --stat` unchanged) — evidence: `mutate.py … p1_mutants.json` → "ALL KILLED" (M3 and M7 each also redden one sibling test, by construction)
+    - [x] O4 `pnpm verify:auto` re-run — evidence: EXIT=0 (62 s), vitest 4440 passed, cargo 1755 passed / 0 failed
+    No integration boundary: the phase adds an isolated new module (`lib.rs` gains only its `mod` line).
+  - [x] verify-human  <!-- status: done --> — zero admissible leaves (F11)
+  - [x] verify-codify  <!-- status: done -->
+    Test scope: full — suite not long (`runtimes.md` `pnpm verify:auto` Last 65s)
+    — evidence: added `pinned_phone_stays_pinned_while_pairing_is_open` (the paired phone is not demoted to a pairing-only connection while the sheet is open), KILLED by the pairing-before-pin order-swap mutant; every other verified behaviour already had a mutation-proven test (no duplicates). `pnpm verify:auto` → EXIT=0 (64 s), vitest 4440 passed, cargo 1756 passed / 0 failed.
 
-- [ ] Phase 2: Pairing, protocol, server, tailnet listener lifecycle  <!-- status: NOT-STARTED; depends on Phase 1 -->
+- [ ] Phase 2: Pairing, protocol, server, tailnet listener lifecycle  <!-- status: in-progress -->
+  **Relevance check (before Phase 2):**
+  - Requester still needs this: yes — the phone side adopted all 11 protocol deltas and is building its pairing WP against this listener (message 2026-12-18).
+  - Requirements unchanged: yes — one addition, `hello.lan` (delta 12), lands at WP5 with the Wi-Fi listener; Phase 2's `hello` omits it. The phone side relies on in-order request handling (P2.3 already requires it).
+  - Solution still feasible: yes — Phase 1's verifier, pin policy and loopback harness are the substrate P2.3 builds on.
+  - No superior alternative discovered: yes.
+  **Verdict:** proceed
   **Observable outcomes:**
   - CLI: `cargo test … companion_link::` lists and passes (real TLS on loopback, an in-test server on an ephemeral `127.0.0.1` port): wrong code → `result{ok:false}` + close, and the same code then refused (consumed); expired code (injected clock) → refused; reused code after a successful pair → refused; non-`pair` first message on a pairing connection → close; no `pair` within 10 s (injected short deadline) → close; right code → pending confirm, confirm → `result{ok:true}` then `hello` on the same connection with the fingerprint pinned in the written `link.json`; cancel → `pairing_declined`; a second authenticated connection → the first is closed; a 64 KiB + 1 line → close; an unsupported request → `result{ok:false,error:{code:"bad_request"}}`; ping → pong; 25 s silence (injected) → drop; `unpair{}` → `result` then close, pin gone and key rotated.
   - CLI: listener-lifecycle tests: the bind decision (`enabled ∧ (paired ∨ pairing) ∧ key readable`) as a table test, including `Unreadable` → nothing bound; the tailnet finder picks only a `100.64.0.0/10` address on a `utun*` name from captured `getifaddrs`-shaped input (placeholder addresses) and never returns `0.0.0.0`/`::`; a taken port → a plain-words error naming the port.
@@ -126,6 +143,7 @@ Design authority: `workflow-system/product/arch/companion-link.md` §B (tailnet 
   - CLI: `cargo test` lists and passes: `hello` carries `protocol:1`, `claudesk_version`, `identity`; on connect the phone receives `status` for every row of `workspace_status_snapshot` and the last published `workspaces` + `focus`; a `WorkspaceStatusUpdate` fed through the Rust-side `STATUS_EVENT` subscriber arrives as `status{display_state}` using the `display_state` funnel (a held verify-human overlay → `awaiting_input`); `companion_publish` forwards to the live connection and replaces the stored copy; the **secrets-out-of-logs** test drives a pairing, a publish and a status burst through the real server with stderr captured and finds no address, fingerprint, code, label or workspace name in it (with a positive control proving the capture sees a planted line).
   - CLI: `cargo test --test sync_commands_do_not_block` exits 0 with every new `companion_*` command classified (sync ones scanned; async ones in `ASYNC_COMMANDS` with a reason).
   - CLI (state-changing, dev identity only): with `pnpm tauri:dev` running, `lsof -nP -iTCP -sTCP:LISTEN -a -p <dev PID>` shows **no** companion socket at launch; after `companion_set_enabled(true)` + `companion_pairing_open` (invoked via the tauri MCP bridge), exactly one listener on the tailnet address port 47824; `python3 tooling/companion-client/client.py pair '<uri>'` then `companion_pairing_confirm` → the client prints `result ok` and `hello` with `identity: "dev"`; `client.py watch` prints a `workspaces` snapshot after a hand-driven `companion_publish`, and a `status` line when a scratch workspace's status changes; after `companion_set_enabled(false)`, `lsof` shows no companion socket. The dev `link.json` + dev key file are removed afterwards (declared state change, dev app-data only).
+  - CLI: no `#[allow(dead_code)]` remains under `src-tauri/src/companion_link/` (`grep -rc` = 0 per file) and `cargo clippy --all-targets -- -D warnings` is green: every Phase 1/2 item has a production caller once the link is wired, or is deleted. `cargo test --test stale_dead_code_allows -- --ignored` exits 0.
   - CLI: `pnpm verify:auto` exits 0.
   **Alignment questions:**
   - "Unsupported requests answer `bad_request` 'not supported yet' until WP4" (spec assumption) in action: the stand-in sends `deliver_text` and prints the reply. Now that you see it, still what you want?
@@ -140,10 +158,10 @@ Design authority: `workflow-system/product/arch/companion-link.md` §B (tailnet 
   - [ ] verify-codify  <!-- status: NOT-STARTED -->
 
 ## Current Node
-- **Path:** Feature > Phase 1 > P1.1
-- **Active scope:** P1.1 (first task)
+- **Path:** Feature > Phase 2 > P2.1
+- **Active scope:** P2.1 (pairing)
 - **Blocked:** none
-- **Unvisited:** Phase 2, Phase 3, ship, review-quality, finalize
+- **Unvisited:** Phase 3, ship, review-quality, finalize
 - **Open discoveries:** none
 
 ## Discoveries

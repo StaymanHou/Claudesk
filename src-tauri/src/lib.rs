@@ -8,6 +8,8 @@ mod app_menu;
 // The one hop from an `async` command onto a blocking worker (`on_blocking_worker`).
 mod blocking;
 mod cc_session;
+// M21: the paired phone's pinned mutual-TLS link (arch `companion-link.md`).
+mod companion_link;
 // M18 WP2.5: write-only macOS clipboard (`pbcopy`), the sink of the terminal's OSC 52 handler.
 mod clipboard;
 mod config_store;
