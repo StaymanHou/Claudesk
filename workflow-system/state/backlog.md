@@ -734,6 +734,16 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Priority:** low
 - **Status:** pending
 
+## SURFACE-2026-12-18-PIP-STUCK-ON-ONE-DESKTOP
+- **Source:** operator report (2026-12-18, during M21 WP1)
+- **Target level:** task (or incident if it is a regression with a known start)
+- **Type:** bug
+- **Summary:** The PiP panel appears only on desktop 1 and is not visible after switching to desktop 3/4, **with PiP mode set to On** (not only Auto), so Auto's focus logic is ruled out; the fault is at the panel/macOS level.
+- **Context:** The panel is still built with `CollectionBehavior::can_join_all_spaces().full_screen_auxiliary().stationary()` (`pip/commands.rs`, unchanged since July); `tauri` 2.11.2 and `tauri-nspanel` `a3122e8` are identical across v0.10.1–v0.11.3. This Mac: one display, 4 normal Spaces, no Dock "Assign To" binding (`com.apple.spaces` `app-bindings` empty), macOS 27.2.1 installed 2026-11-11, installed Claudesk 0.11.3. Operator says "now", so it once worked; when it stopped is unknown.
+- **Suggested action:** Next session: reproduce in the dev app (by PID, the dev identity's own PiP); read the live NSPanel's `collectionBehavior` and `level` after build/show (maybe something resets it: `order_front_regardless`, a later `set_level`, a WebKit process restart rebuilding the panel, or `pip_move`'s frame calls); compare to macOS 27 behaviour for a non-activating panel joining all Spaces (re-apply the behaviour after show? `NSWindowCollectionBehaviorCanJoinAllSpaces` vs `MoveToActiveSpace`); bisect against an older installed release if needed.
+- **Priority:** medium-high
+- **Status:** pending
+
 ## Code-quality findings — m21-wp1-platform-probes (2026-12-18)
 
 - **Pointer:** **3 MAJOR + 4 MINOR** from the review of `7aaa9d3` (0 CRITICAL): the WP1 arch revisions are not yet in the WP2 task list (P-256 explicit, read-failure-never-regenerates, their tests, the single `ring` constructor); the key-store read-failure rule lacks retry/recovery/UI; WP1's unobserved conditions (firewall-on prompt, signed-build Local Network, ⌘⇧M with text selected) have no owning WP6 task; plus 4 doc nits.
@@ -742,3 +752,6 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Priority:** medium (3 MAJOR) / low (4 MINOR)
 - **Status:** pending
 - **Pickup shape:** fold the 3 MAJORs into the WBS/arch **before WP2's `/feature-plan`** (doc edits to `wbs.md` WP2/WP3/WP6 and `arch/companion-link.md` §C/§G); the MINORs ride along.
+
+## Session Handoff — 2026-12-18 14:51
+Handed off. See `workflow-system/state/.session.md` to restore.
