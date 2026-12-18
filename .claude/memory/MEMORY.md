@@ -16,6 +16,7 @@
 - [projects.json re-sorted](projects-json-resorted-on-every-launch.md) — Every launch rewrites it; compare row sets, never a shasum across a launch.
 - [Live app may run a mutant](live-dev-app-may-run-a-mutant.md) — `tauri:dev` rebuilds from a Rust mutant; check PID start + binary mtime.
 - [Equivalent mutant](behavioral-test-can-still-be-an-equivalent-mutant.md) — Both paths give identical observables; find the discriminating input.
+- [Closed vs silent](closed-vs-silent-connection-assertion.md) — A close assertion must tell EOF from a read timeout; "no message" for both passes when nothing closes.
 - [Kill before the fork](signal-test-kill-can-land-before-the-fork.md) — A kill on the sentinel line can precede the child: delay it inside the step; zsh resets an ignored trap in `( … )`.
 - [React 19 unmount setState silent](react19-unmounted-setstate-is-silent.md) — A console.error spy is a false green; assert no work starts after unmount.
 - [React Compiler between hooks](react-compiler-skips-on-computation-between-hooks.md) — A plain `const` between hook calls skips the whole component; errors blame unrelated callbacks.

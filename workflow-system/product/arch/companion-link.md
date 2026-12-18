@@ -1,14 +1,16 @@
 ---
-updated: 2026-12-18  # WP1 review fold-in (§B/§C key read outcomes + reset, §D LAN rationale, §G sheet state, §H verdict); was: WP1 probe revisions
+updated: 2026-12-18  # WP2 as-built (Rust core shipped); was: WP1 review fold-in
 ---
 
 # Companion link: a paired phone (M21)
 
-🛠 **DESIGNED 2026-12-18, not built.** Inputs: `vision.md` → "The direction from here: a paired phone"; `roadmap.md` → Milestone 21; `research.md` (2026-12-18). Source request: `inbox/archive/2026-12-18-claudesk-companion-m5-companion-link.md`. Prior: `guard-the-trust-boundary-not-each-action`.
+🛠 **DESIGNED 2026-12-18; the Rust core is BUILT (WP2, 2026-12-18, `2b0001d`); the UI (WP3), commands (WP4) and Wi-Fi half (WP5) are not.** Inputs: `vision.md` → "The direction from here: a paired phone"; `roadmap.md` → Milestone 21; `research.md` (2026-12-18). Source request: `inbox/archive/2026-12-18-claudesk-companion-m5-companion-link.md`. Prior: `guard-the-trust-boundary-not-each-action`.
 
 **Scope (YAGNI):** one paired phone, one protocol (v1), one listener per address. No Bonjour, no second client kind, no web UI, no API for anything but the phone. Forward-compatible only in that the protocol carries a version and ignores unknown fields.
 
 ## §A. Shape: who owns what
+
+⚙️ **WP2 as-built (2026-12-18).** `src-tauri/src/companion_link/`: `identity` (prod/dev from `is_dev_identity`), `store` (`link.json` + `keystore`: Keychain prod / `0600` file dev, the three read outcomes, delete-or-advance `rotate`), `tls` (the ONE `ring` provider, `PinnedClientVerifier`, `PinPolicy`, `classify_peer`), `pairing`, `protocol`, `server`, `net` (tailnet filter + THE bind decision `should_listen`), `controller` (`LinkController`: the one owner of the state and the listener; the server reaches it through `LinkHooks`), `read_side`, `log` (THE log funnel, guarded by a secrets-out-of-logs test), `commands` (10 sync commands + `install`, called from `.setup()`). Differences from the design text: (1) **`ErrorCode` carries only `bad_request`, `pairing_declined`, `internal`**; WP4 adds the rest of delta 1's vocabulary with their first users. (2) Phone → Claudesk commands other than `ping`/`unpair` answer `bad_request` "This request is not supported by this Claudesk yet." until WP4 (operator-approved at WP2 verify-human). (3) The QR's URI is returned to the webview only under the **dev** identity (`dev_uri`, for the stand-in phone `tooling/companion-client/`); prod returns the SVG alone. (4) The 4th status subscriber is a Rust `app.listen(STATUS_EVENT, …)` (the tray's pattern) whose body is `controller::handle_status_payload`. (5) `tests/companion_link_wiring.rs` pins that `lib.rs` calls `install` and registers every command. The 3 WP2 review MAJORs (persist error cleared, `paired` partial write, connection tasks outliving the listener) are WBS 3.0.
 
 ```mermaid
 flowchart LR

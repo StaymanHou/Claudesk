@@ -15,6 +15,8 @@
 - **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP1-WBS-PROBE-OUTCOMES-HEADING-LEVEL — the two WBS WP1 plan lines now cite `## Probe outcomes`.
 - **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP1-CMD-SHIFT-M-NOTE-CONTRADICTS-CHECKED-FREE — arch §G now says ⌘⇧M is free of app, CM6 and system hotkeys and shares its chord only with a Terminal text Service.
 - **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP1-RING-RATIONALE-OMITS-LAN-PATH — the arch §D keep-`ring` rationale now weighs the trusted-Wi-Fi path, which has no WireGuard layer.
+- **Feature shipped:** M21 WP2 built Claudesk's side of the companion link: an off-by-default, pinned mutual-TLS listener on the tailnet address that a phone pairs with by a one-time code and a confirm on the Mac, then reads every workspace's name, focus and live status from, verified live against the dev build with a stand-in phone.
+- **Milestone:** WP2: Backend core — keys, the pinned verifier, pairing, the listener, the read side
 
 ## 2026-12-15
 

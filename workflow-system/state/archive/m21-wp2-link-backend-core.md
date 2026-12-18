@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: M21 WP2 — companion link backend core (keys, pinned verifier, pairing, tailnet listener, read side)
 
 **Workflow:** feature
-**State:** verify-codify (all phases complete)
+**State:** Completed 2026-12-18 (finalize)
 **Created:** 2026-12-18
 **Entry:** spec (complex feature — new data file `link.json`, new Tauri commands, a new inbound network listener)
 
@@ -197,12 +197,61 @@ Design authority: `workflow-system/product/arch/companion-link.md` §B (tailnet 
     Test scope: full — last phase
     — evidence: added `src-tauri/tests/companion_link_wiring.rs` (the integration boundary, app launch): every `#[tauri::command]` in `companion_link/commands.rs` is in `lib.rs`'s `generate_handler!`, and `lib.rs` CALLS `companion_link::commands::install` (syn-parsed: a comment cannot satisfy it; positive controls for both walks). Mutants: dropping `companion_key_reset` from the handler → only the registration test red; turning the install call into a comment → only the install test red; `lib.rs` restored byte-exact. Every other verified behaviour already had a mutation-proven test. `pnpm verify:auto` → EXIT=0 (68 s), vitest 4440 passed, cargo 1803 passed / 0 failed.
 
+## Ship (2026-12-18)
+- Cleanup: no TODO/FIXME/debug output in the shipped code (the one `eprintln!` is the `log` funnel); working tree clean.
+- Full suite: reused the last-phase codify run (`Test scope: full — last phase`, `pnpm verify:auto` EXIT=0: vitest 4440 passed, cargo 1803 passed / 0 failed); nothing changed after it. Fast checks re-run: `cargo fmt --check` OK, eslint 0 errors (the pre-existing `XtermPane.tsx` warning).
+- Release: committed on `main` (`4998daf` Phase 1, `d83d266` Phase 2, `2b0001d` Phase 3), local only. Pushing is the operator's call (public repo: grep every staged blob for real identifiers first). No `/release`: WP2 ships nothing user-visible until WP3's Phone sheet.
+
 ## Current Node
-- **Path:** Feature > ship
-- **Active scope:** ship
+- **Path:** Feature > finalize (complete)
+- **Active scope:** finalize (review-quality complete: 0 CRITICAL, 3 MAJOR + 6 MINOR auto-backlogged)
 - **Blocked:** none
-- **Unvisited:** review-quality, finalize
+- **Unvisited:** none after finalize
 - **Open discoveries:** none
+
+## Code-Quality Review
+
+## Code-Quality Review — m21-wp2-link-backend-core
+
+### Strengths
+- One named home per security invariant: one `ring` constructor, one bind decision (`net::should_listen`), one key-generation path (`ensure_link_key`, from `NotFound` only), one log sink guarded by a captured-log test.
+- The key store implements arch §C precisely (`Found`/`NotFound`/`Unreadable`, never writes on `Unreadable`, delete-or-advance rotation; `KEYCHAIN_LOCK` because interaction-disable is process-global).
+- TLS/server subtleties handled deliberately: `classify_peer` re-reads policy after the handshake; consume-on-any-attempt + `pairing_open=false` under one lock; `read_line_capped` on its own task (not cancel-safe); secret-free `Debug` impls.
+- Test seams keep security tests on real TLS over loopback; the `Closed | Silent | Msg` helper fixed a real hole.
+- `tests/companion_link_wiring.rs` (syn, call expression required, positive controls) catches the never-installed / never-registered failure the module's own tests cannot.
+
+### Issues
+**CRITICAL**
+- (none)
+
+**MAJOR**
+- [`controller.rs` `persist` vs `apply_bind_decision`] A failed `link.json` write is reported and then cleared in the same call (`last_error = None` on the not-listening branch and after a successful bind). Link off with a failed write shows no error and the link comes back on at next launch; same for a failed unpair write. Violates `a-silent-non-action-must-not-read-as-done` on the link's off switch. Keep persist errors in their own field, or never clear an error the bind decision did not set.
+- [`controller.rs` `CtrlHooks::paired`] `st.link.phone` is set before `write_link_file`; a failed write returns `Err` with the phone still in memory and no pin. The phone is told `internal`, the sheet shows it paired, and any later `persist` writes it to disk, so the next launch pins a pairing reported as failed. Build the new `LinkFile` on a copy, write, then commit to `st` and `set_pin`.
+- [`server.rs` `accept_loop`/`handle_connection`; `controller.rs` `stop_listener`] Per-connection tasks outlive the listener. Link off aborts the accept loop and closes the live connection, but a handshake already in flight reaches `authenticated()` → `install_live()` with the link off and nothing bound, and its ping loop keeps it up. "Off means off" holds for sockets, not sessions; at WP4 that session can type. Fix: an `active`/generation flag `authenticated` checks before `install_live`, or a `JoinSet` that `stop_listener` aborts.
+
+**MINOR**
+- [`controller.rs` "already listening" check] `self.opts.port_override == Some(0)` is a test-only branch in production logic; store the requested port on `Running` and compare that.
+- [`controller.rs` `ensure_key` `WriteFailed`] resets to `NotFound`, so every 5 s tick regenerates a P-256 key and retries the Keychain write; arch §C limits non-transient retries to operator actions.
+- [`controller.rs` `pairing_open`] opens the pairing window even when no listener is bound and returns `Err`; if the tailnet address appears within 120 s the tick binds a listener admitting unpinned certs for an unseen code. Harmless (128-bit code) but pointless; open the window only once `listen_addr` is `Some`.
+- [`server.rs` outbound channel + `write_msg`] unbounded channel, no write deadline: a peer that stops reading blocks the `select!` inside a branch (close and silence-drop can't fire) and queues grow. `timeout` around `write_msg`, or a bounded channel that drops the connection when full.
+- [`protocol.rs` `pair` parse] `phone_label` has no length cap beyond 64 KiB; it lands in `link.json` and the sheet. Truncate/reject at ~64 chars.
+- [`Cargo.toml` `rustls`] enables `tls12` under a "TLS 1.3 only" comment; say why (feature unification) or drop it.
+
+### Assessment
+A well-built module that leaves the codebase better: organized by arch section, each invariant behind one named function, comments that cite the WP1 finding or arch paragraph. The security core reads correct and is tested over real TLS. The real risks sit in the controller's lifecycle/error edges (lost persist errors, a partial pairing write, connection tasks not bound to the listener): none exploitable by an unpaired device, but two weaken the operator's off switch and pairing record, and all are cheap to fix before WP4 gives the live connection keyboard power. `controller.rs` is ~1,415 lines, ~800 of them tests.
+
+### If you disagree
+Operator: mark a finding `[DISMISSED]` here before `feature-finalize` archives the WIP.
+
+**Disposition (autopilot, 2026-12-18):** 3 MAJOR + 6 MINOR auto-backlogged to `backlog-quality-findings.md` → `# m21-wp2-link-backend-core — 2026-12-18`; pointer in `backlog.md`. Pickup: the 3 MAJORs before WP4 (ideally WP3's first task).
 
 ## Discoveries
 - [SURFACED-2026-12-18] feature-spec — design-priors.md exceeds size guard (448 lines); read its headings only (the four priors that govern WP2 are already applied in wbs.md and the arch).
+
+## Retrospect
+- **What changed in our understanding:** (1) The test helper's `None`-on-EOF-or-silence made every "the connection was closed" assertion pass on an open-but-quiet connection; only a mutant that forgot to close exposed it. A close assertion must tell CLOSED from SILENT. (2) `sync_commands_do_not_block` resolves calls by final name, so generic method names (`mutate`, `evaluate`, `start`) in a new module are pulled into unrelated commands' graphs; passing a future as a plain `spawn` argument is walked, an `async move` block is the boundary. (3) Dead code in a module wired only at its last phase needs per-item allows (the repo's rule); removing them all at wiring time surfaced real dead items (5 WP4-only error codes, two unused loggers, a never-read field), which were deleted, not re-allowed.
+- **Assumptions that held:** the arch's design needed no change to build (the verifier, pairing bootstrap, three key-read outcomes and the bind decision all went in as written); WP1's facts held live (no prompt on bind or inbound TCP on the tailnet, P-256 interop with Python `ssl`); the tray's Rust-side `listen` pattern carried the status stream with no broadcaster change.
+- **Assumptions that were wrong:** that 62 green tests meant the closes were proven (4 of 16 mutants survived the first run, 2 of them real holes); that the bridge's `ipc_execute_command` could call app commands (it serves its own plugin only; `__TAURI_INTERNALS__.invoke` from `webview_execute_js`, fire-and-forget, did).
+- **Approach delta:** the plan was followed in three phases. Additions: a `log` funnel module (so the secrets guard captures real output), `tests/companion_link_wiring.rs` (the launch boundary, found missing at codify), and the phone side's `hello.lan` ask recorded as arch delta 12 for WP5. The review found 3 MAJOR lifecycle/error-edge issues the tests did not reach; they are WP3 task 3.0.
+
+**Feature complete:** Requester = operator — closure notice for self-record. M21 WP2 shipped: Claudesk's Rust core for the companion link (off by default; a pinned mutual-TLS listener on the tailnet only while on and paired or pairing; one-time-code pairing with a Mac-side confirm; the read side streaming `hello` / `workspaces` / `focus` / `status`). Verified live on `pnpm tauri:dev` with the stand-in phone `tooling/companion-client/` (pair, watch, link off → nothing listens).

@@ -497,3 +497,86 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Suggested action:** a tiny `<DriveModeOptions />` (and `<ProfileOptions />`) component the three surfaces render inside their own `<select>`.
 - **Priority:** low
 - **Status:** pending
+
+# m21-wp2-link-backend-core — 2026-12-18
+
+## SURFACE-2026-12-18-QUALITY-WP2-PERSIST-ERROR-CLEARED-BY-BIND-DECISION
+- **Source:** feature-review-quality (M21 WP2, MAJOR)
+- **Type:** gap
+- **Summary:** `LinkController::persist` records a failed `link.json` write in `last_error`, then `apply_bind_decision` clears it in the same call (not-listening branch and after a successful bind).
+- **Context:** Link off with a failed write shows no error and the link is back on at next launch (file still `enabled: true`); same for a failed unpair. The off switch fails silently (`a-silent-non-action-must-not-read-as-done`).
+- **Suggested action:** Keep persist errors in their own field (shown by the sheet), or let `apply_bind_decision` clear only errors it set; a test with an unwritable app-data dir.
+- **Priority:** medium
+- **Status:** pending
+
+## SURFACE-2026-12-18-QUALITY-WP2-PAIRED-HOOK-PARTIAL-WRITE
+- **Source:** feature-review-quality (M21 WP2, MAJOR)
+- **Type:** gap
+- **Summary:** `CtrlHooks::paired` sets `st.link.phone` before `write_link_file`; a failed write returns `Err` with the phone still in memory and no pin installed.
+- **Context:** The phone is told `internal`, the sheet shows it paired, and the next `persist` writes that phone to disk, so the next launch pins a pairing that was reported as failed.
+- **Suggested action:** Build the new `LinkFile` on a copy, write it, then commit to `st` and `set_pin`; a test with a failing write.
+- **Priority:** medium
+- **Status:** pending
+
+## SURFACE-2026-12-18-QUALITY-WP2-CONNECTION-TASKS-OUTLIVE-THE-LISTENER
+- **Source:** feature-review-quality (M21 WP2, MAJOR)
+- **Type:** gap
+- **Summary:** `stop_listener` aborts the accept loop and closes the live connection, but per-connection tasks (`tokio::spawn` in `accept_loop`) are not tracked: a handshake in flight at link-off reaches `authenticated()` → `install_live()` with the link off and nothing bound, and stays up.
+- **Context:** "Off means off" holds for sockets but not sessions; from WP4 that session can send keys and text. Not reachable by an unpaired device (the pin still gates it), but it defeats the operator's off switch.
+- **Suggested action:** An `active`/generation flag on `ServerShared` that `authenticated` checks before `install_live` (and `pairing_connection` before pairing), or a `JoinSet` of connection tasks that `stop_listener` aborts; a test that turns the link off mid-handshake. Fix BEFORE WP4.
+- **Priority:** medium
+- **Status:** pending
+
+## SURFACE-2026-12-18-QUALITY-WP2-PORT-OVERRIDE-ZERO-IN-PRODUCTION-CHECK
+- **Source:** feature-review-quality (M21 WP2, MINOR)
+- **Type:** tech-debt
+- **Summary:** The "already listening" check special-cases `self.opts.port_override == Some(0)`, a test-only branch in production logic.
+- **Context:** Readers must reason about a test seam in the live path.
+- **Suggested action:** Store the requested port on `Running` and compare that.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-18-QUALITY-WP2-KEY-WRITE-FAILURE-RETRIED-EVERY-TICK
+- **Source:** feature-review-quality (M21 WP2, MINOR)
+- **Type:** tech-debt
+- **Summary:** `EnsuredKey::WriteFailed` resets the key state to `NotFound`, so every 5 s tick regenerates a P-256 key and retries the Keychain write.
+- **Context:** Arch §C limits retries of a non-transient key failure to operator actions.
+- **Suggested action:** A `KeyState::WriteFailed` cleared only by `key_retry` / pairing open.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-18-QUALITY-WP2-PAIRING-WINDOW-OPENS-WITHOUT-A-LISTENER
+- **Source:** feature-review-quality (M21 WP2, MINOR)
+- **Type:** tech-debt
+- **Summary:** `pairing_open` opens the pairing window (`policy.pairing_open = true`) even when no listener is bound, then returns `Err`; a tailnet address appearing within 120 s lets the tick bind a listener admitting unpinned certs for a code nobody saw.
+- **Context:** Harmless (128-bit code), but a pointless unpinned window.
+- **Suggested action:** Open the window only once `listen_addr` is `Some`.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-18-QUALITY-WP2-NO-WRITE-DEADLINE-AND-UNBOUNDED-OUTBOUND
+- **Source:** feature-review-quality (M21 WP2, MINOR)
+- **Type:** tech-debt
+- **Summary:** The outbound channel is `unbounded_channel` and `write_msg` has no deadline: a peer that stops reading blocks the session `select!` inside a branch, so neither close nor the silence drop fires, and queued pushes grow.
+- **Context:** A stalled phone holds a session and memory indefinitely.
+- **Suggested action:** A `timeout` around `write_msg` (drop the connection on expiry), or a bounded channel that drops the connection when full.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-18-QUALITY-WP2-PHONE-LABEL-UNBOUNDED
+- **Source:** feature-review-quality (M21 WP2, MINOR)
+- **Type:** tech-debt
+- **Summary:** `phone_label` from `pair` has no cap beyond the 64 KiB line limit; it is written to `link.json` and shown on the Phone sheet.
+- **Context:** A hostile or buggy phone can bloat the settings file and the sheet.
+- **Suggested action:** Truncate or reject at ~64 characters in `parse_line`.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-18-QUALITY-WP2-RUSTLS-TLS12-FEATURE-VS-COMMENT
+- **Source:** feature-review-quality (M21 WP2, MINOR)
+- **Type:** tech-debt
+- **Summary:** `Cargo.toml` enables rustls `tls12` under a comment saying "TLS 1.3 only".
+- **Context:** The manifest contradicts its own comment (the server config is TLS 1.3 only; the feature is needed by the test client's TLS 1.2 refusal case and possibly reqwest's unification).
+- **Suggested action:** Say why in the comment, or move the TLS 1.2 test dependency so the feature can drop.
+- **Priority:** low
+- **Status:** pending
