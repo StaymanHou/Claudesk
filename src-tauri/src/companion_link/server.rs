@@ -78,13 +78,26 @@ struct LiveConn {
     close: Option<oneshot::Sender<()>>,
 }
 
+/// The live connection slot and the listener it may come from, under ONE lock.
+///
+/// ⚠️ `serving` is the epoch of the listener that is up right now (`None` when none is). A
+/// connection carries the epoch of the listener that accepted it, and is installed only while
+/// that epoch is still serving, checked under the same lock [`ServerShared::stop_serving`]
+/// takes. So a handshake still in flight when the link turns off can never become a session
+/// after the stop (WP2 review MAJOR: "off" closed the sockets but not a late session).
+#[derive(Default)]
+struct LiveSlot {
+    serving: Option<u64>,
+    conn: Option<LiveConn>,
+}
+
 /// State shared by the accept loop, every connection task and the controller. Lives as long as
 /// the controller (a listener restart keeps the pairing window and the live connection slot).
 pub struct ServerShared {
     pub policy: Arc<PinPolicy>,
     pairing: Mutex<Option<PairingWindow>>,
     hooks: Arc<dyn LinkHooks>,
-    live: Mutex<Option<LiveConn>>,
+    live: Mutex<LiveSlot>,
     next_id: AtomicU64,
     claudesk_version: String,
     identity: &'static str,
@@ -107,7 +120,7 @@ impl ServerShared {
             policy,
             pairing: Mutex::new(None),
             hooks,
-            live: Mutex::new(None),
+            live: Mutex::new(LiveSlot::default()),
             next_id: AtomicU64::new(1),
             claudesk_version,
             identity,
@@ -171,28 +184,55 @@ impl ServerShared {
 
     // --- the live connection -------------------------------------------------------------
 
-    fn install_live(&self) -> (u64, mpsc::UnboundedReceiver<OutMsg>, oneshot::Receiver<()>) {
+    /// A listener is starting: its epoch, which every connection it accepts carries.
+    pub fn start_serving(&self) -> u64 {
+        let epoch = self.next_id.fetch_add(1, Ordering::Relaxed);
+        lock(&self.live).serving = Some(epoch);
+        epoch
+    }
+
+    /// The listener stopped: no connection it accepted may become (or stay) a session.
+    pub fn stop_serving(&self) {
+        let mut g = lock(&self.live);
+        g.serving = None;
+        if let Some(mut l) = g.conn.take() {
+            if let Some(c) = l.close.take() {
+                let _ = c.send(());
+            }
+        }
+    }
+
+    /// `None` when `epoch`'s listener is no longer serving (the link went off mid-handshake).
+    fn install_live(
+        &self,
+        epoch: u64,
+    ) -> Option<(u64, mpsc::UnboundedReceiver<OutMsg>, oneshot::Receiver<()>)> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::unbounded_channel();
         let (close_tx, close_rx) = oneshot::channel();
-        let old = lock(&self.live).replace(LiveConn {
+        let mut g = lock(&self.live);
+        if g.serving != Some(epoch) {
+            return None;
+        }
+        let old = g.conn.replace(LiveConn {
             id,
             tx,
             close: Some(close_tx),
         });
+        drop(g);
         if let Some(mut old) = old {
             if let Some(c) = old.close.take() {
                 let _ = c.send(());
             }
             log("connection replaced by a newer one");
         }
-        (id, rx, close_rx)
+        Some((id, rx, close_rx))
     }
 
     fn remove_live(&self, id: u64) -> bool {
         let mut g = lock(&self.live);
-        if g.as_ref().map(|l| l.id) == Some(id) {
-            *g = None;
+        if g.conn.as_ref().map(|l| l.id) == Some(id) {
+            g.conn = None;
             true
         } else {
             false
@@ -201,7 +241,7 @@ impl ServerShared {
 
     /// Close the live connection, if any (unpair, link off, listener stop).
     pub fn close_live(&self) {
-        if let Some(mut l) = lock(&self.live).take() {
+        if let Some(mut l) = lock(&self.live).conn.take() {
             if let Some(c) = l.close.take() {
                 let _ = c.send(());
             }
@@ -209,12 +249,13 @@ impl ServerShared {
     }
 
     pub fn connected(&self) -> bool {
-        lock(&self.live).is_some()
+        lock(&self.live).conn.is_some()
     }
 
     /// Send a message to the connected phone. `false` when none is connected.
     pub fn push(&self, msg: OutMsg) -> bool {
         lock(&self.live)
+            .conn
             .as_ref()
             .map(|l| l.tx.send(msg).is_ok())
             .unwrap_or(false)
@@ -230,8 +271,14 @@ pub struct PairingView {
     pub expires_at: std::time::Instant,
 }
 
-/// Accept connections until the task is aborted (listener stop).
-pub async fn accept_loop(listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<ServerShared>) {
+/// Accept connections until the task is aborted (listener stop). `epoch` is this listener's,
+/// from [`ServerShared::start_serving`].
+pub async fn accept_loop(
+    listener: TcpListener,
+    acceptor: TlsAcceptor,
+    shared: Arc<ServerShared>,
+    epoch: u64,
+) {
     loop {
         let tcp = match listener.accept().await {
             Ok((tcp, _)) => tcp,
@@ -242,7 +289,7 @@ pub async fn accept_loop(listener: TcpListener, acceptor: TlsAcceptor, shared: A
         };
         let acceptor = acceptor.clone();
         let shared = shared.clone();
-        tokio::spawn(async move { handle_connection(tcp, acceptor, shared).await });
+        tokio::spawn(async move { handle_connection(tcp, acceptor, shared, epoch).await });
     }
 }
 
@@ -250,7 +297,12 @@ async fn write_msg<W: AsyncWrite + Unpin>(w: &mut W, msg: &OutMsg) -> bool {
     w.write_all(msg.to_line().as_bytes()).await.is_ok() && w.flush().await.is_ok()
 }
 
-async fn handle_connection(tcp: TcpStream, acceptor: TlsAcceptor, shared: Arc<ServerShared>) {
+async fn handle_connection(
+    tcp: TcpStream,
+    acceptor: TlsAcceptor,
+    shared: Arc<ServerShared>,
+    epoch: u64,
+) {
     let tls = match tokio::time::timeout(shared.timings.handshake, acceptor.accept(tcp)).await {
         Ok(Ok(tls)) => tls,
         _ => {
@@ -267,9 +319,9 @@ async fn handle_connection(tcp: TcpStream, acceptor: TlsAcceptor, shared: Arc<Se
     let (rd, wr) = tokio::io::split(tls);
     let reader = BufReader::new(rd);
     match class {
-        Some(PeerClass::Pinned) => authenticated(reader, wr, shared).await,
+        Some(PeerClass::Pinned) => authenticated(reader, wr, shared, epoch).await,
         Some(PeerClass::Pairing { cert_sha256 }) => {
-            pairing_connection(reader, wr, shared, cert_sha256).await
+            pairing_connection(reader, wr, shared, cert_sha256, epoch).await
         }
         _ => log("connection refused after handshake (pairing closed)"),
     }
@@ -287,6 +339,7 @@ async fn pairing_connection(
     mut writer: Writer,
     shared: Arc<ServerShared>,
     cert: Fingerprint,
+    epoch: u64,
 ) {
     let first = tokio::time::timeout(
         shared.timings.first_message,
@@ -371,7 +424,7 @@ async fn pairing_connection(
         return;
     }
     // Protocol delta 6: the same connection continues as authenticated.
-    authenticated(reader, writer, shared).await;
+    authenticated(reader, writer, shared, epoch).await;
 }
 
 /// Lines from the peer, read on their own task: `read_line_capped` is not cancel-safe, so it
@@ -410,8 +463,12 @@ const NOT_YET: &str = "This request is not supported by this Claudesk yet.";
 const BAD_REQUEST: &str = "Claudesk did not understand that request.";
 
 /// An authenticated session: `hello`, the snapshot, then requests in order + pushes + liveness.
-async fn authenticated(reader: Reader, mut writer: Writer, shared: Arc<ServerShared>) {
-    let (id, mut outbound, mut close) = shared.install_live();
+async fn authenticated(reader: Reader, mut writer: Writer, shared: Arc<ServerShared>, epoch: u64) {
+    let Some((id, mut outbound, mut close)) = shared.install_live(epoch) else {
+        log("connection closed: the listener stopped before the session began");
+        let _ = writer.shutdown().await;
+        return;
+    };
     shared.hooks.state_changed();
     log("phone connected");
 

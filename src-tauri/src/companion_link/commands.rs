@@ -66,6 +66,9 @@ pub fn qr_svg(text: &str) -> Result<String, String> {
 pub struct PairingQr {
     pub svg: String,
     pub expires_in_secs: u64,
+    /// The `host:port` the QR carries, shown as small text under it (the sheet, spec A4).
+    /// Never logged, like every address.
+    pub address: String,
     /// The URI itself, under the DEV identity only (the stand-in phone reads it). Never logged.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dev_uri: Option<String>,
@@ -87,6 +90,11 @@ pub fn companion_set_enabled(link: State<'_, LinkController>, enabled: bool) -> 
 /// unreadable).
 #[tauri::command]
 pub fn companion_pairing_open(link: State<'_, LinkController>) -> Result<PairingQr, String> {
+    pairing_qr(&link)
+}
+
+/// The body of [`companion_pairing_open`], extracted so a test drives it without Tauri state.
+pub fn pairing_qr(link: &LinkController) -> Result<PairingQr, String> {
     let ticket = link.pairing_open()?;
     let Some(addr) = ticket.listen_addr else {
         return Err(link
@@ -98,6 +106,7 @@ pub fn companion_pairing_open(link: State<'_, LinkController>) -> Result<Pairing
     Ok(PairingQr {
         svg: qr_svg(&uri)?,
         expires_in_secs: ticket.expires_in_secs,
+        address: addr.to_string(),
         dev_uri: (link.identity() == LinkIdentity::Dev).then_some(uri),
     })
 }

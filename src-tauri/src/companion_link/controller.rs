@@ -79,7 +79,13 @@ struct CtrlState {
     key: KeyState,
     sheet_open: bool,
     listener: Option<Running>,
+    /// The bind decision's own error (port taken, no tailnet address, …): it clears this one
+    /// whenever it decides again.
     last_error: Option<String>,
+    /// The last failed `link.json` write. ⚠️ Its OWN slot so the bind decision can never clear
+    /// it (WP2 review MAJOR): a failed save of "link off" would otherwise vanish while the file
+    /// still says `enabled: true`. Cleared only by the next successful write.
+    persist_error: Option<String>,
 }
 
 struct Inner {
@@ -107,6 +113,8 @@ pub struct LinkStateView {
     pub key_problem: Option<String>,
     pub key_waiting_for_unlock: bool,
     pub last_error: Option<String>,
+    /// A failed `link.json` write ("Could not save …"), shown until a later write succeeds.
+    pub persist_error: Option<String>,
     pub reset_reason: Option<String>,
     pub sheet_open: bool,
     pub pairing: Option<PairingStateView>,
@@ -151,6 +159,10 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+fn persist_error_words(e: &impl std::fmt::Display) -> String {
+    format!("Could not save the phone link settings: {e}")
+}
+
 fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -169,12 +181,23 @@ impl LinkHooks for CtrlHooks {
         let inner = self.inner.upgrade().ok_or("link stopped")?;
         {
             let mut st = lock(&inner.st);
-            st.link.phone = Some(PairedPhone {
+            // ⚠️ Write FIRST, from a copy; only a saved pairing reaches memory and the pin
+            // (WP2 review MAJOR). Committing before the write left a pairing reported as
+            // failed in memory, where the next `persist` wrote it to disk.
+            let mut next = st.link.clone();
+            next.phone = Some(PairedPhone {
                 cert_sha256: fingerprint_hex(&cert),
                 label: label.to_string(),
                 paired_at: unix_now(),
             });
-            write_link_file(&inner.link_path, &st.link).map_err(|e| e.to_string())?;
+            if let Err(e) = write_link_file(&inner.link_path, &next) {
+                st.persist_error = Some(persist_error_words(&e));
+                drop(st);
+                (inner.emit)();
+                return Err(e.to_string());
+            }
+            st.link = next;
+            st.persist_error = None;
             inner.server.policy.set_pin(Some(cert));
             st.sheet_open = false;
             inner.server.close_pairing();
@@ -242,6 +265,7 @@ impl LinkController {
                     sheet_open: false,
                     listener: None,
                     last_error: None,
+                    persist_error: None,
                 }),
             }
         });
@@ -264,9 +288,9 @@ impl LinkController {
     }
 
     fn persist(inner: &Inner, st: &mut CtrlState) {
-        if let Err(e) = write_link_file(&inner.link_path, &st.link) {
-            st.last_error = Some(format!("Could not save the phone link settings: {e}"));
-        }
+        st.persist_error = write_link_file(&inner.link_path, &st.link)
+            .err()
+            .map(|e| persist_error_words(&e));
     }
 
     pub fn set_enabled(&self, enabled: bool) {
@@ -393,6 +417,7 @@ impl LinkController {
             key_problem: self.inner.key_problem(&st),
             key_waiting_for_unlock: matches!(st.key, KeyState::Unreadable(w) if w.is_waiting_for_unlock()),
             last_error: st.last_error.clone(),
+            persist_error: st.persist_error.clone(),
             reset_reason: st.reset_reason.as_ref().map(|r| r.plain_words()),
             sheet_open: st.sheet_open,
             pairing: self.inner.server.pairing_view().map(|p| PairingStateView {
@@ -507,7 +532,7 @@ impl Inner {
     fn stop_listener(&self, st: &mut CtrlState) {
         if let Some(r) = st.listener.take() {
             r.task.abort();
-            self.server.close_live();
+            self.server.stop_serving();
             log("listener stopped");
         }
     }
@@ -593,9 +618,10 @@ impl Inner {
         // walk at a spawn's async-block argument, and only there.
         let acceptor = tokio_rustls::TlsAcceptor::from(config);
         let shared = self.server.clone();
+        let epoch = self.server.start_serving();
         let task = self
             .rt
-            .spawn(async move { accept_loop(listener, acceptor, shared).await });
+            .spawn(async move { accept_loop(listener, acceptor, shared, epoch).await });
         st.listener = Some(Running {
             addr,
             cert_fp: cert.fingerprint,
@@ -945,6 +971,131 @@ mod tests {
         // Still the same, now authenticated, connection.
         send(&mut c, r#"{"type":"ping"}"#).await;
         assert_eq!(next_msg(&mut c).await.expect("pong")["type"], "pong");
+    }
+
+    // ---- WP2 review MAJORs (WBS 3.0) ---------------------------------------------------------
+
+    /// Make the app-data dir unwritable (`link.json`'s temp file cannot be created) or writable.
+    fn set_writable(dir: &Path, writable: bool) {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = if writable { 0o700 } else { 0o500 };
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).expect("chmod");
+    }
+
+    #[tokio::test]
+    async fn a_failed_save_stays_visible_after_the_bind_decision_for_link_off_and_unpair() {
+        let r = rig(fast());
+        r.ctrl.pairing_open().expect("ticket");
+        assert_eq!(r.ctrl.state().persist_error, None);
+
+        set_writable(r.dir.path(), false);
+        r.ctrl.set_enabled(false);
+        let st = r.ctrl.state();
+        set_writable(r.dir.path(), true);
+        assert!(!st.listening, "the bind decision ran (nothing listens)");
+        let err = st
+            .persist_error
+            .expect("link off's failed save is reported");
+        assert!(err.contains("Could not save"), "{err}");
+
+        set_writable(r.dir.path(), false);
+        r.ctrl.unpair();
+        let st = r.ctrl.state();
+        set_writable(r.dir.path(), true);
+        assert!(
+            st.persist_error.is_some(),
+            "unpair's failed save is reported"
+        );
+
+        // The next successful write clears it.
+        r.ctrl.set_enabled(false);
+        assert_eq!(r.ctrl.state().persist_error, None);
+    }
+
+    #[tokio::test]
+    async fn a_failed_save_while_pairing_pins_nothing_in_memory_or_on_disk() {
+        let r = rig(fast());
+        let p = phone();
+        let ticket = r.ctrl.pairing_open().expect("ticket");
+        let mut c = connect(&r, &p).await;
+        send(&mut c, &pair_line(&ticket.code)).await;
+        assert!(
+            wait_for(|| r
+                .ctrl
+                .state()
+                .pairing
+                .and_then(|p| p.pending_label)
+                .is_some())
+            .await
+        );
+        set_writable(r.dir.path(), false);
+        assert!(r.ctrl.pairing_confirm());
+        let res = next_msg(&mut c).await.expect("result");
+        set_writable(r.dir.path(), true);
+        assert_eq!(res["ok"], false, "{res}");
+        assert_eq!(res["error"]["code"], "internal", "{res}");
+
+        let st = r.ctrl.state();
+        assert_eq!(st.paired_label, None, "the failed pairing is not in memory");
+        assert!(st.persist_error.is_some(), "the failed save is reported");
+        assert!(
+            st.listening,
+            "the sheet is still open, so the listener is up"
+        );
+
+        // No pin installed: the same phone is refused (pairing is closed after the attempt).
+        let mut again = connect(&r, &p).await;
+        assert!(closed(&mut again).await, "an unpinned phone is refused");
+
+        // And a later successful write does not save the phone that failed.
+        r.ctrl.set_enabled(true);
+        let (link, _) = read_link_file(&link_file_path(r.dir.path()), LinkIdentity::Dev);
+        assert_eq!(link.phone, None);
+    }
+
+    #[tokio::test]
+    async fn a_handshake_in_flight_when_the_link_turns_off_never_becomes_a_session() {
+        let r = rig(fast());
+        let p = phone();
+        drop(pair(&r, &p).await); // paired; the link is on and listening
+        assert!(wait_for(|| !r.ctrl.state().connected).await);
+        let server_cert = r.ctrl.server_cert().expect("key ready");
+        let addr = r.ctrl.listen_addr().expect("listening");
+
+        // The TCP connection is accepted, then the link goes off before the TLS handshake.
+        let tcp = tokio::net::TcpStream::connect(addr).await.expect("tcp");
+        tokio::time::sleep(Duration::from_millis(100)).await; // the accept loop spawns its task
+        r.ctrl.set_enabled(false);
+        assert!(!r.ctrl.state().listening);
+
+        let connector = tokio_rustls::TlsConnector::from(client_config(
+            &server_cert,
+            ClientAuth::Cert(&p),
+            false,
+        ));
+        let name = rustls::pki_types::ServerName::try_from("claudesk.invalid").expect("name");
+        // ⚠️ Positive control: the handshake must COMPLETE (the in-flight connection really was
+        // accepted before the stop), else this test would pass on a reset socket.
+        let tls = connector
+            .connect(name, tcp)
+            .await
+            .expect("the accepted connection finishes its handshake");
+        let mut c = BufReader::new(tls);
+        assert!(closed(&mut c).await, "no hello: the session never began");
+        assert!(!r.ctrl.state().connected);
+    }
+
+    #[tokio::test]
+    async fn the_pairing_qr_carries_the_listener_address_for_the_sheet() {
+        let r = rig(fast());
+        let qr = super::super::commands::pairing_qr(&r.ctrl).expect("qr");
+        let addr = r.ctrl.listen_addr().expect("listening");
+        assert_eq!(qr.address, addr.to_string());
+        assert!(qr.svg.starts_with("<svg"));
+        assert!(qr
+            .dev_uri
+            .expect("dev identity")
+            .contains(&addr.to_string()));
     }
 
     #[tokio::test]
