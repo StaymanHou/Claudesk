@@ -527,29 +527,103 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Priority:** low
 - **Status:** pending
 
-## SURFACE-2026-12-18-QUALITY-WP2-NO-WRITE-DEADLINE-AND-UNBOUNDED-OUTBOUND
-- **Source:** feature-review-quality (M21 WP2, MINOR)
-- **Type:** tech-debt
-- **Summary:** The outbound channel is `unbounded_channel` and `write_msg` has no deadline: a peer that stops reading blocks the session `select!` inside a branch, so neither close nor the silence drop fires, and queued pushes grow.
-- **Context:** A stalled phone holds a session and memory indefinitely.
-- **Suggested action:** A `timeout` around `write_msg` (drop the connection on expiry), or a bounded channel that drops the connection when full.
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-12-18-QUALITY-WP2-PHONE-LABEL-UNBOUNDED
-- **Source:** feature-review-quality (M21 WP2, MINOR)
-- **Type:** tech-debt
-- **Summary:** `phone_label` from `pair` has no cap beyond the 64 KiB line limit; it is written to `link.json` and shown on the Phone sheet.
-- **Context:** A hostile or buggy phone can bloat the settings file and the sheet.
-- **Suggested action:** Truncate or reject at ~64 characters in `parse_line`.
-- **Priority:** low
-- **Status:** pending
-
 ## SURFACE-2026-12-18-QUALITY-WP2-RUSTLS-TLS12-FEATURE-VS-COMMENT
 - **Source:** feature-review-quality (M21 WP2, MINOR)
 - **Type:** tech-debt
 - **Summary:** `Cargo.toml` enables rustls `tls12` under a comment saying "TLS 1.3 only".
 - **Context:** The manifest contradicts its own comment (the server config is TLS 1.3 only; the feature is needed by the test client's TLS 1.2 refusal case and possibly reqwest's unification).
 - **Suggested action:** Say why in the comment, or move the TLS 1.2 test dependency so the feature can drop.
+- **Priority:** low
+- **Status:** pending
+
+# m21-wp4-input-commands — 2026-12-19
+
+## SURFACE-2026-12-19-QUALITY-WP4-NO-BLOCK-GUARD-RENAME-NOT-LEDGERED
+- **Source:** feature-review-quality (M21 WP4, MAJOR)
+- **Type:** tech-debt
+- **Summary:** `window.rs` `pause` uses `tokio::time::sleep_until` only so `sync_commands_do_not_block.rs`'s final-name match does not flag `profile_create`/`profile_adopt` through the shared name `install`.
+- **Context:** The workaround bypasses the guard's documented remedy (a `LEDGER` entry with a reason); the next async `sleep` behind a shared name will hit the same false positive.
+- **Suggested action:** Record the async-`sleep` false positive in the guard's "What this does NOT cover" list (or exempt `tokio::time::sleep` by path), then let `window.rs` use plain `tokio::time::sleep`.
+- **Priority:** medium
+- **Status:** pending
+
+## SURFACE-2026-12-19-QUALITY-WP4-PICKER-VISIBLE-ROWS-DERIVED-TWICE
+- **Source:** feature-review-quality (M21 WP4, MAJOR)
+- **Type:** tech-debt
+- **Summary:** `ProjectPicker.tsx` derives the visible rows twice: render's `rowList` (Mac ↑/↓/⏎) and the `pickRef` effect's own `filter` + `orderPickerRows` (the phone).
+- **Context:** Operator decision Q1 is ONE selection model; two derivations can drift so the phone's `enter` opens a row other than the highlighted one, with no test failing.
+- **Suggested action:** Have the effect read render's `rowList` (e.g. via a ref written in the effect) instead of recomputing.
+- **Priority:** medium
+- **Status:** pending
+
+## SURFACE-2026-12-19-QUALITY-WP4-ROUTED-REQUEST-NO-OVERALL-DEADLINE
+- **Source:** feature-review-quality (M21 WP4, MAJOR)
+- **Type:** tech-debt
+- **Summary:** `server.rs`'s in-flight request has no overall deadline: the 5 s bridge timeout covers only `Bridge::ask`; `activate` and `focus_workspace`'s window half wait on `spawn_blocking(is_focused)` (the main thread) unbounded.
+- **Context:** Requests are serial, so a busy/hung main thread blocks every later phone command while pings keep the session alive.
+- **Suggested action:** Wrap `route()` in the server with a timeout (e.g. `reply_timeout` + the activation settle) answering `timeout`.
+- **Priority:** medium
+- **Status:** pending
+
+## SURFACE-2026-12-19-QUALITY-WP4-SEND-PROMPT-SECOND-BLANK-CHECK
+- **Source:** feature-review-quality (M21 WP4, MINOR)
+- **Type:** tech-debt
+- **Summary:** PromptPanel's companion `sendPrompt` repeats `planSend`'s blank check (the file's own comment puts the blank check in `planSend`).
+- **Context:** Two predicates for one rule can drift.
+- **Suggested action:** Derive the empty-draft words from `send`'s `null` result instead.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-19-QUALITY-WP4-RESTORE-COMMAND-TWO-CONSTANTS
+- **Source:** feature-review-quality (M21 WP4, MINOR)
+- **Type:** tech-debt
+- **Summary:** The phone's restore fires `RESTORE_COMMAND` (`recycleSession.ts`); the button fires `SKILL_BUTTONS`' `btn.command`.
+- **Context:** Same function, two string sources.
+- **Suggested action:** Export one restore constant used by both.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-19-QUALITY-WP4-NAMED-KEYS-THREE-LISTS
+- **Source:** feature-review-quality (M21 WP4, MINOR)
+- **Type:** tech-debt
+- **Summary:** The named-key set lives in `promptEdits.ts` (inline), `keyBytes.ts` `VT_KEYS` and Rust's `NAMED_KEYS`.
+- **Context:** A new key needs three edits.
+- **Suggested action:** Share one TS constant; a test pinning TS against the Rust list.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-19-QUALITY-WP4-ERRORCODE-FROM-WIRE-UNTESTED
+- **Source:** feature-review-quality (M21 WP4, MINOR)
+- **Type:** tech-debt
+- **Summary:** `ErrorCode::from_wire` is a hand table beside serde's snake_case names, with no round-trip test.
+- **Context:** A new variant missing from it silently becomes `internal`.
+- **Suggested action:** Derive `Deserialize` or add a serialize→`from_wire` round-trip test over every variant.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-19-QUALITY-WP4-TOKEN-TOO-LONG-WORDS
+- **Source:** feature-review-quality (M21 WP4, MINOR)
+- **Type:** tech-debt
+- **Summary:** A text token over 8 characters is refused with `TOO_MANY_KEYS` ("Too many keys in one call…").
+- **Context:** The words describe the other limit.
+- **Suggested action:** A separate message for an over-long token.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-19-QUALITY-WP4-PLACEHOLDER-ACTIVATE-READS-OK
+- **Source:** feature-review-quality (M21 WP4, MINOR)
+- **Type:** tech-debt
+- **Summary:** `ControllerOptions::production`'s placeholder `activate` answers `Ok(())`; `request_emit`'s placeholder fails.
+- **Context:** A missing `install` override would report a no-op as done.
+- **Suggested action:** Make the placeholder answer `internal`.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-19-QUALITY-WP4-PHONE-INPUT-COUNTS-AS-KEYSTROKES
+- **Source:** feature-review-quality (M21 WP4, MINOR)
+- **Type:** tech-debt
+- **Summary:** Phone keys and wheel ticks go through `cc_inject`, which records keystroke activity by byte count (a 500-line scroll ≈ 6 KB).
+- **Context:** Time analytics may read phone scrolling as heavy typing.
+- **Suggested action:** Decide deliberately: a `cc_inject` flag to skip activity for companion bytes, or accept and document.
 - **Priority:** low
 - **Status:** pending

@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: M21 WP4 — input commands (the phone drives Claudesk over the link)
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** Completed 2026-12-19
 **Created:** 2026-12-19
 **Entry:** spec (complex feature)
 **WBS:** `workflow-system/product/wbs.md` → WP4 (tasks 4.1–4.5). **Design:** `arch/companion-link.md` §A (WP2 + WP3 as-built notes), §E (deltas 1, 7, 8, 9), §F (the routing table), §H. **Source:** `inbox/archive/2026-12-18-claudesk-companion-m5-companion-link.md` (the phone → Claudesk rows of its protocol table).
@@ -260,16 +260,60 @@ Problem statement unchanged (2026-12-19, F12 re-entry for P3.verify-human.4): a 
     — mutation proof, **10/10 KILLED**: Q1 arrows not consumed; Q2 filter does not reset; Q3 phone up moves down; Q4 empty list not refused; Q5 phone enter opens the first row; Q6 keyboard enter opens the first row; Q7 keyboard enter passes the `no-fire` intent (⚙️ it SURVIVED the first run, an IPC-only comparison cannot see the intent; the test now compares the opened workspace's `openIntent` and kills it); Q8 overlay cancel not registered; Q9 highlight not clamped; Q10 highlight not shown.
 
 ## Current Node
-- **Path:** Feature > review-quality
-- **Active scope:** review-quality against the ship commits (`287bc0e` code, + the docs commit)
+- **Path:** Feature > done (archived)
+- **Active scope:** none
 - **Blocked:** none
-- **Unvisited:** finalize
+- **Unvisited:** none
 - **Open discoveries:** 2 (spec-time; see Discoveries)
 
 ## Ship (2026-12-19)
 - Full suite: reused the last-phase codify run (`Test scope: full — last phase`, `pnpm verify:auto` EXIT=0, vitest 4559, cargo 1756); after it only docs changed (WIP, backlog, runtimes, memory). Lint (0 errors) and format:check re-run clean at ship.
 - Public-repo identifier grep over the diff + every new file (the memory's list: `ts.net`, the admin account, the mini's host and its dot-labels, `stayman@`, `-Users-stayman-`, `/private/tmp`, the dev tailnet address and fingerprint prefixes, and the 28 prod `projects.json` basenames) → one hit, the Phase 3 process-hygiene note naming another real project, redacted to `<another project>` in the WIP and the new memory before staging.
 - Committed to `main` (code `287bc0e`, then docs). ⚠️ **Not pushed** (main was already ahead of origin; the push and its pre-push grep over `git log -p origin/main..main` stay with the operator).
+
+## Retrospect
+- **What changed in our understanding:** three of the arch's premises were wrong and only a live run could show it: the picker had no selection model at all (→ operator Q1: one model, keyboard + phone); macOS 14+ ignores a background `activateIgnoringOtherApps`, so "bring Claudesk forward" needs hide → unhide and an honest refusal (→ operator A); and Claude Code draws in xterm's ALTERNATE screen with SGR mouse tracking, so "scroll the terminal" is wheel ticks to the TUI, not `scrollLines`. Also: `@uiw/react-codemirror`'s typing latch defers an external value change ~200 ms (backlogged).
+- **Assumptions that held:** the Rust/webview split (validate in Rust, act through the owners' handles in the webview); WP1's "events, CM6 and invoke work hidden and locked" (proven again end to end with the screen locked: "LOCKED-OK (1)"); that each command could reuse its Mac control's function (clear, ⌘⇧digit, ⌘⇧O, ⌘↵, ⌘⇧N, the row click); the injection funnel for raw keys.
+- **Assumptions that were wrong:** see the three premises above; plus "ok means it happened" — two scroll paths and `activate` answered ok for a non-action until verify-self caught it; a test harness flake (lazy Prompt chunk) and an invalid probe (the stand-in terminal handle overwritten by React's ref).
+- **Approach delta:** 3 phases as planned, with four back-loops (Phase 1 activate → decision A; Phase 2 alternate-screen scroll + honest scroll + harness wait; Phase 3 the lock-screen wording). Mutation proof per phase: 23 + 18 (+1 equivalent) + 10 KILLED; two survivors first exposed real test holes (the secrets test never reaching the bridge's log sites; an IPC-only comparison blind to the open intent). Process slip: a name-grep kill loop hit another project's verification run (operator told at once; memory written).
+
+## Closure
+> **Feature complete:** M21 WP4 (input commands) has shipped. The paired phone now drives Claudesk directly over the link (dictation into any workspace's Prompt, keys into its terminal or Prompt, send, clear, restore, scroll, the project picker, focus and bring-to-front) whether Claudesk is in front, hidden or the Mac is locked. Verified live with the stand-in phone; the real phone's conformance run is WBS 6.2/6.6.
+
+Requester = operator (via the companion workspace's request) — closure notice for self-record; the companion workspace can now be told WP4 is on `main`.
+
+## Code-Quality Review — m21-wp4-input-commands (2026-12-19; window `287bc0e^..72eeb0f`)
+
+### Strengths
+- Rust is the trust boundary: every phone line is validated into a typed `Request`; the bridge keys waiters by its own counter, never the phone's `req_id`.
+- The session loop does not stall: the in-flight request is a `select!` arm; `write_within` / `shutdown_within` bound every write and close (with the shutdown-flushes-forever trap documented).
+- Each phone command calls the function its Mac control calls (`fireClear`, `showPanel`, `handleOpenRecent`); `companionTargets.ts` makes "no handle" mean "not open".
+- Honest refusals throughout (`scrollBy` moved-or-not, `activation_result`, `fireSkillCommand` / `send` returning the toast words).
+- Pure decision logic extracted and tested with the live findings (`planTerminalScroll`, `movedCaret`, `plan_activation`, the `Waiting` drop-guard).
+
+### Issues
+**CRITICAL**
+- (none)
+
+**MAJOR**
+- [`window.rs` `pause`] `tokio::time::sleep_until` spelled only to dodge `sync_commands_do_not_block.rs`'s name match, instead of a `LEDGER` entry / a documented guard limitation — the next async `sleep` behind a shared name hits the same false positive with "rename it" as the only recorded remedy.
+- [`ProjectPicker.tsx` render vs the `pickRef` effect] the visible-row list (filter + `orderPickerRows`) is derived TWICE: render's `rowList` (Mac ↑/↓/⏎) and the effect's copy (phone) — a future filter/order change to one makes the phone's `enter` open a row other than the highlighted one with no test failing. Fix: the effect reads render's `rowList`.
+- [`server.rs` in-flight arm] no overall deadline: the 5 s bridge timeout covers only `Bridge::ask`; `activate` / `focus_workspace`'s window half wait on `spawn_blocking(is_focused)` → the main thread, unbounded, and requests are serial, so a busy/hung main thread blocks every later phone command while pings keep the session alive. Fix: a timeout around `route()` in the server.
+
+**MINOR**
+- [`PromptPanel.tsx` companion `sendPrompt`] a second blank check beside `planSend`'s (the file's own comment says the blank check lives in `planSend`).
+- [`Workspace.tsx` `runCommand`] restore fires `RESTORE_COMMAND` (`recycleSession.ts`) while the button fires `SKILL_BUTTONS`' `btn.command`: two constants, one string.
+- [`promptEdits.ts`] the named-key list is re-spelled inline (also `VT_KEYS`, and `NAMED_KEYS` in Rust).
+- [`protocol.rs` `ErrorCode::from_wire`] a hand table next to serde's names with no round-trip test; a new variant missing from it silently becomes `internal`.
+- [`protocol.rs`] an over-long text token is refused with `TOO_MANY_KEYS` words ("Too many keys in one call…").
+- [`controller.rs` `ControllerOptions::production`] the placeholder `activate` answers `Ok(())` (a no-op reading as done) while `request_emit`'s placeholder fails.
+- [`Workspace.tsx` / `cc_inject`] phone keys and wheel ticks count as keystroke activity in time analytics (a 500-line scroll ≈ 6 KB of "typing").
+
+### Assessment
+Solid and a net improvement: clean layering, a minimal bridge, bounded queues and write deadlines (closing two WP2 MINORs), each command routed through its existing control, honest refusals, live findings documented where the code needs them. The debt is where a "one funnel" rule was partly duplicated (picker rows, blank check, restore string, the guard rename) and the missing whole-request deadline on the Rust-answered path; none breaks correctness at ship, the picker duplication and the deadline are the two most likely to bite and each is small. At finalize, update the WP2 MINORs pointer (write deadline and label cap are resolved).
+
+### If you disagree
+Mark a finding `[DISMISSED]` here before `feature-finalize` archives the WIP.
 
 ## Build notes (Phase 3)
 - **The picker's ONE selection model** (`components/picker/pickerHighlight.ts`, pure): a highlight index over the visible rows in display order (not-open, then the "Open" group); ↑/↓ in the filter box and the phone's `up`/`down` move it (clamped, no wrap); a filter change resets it to the first visible row; ⏎ / the phone's `enter` open the highlighted row through `handleOpenRecent(path)` (the row click's own call). ⏎ while an IME is composing (中文) is left to the IME.

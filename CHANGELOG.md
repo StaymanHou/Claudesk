@@ -7,6 +7,10 @@
 - **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP2-PAIRED-HOOK-PARTIAL-WRITE — pairing writes link.json from a copy before it commits the phone to memory or installs the pin.
 - **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP2-CONNECTION-TASKS-OUTLIVE-THE-LISTENER — a serving epoch checked under the live slot's lock stops a handshake in flight at link-off from ever becoming a session.
 - **Milestone:** WP3: Frontend — the Phone sheet, Pair Phone…, the indicator, the snapshot publisher
+- **Feature shipped:** M21 WP4 lets the paired phone drive Claudesk directly over the link — dictation into any workspace's Prompt, keys into its terminal or Prompt, send, clear, restore, scroll, the project picker, focus and bring-to-front — whether Claudesk is in front, hidden or the Mac is locked, each through the function its Mac control calls, and the picker gains one ↑/↓/⏎ selection model shared by the keyboard and the phone.
+- **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP2-NO-WRITE-DEADLINE-AND-UNBOUNDED-OUTBOUND — every write and the closing shutdown now run under a deadline and the outbound queue is bounded, so a phone that stops reading is dropped.
+- **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP2-PHONE-LABEL-UNBOUNDED — a pairing phone's label is truncated to 64 characters at parse.
+- **Milestone:** WP4: Input commands — the request bridge and every command
 
 ## 2026-12-18
 

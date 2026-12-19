@@ -1,7 +1,7 @@
 ---
 stage: wbs
 state: complete
-updated: 2026-12-19  # WP3 shipped (8909034 + 18c3535); WP4 next; real-phone pairing moved to 6.6
+updated: 2026-12-19  # WP4 shipped (287bc0e); WP5 next; was: WP3 shipped
 ---
 
 # WBS — Milestone 21: Companion link (a paired phone controls Claudesk directly)
@@ -78,17 +78,19 @@ updated: 2026-12-19  # WP3 shipped (8909034 + 18c3535); WP4 next; real-phone pai
 
 ---
 
-### WP4: Input commands — the request bridge and every command
+### WP4: Input commands — the request bridge and every command ✅ SHIPPED 2026-12-19 (commit 287bc0e; live-verified on `tauri:dev` with the stand-in phone: hidden, behind another app, and with the screen locked; the real `AskUserQuestion` answered by ↓ ⏎)
 **Description:** arch §F: the `companion-request` / `companion_reply` bridge and the webview handlers, each calling the **same** function its Claudesk control calls. No per-command confirm (`[PRIOR: guard-the-trust-boundary-not-each-action]`).
 **Milestone:** M21
 **Dependencies:** WP3
 **Size:** L
 **Tasks:**
-- [ ] 4.1 Rust: route requests to the webview with a 5 s reply timeout (`timeout`); `activate` and the window half of `focus_workspace` on the main thread; `unpair` over the link.
-- [ ] 4.2 `src/companion/linkBridge.ts`, registered once at app level, no rAF dependency: `focus_workspace`, `deliver_text` (append through `promptDraftSync`/`draftStore`, caret at end, record → prompt; front the Prompt tab only if center stage; never sends, never activates), `send_prompt` (the ⌘↵ path incl. the dictated wrapper), `run_command` (the clear/restore button functions; absent → `surface_absent`), `scroll` (xterm `scrollLines`; the front tab's scroll container), `new_workspace` (the ⌘⇧N handler), `picker` (the picker's selection model).
-- [ ] 4.3 `keys` by the focus record: terminal → `cc_inject` with the VT byte map; prompt → CM6 transactions/commands on that workspace's Prompt view (⏎ = newline, not send). Never a synthetic `KeyboardEvent`. Limits per §E (64 entries, tokens ≤ 8 chars).
-- [ ] 4.4 Tests (jsdom + `mockIPC`, real functions): every command on the **center-stage** workspace AND on a **background** one (deliver_text, keys→prompt, keys→terminal, send_prompt, clear); restore with the gate OFF → `surface_absent`; an agy workspace's `commands`; a remote workspace's `cc_inject` path; size limits; unknown workspace id. Mutation-proven per command.
-- [ ] 4.5 Live with the stand-in, Claudesk **behind another app**: dictate-shaped text (incl. 中文) into a background workspace's Prompt, tokens, send; ↑/↓/⏎ answer an `AskUserQuestion` in a scratch workspace (`../claudesk-scratch/`); clear; scroll both halves; the picker; `activate`. Then once more with the screen locked.
+- [x] 4.1 Rust: route requests to the webview with a 5 s reply timeout (`timeout`); `activate` and the window half of `focus_workspace` on the main thread; `unpair` over the link.
+- [x] 4.2 `src/companion/linkBridge.ts`, registered once at app level, no rAF dependency: `focus_workspace`, `deliver_text` (append through `promptDraftSync`/`draftStore`, caret at end, record → prompt; front the Prompt tab only if center stage; never sends, never activates), `send_prompt` (the ⌘↵ path incl. the dictated wrapper), `run_command` (the clear/restore button functions; absent → `surface_absent`), `scroll` (xterm `scrollLines`; the front tab's scroll container), `new_workspace` (the ⌘⇧N handler), `picker` (the picker's selection model).
+- [x] 4.3 `keys` by the focus record: terminal → `cc_inject` with the VT byte map; prompt → CM6 transactions/commands on that workspace's Prompt view (⏎ = newline, not send). Never a synthetic `KeyboardEvent`. Limits per §E (64 entries, tokens ≤ 8 chars).
+- [x] 4.4 Tests (jsdom + `mockIPC`, real functions): every command on the **center-stage** workspace AND on a **background** one (deliver_text, keys→prompt, keys→terminal, send_prompt, clear); restore with the gate OFF → `surface_absent`; an agy workspace's `commands`; a remote workspace's `cc_inject` path; size limits; unknown workspace id. Mutation-proven per command.
+- [x] 4.5 Live with the stand-in, Claudesk **behind another app**: dictate-shaped text (incl. 中文) into a background workspace's Prompt, tokens, send; ↑/↓/⏎ answer an `AskUserQuestion` in a scratch workspace (`../claudesk-scratch/`); clear; scroll both halves; the picker; `activate`. Then once more with the screen locked.
+
+⚙️ **As built (2026-12-19), differences from the tasks above:** (1) the picker had NO selection model (the arch's premise) → operator decision Q1: ONE highlight model driven by ↑/↓/⏎ in the filter box AND the phone's `picker`; (2) `activate` → operator decision A: hide then unhide when Claudesk is not in front (macOS 14+ ignores a background `activateIgnoringOtherApps`), answering an honest `surface_absent` when it still is not ("…another app is in front, or the Mac is locked"); (3) the left `scroll` on Claude Code sends SGR wheel ticks through the injection funnel (CC draws in xterm's ALTERNATE screen, where `scrollLines` moves nothing); every scroll answers ok only when something moved. Rides along: the WP2 MINORs "no write deadline / unbounded outbound" and "phone label unbounded". Review: 3 MAJOR + 7 MINOR backlogged (`backlog.md` → "Code-quality findings — m21-wp4-input-commands").
 
 **WP4 → WP5 rationale:** the tailnet listener alone covers every remote case the operator has (home and away), so the input half delivers the milestone's value without the Wi-Fi half. Trusted Wi-Fi is the offline path (the phone's hotspot) and carries the most network-change edge cases, so it goes last, on top of a working link.
 
