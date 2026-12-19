@@ -1,6 +1,6 @@
 ---
 shape: runtime-registry
-updated: 2026-12-18
+updated: 2026-12-19
 ---
 
 # Runtime Registry
@@ -31,7 +31,12 @@ real chronology.
 
 ## pnpm verify:auto
 
-- **Last:** 68s (2026-12-18, m21-wp2 Phase 3 verify-auto (full), EXIT=0 on the 1st run; incremental, timeout kept at the cold-run value)
+- **Last:** 57s (2026-12-19, m21-wp3 Phase 3 verify-codify (full, last phase), EXIT=0 on the 2nd run; the 1st, 57s, EXIT=101 at the `agy_hook_pl_output` integration test (a SIGALRM flake, passed twice alone); incremental, timeout kept at the cold-run value)
+- **Prior:** 56s (2026-12-19, m21-wp3 Phase 3 verify-auto (full), EXIT=0 on the 1st run; incremental, timeout kept at the cold-run value)
+- **Prior:** 64s (2026-12-19, m21-wp3 Phase 2 verify-codify (full), EXIT=0 on the 1st run; incremental, timeout kept at the cold-run value)
+- **Prior:** 72s (2026-12-19, m21-wp3 Phase 2 verify-auto (full), EXIT=0 on the 3rd run; the 1st, 12s, EXIT=1 at prettier (5 new files), the 2nd, 36s, EXIT=1 at vitest: the OFF-invariant guard's exact chord-module count, 20 → 21 for the new `pairPhoneChord.ts`, bumped deliberately; incremental, timeout kept at the cold-run value)
+- **Prior:** 80s (2026-12-19, m21-wp3 Phase 1 verify-auto (full), EXIT=0 on the 2nd run; the 1st, 36s, EXIT=1 at `cargo fmt --check` on the new tests; incremental, timeout kept at the cold-run value)
+- **Prior:** 68s (2026-12-18, m21-wp2 Phase 3 verify-auto (full), EXIT=0 on the 1st run; incremental, timeout kept at the cold-run value)
 - **Prior:** 54s (2026-12-18, m21-wp2 Phase 2 verify-auto (full), EXIT=0 on the 2nd run after a `sync_commands_do_not_block` fix; incremental, timeout kept at the cold-run value)
 - **Prior:** 65s (2026-12-18, m21-wp2 Phase 1 verify-auto (full), EXIT=0 on the 1st run; incremental + new Rust module, timeout kept at the cold-run value)
 - **Prior:** 80s (2026-12-18, pip-stuck-on-one-desktop task act (full), EXIT=0 on the 1st run; incremental, timeout kept at the cold-run value)

@@ -627,6 +627,16 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
 - **Pickup shape:** one small refactor: a shared `continue_arm_available` predicate in `cc_session` with one home source (fold in `SURFACE-2026-12-02-ANNOUNCE-NO-STAT-PROPERTY-UNTESTED`), then the runtimes collapse.
 
+## SURFACE-2026-12-19-PROMPT-FOCUS-CHORD-LIVE-TEST-COLD-CACHE-FLAKE
+- **Source:** feature:build (m21-wp3-phone-sheet Phase 3)
+- **Target level:** product:wbs
+- **Type:** tech-debt (flaky test)
+- **Summary:** `promptFocusChordLive.test.tsx` › "when the Prompt panel is ALREADY front (remote…)" failed twice in a row (once in a `vitest run src/components/workspace src/__tests__` batch, once alone), then passed 11/11; the failure was "focus is in the Prompt editor (got xterm-helper-textarea)".
+- **Context:** Both failures were the first runs after new modules appeared (a cold vite transform cache); the test mounts only RightPanelHost + PromptPanel (not `Workspace`, so not the change being built) and waits a fixed `settle(30)` for CM6 focus. A red gate on a timing race trains re-runs.
+- **Suggested action:** Replace the fixed settle before `expectPromptFocusedAtEnd` with a bounded wait-for (poll ≤1 s for the Prompt editor to hold focus); reproduce by clearing vite's cache (`node_modules/.vite`) before a run.
+- **Priority:** low
+- **Status:** pending
+
 ## SURFACE-2026-11-27-UNIDENTIFIED-RUST-LIB-TEST-FLAKE
 - **Source:** task:verify (hook-socket-closed-peer-test-flaky)
 - **Target level:** task
@@ -634,6 +644,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Summary:** During 40 full runs of the Rust lib test binary (`target/debug/deps/claudesk_lib-*`, all tests, sequential), one test OTHER than the hook_socket closed-peer test failed once (run batch 1, 1/20; 0/20 in batch 2). Its name was not captured: the counting loop tallied failures without printing them.
 - **Context:** The closed-peer flake is now fixed, so any remaining red in `pnpm verify:auto`'s `cargo test` step is this one (or the `appBoot` PiP vitest flake). The next red gate should record the failing test's name before re-running.
 - **Suggested action:** Next time a `cargo test` step goes red, capture the `^test .* FAILED` line and the panic. Or loop the lib binary ~50× printing only failing test names, then de-flake whatever turns up.
+- **Sighting 2026-12-19 (m21-wp3 Phase 3 codify, full gate):** a red `cargo test` step, now NAMED: `tests/agy_hook_pl_output.rs` › `every_fixture_payload_forwards_the_section_c_shape_and_nothing_private`, panic at line 239 `SessionStart: exit ExitStatus(unix_wait_status(14))` (wait status 14 = SIGALRM: the agy hook script hit its own alarm while the machine was loaded by the parallel test run); it passed on both re-runs. Not a lib test (an integration binary), so the title's "lib" may be wrong; check whether earlier unnamed reds were this one. Suggested: give that fixture run a longer alarm, or run the script with a test-only timeout env.
 - **Priority:** low
 - **Status:** pending
 
