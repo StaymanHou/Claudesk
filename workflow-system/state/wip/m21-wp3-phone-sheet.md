@@ -211,8 +211,8 @@ WP2 built the companion link's Rust core (keys, pinned verifier, pairing, listen
     — evidence: new tests (`snapshotPublisher.test.tsx`, now 14): off → on republishes both even when unchanged; `claudesk_active` follows window blur / focus. Everything else the operator approved was already covered (live Workspace commands = rendered buttons, focus record, drop; the hook's open/reorder/rename/close/status/picker/debounce/no-rAF; the real App publishing at boot). Mutants, each alone, restored (`shasum -c` OK): P1 publishes while off → `2 failed`; P2 no reset on disable → `1 failed`; P7 `claudesk_active` constant → `1 failed`; P3 Workspace's focus write removed → `1 failed`; P4 commands from a copy (`restore: true`) → `3 failed`; P5 no drop on close → `1 failed`; P8 Prompt surface unrecognised → `1 failed`; P6 App does not mount the publisher → wiring `1 failed`. Full gate `pnpm verify:auto` → EXIT 0 (57 s, 2nd run; see Test Triage for the 1st): `Tests 4484 passed`, every `cargo test` binary ok.
 
 ## Current Node
-- **Path:** Feature > review-quality
-- **Active scope:** feature-review-quality against the ship commits `d34cfa1` (Rust) + `8909034` (frontend). Ship: full suite REUSED from the last-phase codify run (`Test scope: full — last phase`, `pnpm verify:auto` EXIT 0, 4484 vitest + every cargo binary); after it only WIP edits (scratchpad paths redacted); lint/prettier/tsc/cargo fmt re-run green. Pre-push identifier grep (the memory's alternation + the mini host labels + both pairing fingerprints) over every added line and new file: 0 hits after the redaction. NOT pushed (`main` runs ahead of origin; the operator pushes).
+- **Path:** Feature > finalize
+- **Active scope:** feature-finalize (refactor done: CRITICAL + MAJOR + MINORs 1–3 fixed; the arch MINOR (`companionFocus` → `companionStore.ts`; `claudesk_active` from webview focus/blur + `document.hasFocus()`, not `WindowEvent::Focused`) goes into arch §A/§F's as-built note; WBS 6.2 drop "rename").
 - **Blocked:** none
 - **Unvisited:** none (Phase 3 is the last)
 - **Open discoveries:** none
@@ -227,3 +227,54 @@ Classification: Flaky test — failure unrelated to the new code (the agy hook s
 Confidence: high that it is unrelated (WP3 touched neither `src-tauri/resources/*hook*` nor this test, and no Rust outside `companion_link/` + `app_menu/`); flakiness itself to be confirmed by re-runs
 Evidence: `pnpm verify:auto` (Phase 3 codify, full) → `SessionStart: exit ExitStatus(unix_wait_status(14))` at tests/agy_hook_pl_output.rs:239, every other suite green (vitest 4484, lib 1735)
 Action: re-run that test binary up to 2 more times, then the full gate; no code or test change. RESULT: re-run 1 → `12 passed`, re-run 2 → `12 passed` (flaky confirmed); the test's name added to `SURFACE-2026-11-27-UNIDENTIFIED-RUST-LIB-TEST-FLAKE` (the backlog entry that asked for it).
+
+## Code-Quality Review
+
+### Code-Quality Review — m21-wp3-phone-sheet (2026-12-19, diff `d34cfa1^..623530d`)
+
+#### Strengths
+- The serving epoch is checked in `install_live` under the same `LiveSlot` lock `stop_serving` takes; the mid-handshake test has a completed-handshake positive control. A seam WP4 can trust.
+- `CtrlHooks::paired` writes from a copy before memory/pin; `persist_error` has its own slot. Both WP2 MAJORs fixed at the root, tested with a real unwritable dir.
+- Decisions are pure and directly tested (`phoneSheetMode`, `buildWorkspacesMessage`, `buildFocusMessage`, `companionCommands`); `commands` comes from the header's own two booleans.
+- The focus record is written only by real `focusin`, never `document.activeElement`, dropped on unmount (arch §F's inert-background constraint).
+- Small correct details: subscribe-before-fetch with `prev ?? s`, timers not rAF, the guard count bump explained in-line.
+
+#### Issues
+**CRITICAL**
+- [src/App.tsx Esc handler · src/companion/PhoneSheet.tsx layer `onKeyDown`] Esc with the Phone sheet stacked over Settings / the dashboard / the invite dismisses the overlay BEHIND it and leaves the sheet up: App's capture-phase handler (via `escDismissTarget`, which does not know the sheet) closes the other overlay and `preventDefault`s, then the sheet's `defaultPrevented` check (meant for its ConfirmModal) skips its own close. `escDismiss.ts` says a third overlay belongs in its table. No test stacks the sheet. (Confirmed by reading `escDismiss.ts` + App's handler, 2026-12-19.)
+
+**MAJOR**
+- [src/companion/PhoneSheet.tsx open-focus / close] Focus is not restored on close: Done / Esc / backdrop removes the focused node and focus falls to `<body>`, so typing after ⌘⇧M → Done goes nowhere until a click. `PickerOverlay.tsx` captures `prevFocus` and restores it.
+
+**MINOR**
+- [src/companion/PhoneSheet.tsx `openError`] A stale pairing-open error (e.g. "Is Tailscale running?") stays after the tick clears the backend's `last_error`; a sheet opened in `key-waiting` never auto-shows a code after the unlock (`autoOpened` latched).
+- [src/companion/PhoneSheet.tsx actions] `keyRetry`, `unpair`, `keyReset`, pairing Confirm/Cancel have no `.catch`: a rejected invoke is an unhandled rejection, never shown (unlike `setEnabled`).
+- [src/companion/companionStore.ts `companionSurfaceFor`] matches the whole `.prompt-panel` (toolbar, buttons), not just the editor the plan said; WP4 routes `keys` to CM6 by this record.
+- [arch/companion-link.md §F] names the store `companionFocus` and `claudesk_active` from `WindowEvent::Focused`; as built it is `companionStore.ts` and webview focus/blur + `document.hasFocus()`. Finalize's as-built note must say so.
+
+#### Assessment
+The Rust hardening is the strongest part: both review MAJORs fixed at the root with positive-controlled tests, a trustworthy base for WP4. The frontend follows the codebase's pure-decision / thin-React shape and the publisher is frame-independent. The debt is the Phone sheet's integration as an app-level overlay: it joined neither the Esc-ownership table nor the focus-restore precedent, one shipped bug (Esc peels the wrong layer) and one keystroke-loss gap, both small and local.
+
+#### If you disagree
+Mark a finding `[DISMISSED]` in this section before `feature-finalize` archives the WIP.
+
+#### Disposition (drive_mode=autopilot)
+CRITICAL present → F40: `feature-refactor` ran before finalize and FIXED the CRITICAL, the MAJOR and MINORs 1–3 (commit below); the arch MINOR is finalize's as-built note. Nothing left to backlog.
+- CRITICAL → the sheet owns Esc via `useEscCapture` (window capture, before App's document listener): a confirm on it is cancelled first, else the sheet closes; nothing behind it sees the key. `escDismiss.ts` notes why the sheet is not in its table. Tests: real App, sheet over Settings, one Esc → sheet closed, Settings open; a document capture listener behind the sheet never sees the Esc. (A second Esc closing Settings is NOT drivable in the jsdom boot: a throwaway control showed a document-level Esc does not close Settings there even with no sheet.)
+- MAJOR → `prevFocus` captured at the first render, `restoreFocus(prevFocus)` (PickerOverlay's) on every close.
+- MINOR 1 → a pairing-open error is shown only while not listening; the auto-open is not latched while the key is unreadable (a locked-keychain open shows a code after the unlock).
+- MINOR 2 → every sheet command goes through `act` (`actionError`, no unhandled rejection).
+- MINOR 3 → "prompt" = `.prompt-panel .cm-editor` only; a Prompt-panel button is "other".
+- Mutants R1–R6 (one per fix) each fail their test; restored (`shasum -c` OK). Full gate `pnpm verify:auto` → EXIT 0 (58 s), `Tests 4490 passed`, every cargo binary ok.
+
+## Test Triage — companionStoreLive › "defaults to terminal; Prompt → prompt; editor → other…" (refactor, F40)
+Classification: Obsolete test — the review's MINOR deliberately narrowed "prompt" from the whole `.prompt-panel` to its CM6 editor (`.prompt-panel .cm-editor`); the fixture focuses a plain `div` inside `.prompt-panel`, which is now (correctly) a toolbar-like "other"
+Confidence: high
+Evidence: `expected 'terminal' to be 'prompt'` at the first Prompt focus; the fixture's `cm` element has no `cm-editor` class, unlike the real PromptPanel (CM6's root is `.cm-editor`)
+Action: give the fixture's editor the real `cm-editor` class, and ADD the case the narrowing exists for (a button inside `.prompt-panel` → "other", record kept). RESULT: passes; mutant R6 (selector widened back) fails it.
+
+## Test Triage — phoneSheetLive › "a pairing open that fails says why in plain words" (refactor, F40)
+Classification: Obsolete test — the review's MINOR made a pairing-open error show only while the link is NOT listening (once listening, the reason is stale); the fixture's base state says `listening: true` while the open fails, a combination the backend does not produce for "no tailnet address"
+Confidence: high
+Evidence: `expected [] to include 'No tailnet address: is Tailscale running?'`; `base` has `listening: true`
+Action: mount that case with `listening: false` (what the backend reports with no tailnet address), and ADD the stale case (a later state with `listening: true` hides it). RESULT: passes; mutant R4 (error shown regardless) fails the stale case.

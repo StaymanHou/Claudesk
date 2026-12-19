@@ -101,9 +101,17 @@ describe("the focus record follows real focus inside the workspace", () => {
     );
     const prompt = document.createElement("div");
     prompt.className = "prompt-panel";
+    // The real Prompt editor is CM6, whose root is `.cm-editor`.
     const cm = document.createElement("div");
-    prompt.appendChild(cm);
+    cm.className = "cm-editor";
+    const toolbarButton = document.createElement("button");
+    prompt.append(toolbarButton, cm);
     right.appendChild(prompt);
+    // A Prompt-panel BUTTON is not the editor: "other", and the record stays terminal (WP4 must
+    // not send keys into CM6 because a toolbar button had focus).
+    await focusIn(toolbarButton);
+    expect(focusSurfaceFor(MOUNTED_ID)).toBe("other");
+    expect(focusRecordFor(MOUNTED_ID)).toBe("terminal");
     await focusIn(cm);
     expect(focusRecordFor(MOUNTED_ID)).toBe("prompt");
     expect(focusSurfaceFor(MOUNTED_ID)).toBe("prompt");

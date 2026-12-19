@@ -23,6 +23,11 @@
 // A dialog stacked INSIDE one of these overlays (F-b's New-profile wizard, the profile Delete
 // confirm) is not an app-level overlay: it owns Esc via `useEscCapture` (a window capture
 // listener, which runs before App's document one) instead of an entry here.
+//
+// ⚠️ The M21 Phone sheet (`companion/PhoneSheet.tsx`, z-index 60) is app-level but ALSO owns Esc
+// via `useEscCapture`, not an entry here: it is the front-most layer whenever it is open (it can be
+// opened over all three above), and it has confirms of its own that must take Esc before it does.
+// So it is never in this table's contest; one Esc on it never reaches App's handler.
 
 /** Which overlays are currently mounted. */
 export interface OverlayState {

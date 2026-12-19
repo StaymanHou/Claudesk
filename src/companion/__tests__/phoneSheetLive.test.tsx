@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act } from "react";
+import { act, useState } from "react";
 import { PhoneSheet } from "../PhoneSheet";
 import type { LinkStateView, PairingQr } from "../linkState";
 import {
@@ -100,7 +100,8 @@ describe("the Phone sheet", () => {
   });
 
   it("a pairing open that fails says why in plain words", async () => {
-    await mount(base, (cmd) =>
+    // What the backend reports with no tailnet address: on, not listening.
+    await mount({ ...base, listening: false }, (cmd) =>
       cmd === "companion_pairing_open"
         ? Promise.reject("No tailnet address: is Tailscale running?")
         : undefined,
@@ -280,5 +281,97 @@ describe("the Phone sheet", () => {
       );
     });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed command is shown in plain words (no unhandled rejection)", async () => {
+    await mount(
+      { ...base, paired_label: "placeholder-phone", paired_at: 1 },
+      (cmd) =>
+        cmd === "companion_unpair"
+          ? Promise.reject("Could not save the phone link settings: denied")
+          : undefined,
+    );
+    await click("phone-sheet-unpair");
+    await click("confirm-unpair-go");
+    const errs = [
+      ...document.querySelectorAll('[data-testid="phone-sheet-error"]'),
+    ].map((e) => e.textContent);
+    expect(errs).toContain("Could not save the phone link settings: denied");
+  });
+
+  it("closing gives the focus back to what had it before", async () => {
+    const before = document.createElement("textarea");
+    document.body.appendChild(before);
+    before.focus();
+    await mount({ ...base, paired_label: "placeholder-phone", paired_at: 1 });
+    expect(document.activeElement).toBe(q("phone-sheet"));
+    await click("phone-sheet-close");
+    expect(document.activeElement).toBe(before);
+    before.remove();
+  });
+
+  it("Esc reaches the sheet first (window capture): a document listener behind it never sees it", async () => {
+    // App's overlay Esc handler is a DOCUMENT capture listener; this stands in for it.
+    const behind = vi.fn();
+    document.addEventListener("keydown", behind, true);
+    const { onClose } = await mount({
+      ...base,
+      paired_label: "placeholder-phone",
+      paired_at: 1,
+    });
+    await act(async () => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    document.removeEventListener("keydown", behind, true);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(behind).not.toHaveBeenCalled();
+  });
+
+  // ---- state changes while the sheet is open (a wrapper re-renders it with new state) ----
+
+  let setLive: ((s: LinkStateView) => void) | null = null;
+  function Live({ initial }: { initial: LinkStateView }) {
+    const [s, set] = useState(initial);
+    setLive = set;
+    return <PhoneSheet state={s} onClose={() => {}} />;
+  }
+  async function push(next: LinkStateView) {
+    await act(async () => setLive!(next));
+    await settle();
+  }
+  const errorTexts = () =>
+    [...document.querySelectorAll('[data-testid="phone-sheet-error"]')].map(
+      (e) => e.textContent,
+    );
+
+  it("a pairing-open error goes away once the link is listening again", async () => {
+    const down = { ...base, listening: false };
+    await mountLive(<Live initial={down} />, (cmd) =>
+      cmd === "companion_pairing_open"
+        ? Promise.reject("No tailnet address: is Tailscale running?")
+        : base,
+    );
+    expect(errorTexts()).toContain("No tailnet address: is Tailscale running?");
+    await push({ ...base, listening: true });
+    expect(errorTexts()).toEqual([]);
+  });
+
+  it("opened while the keychain is locked: shows a code by itself once it unlocks", async () => {
+    const locked = {
+      ...base,
+      listening: false,
+      key_problem:
+        "Claudesk could not read the link key (the keychain is locked).",
+      key_waiting_for_unlock: true,
+    };
+    await mountLive(<Live initial={locked} />, (cmd) =>
+      cmd === "companion_pairing_open" ? QR : base,
+    );
+    expect(cmds()).not.toContain("companion_pairing_open");
+    await push(base); // unlocked, unpaired
+    expect(cmds()).toContain("companion_pairing_open");
+    expect(q("phone-sheet-qr")).not.toBeNull();
   });
 });

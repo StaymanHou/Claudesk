@@ -96,4 +96,18 @@ describe("App opens the Phone sheet", () => {
     await waitFor(sheet, "the sheet from the menu");
     await closeSheet();
   });
+
+  it("stacked over Settings, one Esc closes the SHEET and leaves Settings open (review CRITICAL)", async () => {
+    expect(sheet()).toBeNull();
+    await key({ key: ",", metaKey: true, shiftKey: false });
+    await waitFor(() => q('[data-testid="settings-panel"]'), "Settings");
+    await key({ key: "M", metaKey: true, shiftKey: true });
+    await waitFor(sheet, "the sheet over Settings");
+    await key({ key: "Escape", metaKey: false, shiftKey: false });
+    await waitFor(() => (sheet() === null ? true : null), "the sheet to close");
+    expect(q('[data-testid="settings-panel"]')).not.toBeNull();
+    // ⚠️ Not asserted here: a SECOND Esc closing Settings. In this jsdom boot a document-level Esc
+    // does not close Settings even with no sheet ever opened (a throwaway control, 2026-12-19), so
+    // that step would test the harness, not the sheet.
+  });
 });

@@ -8,11 +8,21 @@
 // ⚠️ The QR is an SVG rendered in Rust: the one-time code never sits in a frontend store.
 // ⚠️ PORTALED to <body> inside the fixed `.picker-dialog-layer` (the NewProjectSheet /
 // ConfirmModal-in-a-row precedent), and it takes focus on open so keys stop reaching the
-// terminal underneath (a WKWebView button click does not move focus).
+// terminal underneath (a WKWebView button click does not move focus). Every close gives the
+// focus back to what had it before (`restoreFocus`, the PickerOverlay precedent), so typing
+// after ⌘⇧M → Done reaches the terminal again.
+//
+// ⚠️ It OWNS Esc through a WINDOW capture listener (`useEscCapture`), which runs before App's
+// document-capture overlay handler: the sheet (z-index 60) can be opened on top of Settings, the
+// dashboard or the invite, and App's `escDismissTarget` would otherwise close the layer BEHIND
+// it and leave the sheet up (the M21 WP3 review CRITICAL). One Esc peels exactly one layer: a
+// confirm open on the sheet is cancelled first, else the sheet closes.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ConfirmModal } from "../components/workspace/editor/ConfirmModal";
+import { restoreFocus } from "../components/picker/PickerOverlay";
+import { useEscCapture } from "../components/settings/useEscCapture";
 import { companionLink, type LinkStateView, type PairingQr } from "./linkState";
 import {
   formatCountdown,
@@ -39,8 +49,16 @@ export function PhoneSheet({ state, onClose }: PhoneSheetProps) {
   const [qr, setQr] = useState<PairingQr | null>(null);
   const [deadline, setDeadline] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  // `companion_pairing_open` failed: shown only while the link is not listening (once the 5 s
+  // tick binds a listener, the reason is stale and the backend's own `last_error` took over).
   const [openError, setOpenError] = useState<string | null>(null);
+  // Any other command failed (Try again, Unpair, Reset, Confirm, the switch): shown until the
+  // next action starts.
+  const [actionError, setActionError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
+  // What had focus BEFORE the sheet opened (normally the center-stage terminal or Prompt),
+  // captured at the first render, before the sheet takes focus.
+  const [prevFocus] = useState<Element | null>(() => document.activeElement);
   const sheetRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const autoOpened = useRef(false);
@@ -74,8 +92,11 @@ export function PhoneSheet({ state, onClose }: PhoneSheetProps) {
   }, []);
 
   // Opening the sheet with no phone shows a fresh code by itself (arch §B), once per open.
+  // ⚠️ Not latched while the key is unreadable: a sheet opened while the keychain is locked
+  // shows a code once it unlocks (or after Reset), as its "starts by itself" note promises.
   useEffect(() => {
     if (state === null || autoOpened.current) return;
+    if (state.key_problem !== null) return;
     autoOpened.current = true;
     if (!shouldAutoOpenPairing(state)) return;
     companionLink.pairingOpen().then(applyQr, applyOpenError);
@@ -90,12 +111,40 @@ export function PhoneSheet({ state, onClose }: PhoneSheetProps) {
 
   const close = useCallback(() => {
     void companionLink.pairingClose().catch(() => {});
+    restoreFocus(prevFocus);
     onClose();
-  }, [onClose]);
+  }, [onClose, prevFocus]);
+
+  /** Run one command, showing its failure in plain words (never an unhandled rejection). */
+  const act = (p: () => Promise<unknown>) => {
+    setActionError(null);
+    p().catch((e) => setActionError(String(e)));
+  };
+
+  const pendingLabel = pendingPairLabel(state);
+  const decidePairing = (c: "confirm" | "cancel") =>
+    act(() =>
+      (c === "confirm"
+        ? companionLink.pairingConfirm()
+        : companionLink.pairingCancel()
+      ).then(() => {
+        setQr(null);
+        setDeadline(null);
+      }),
+    );
+
+  // Esc: the confirm on top first (as its own Cancel), else the whole sheet. See the header.
+  useEscCapture(true, () => {
+    if (pendingLabel !== null) decidePairing("cancel");
+    else if (dialog !== null) setDialog(null);
+    else close();
+  });
 
   const mode = phoneSheetMode(state);
-  const pendingLabel = pendingPairLabel(state);
-  const errors = sheetErrors(state, openError);
+  const errors = sheetErrors(
+    state,
+    state?.listening ? actionError : (openError ?? actionError),
+  );
   const remaining = deadline === null ? 0 : (deadline - now) / 1000;
   const consumed = state?.pairing?.consumed ?? false;
   const expired =
@@ -109,7 +158,7 @@ export function PhoneSheet({ state, onClose }: PhoneSheetProps) {
     }
     setQr(null);
     setDeadline(null);
-    await companionLink.setEnabled(on).catch((e) => setOpenError(String(e)));
+    act(() => companionLink.setEnabled(on));
   };
 
   const body = () => {
@@ -152,7 +201,7 @@ export function PhoneSheet({ state, onClose }: PhoneSheetProps) {
                 type="button"
                 className="confirm-dialog-btn"
                 data-testid="phone-sheet-key-retry"
-                onClick={() => void companionLink.keyRetry()}
+                onClick={() => act(companionLink.keyRetry)}
               >
                 Try again
               </button>
@@ -261,14 +310,9 @@ export function PhoneSheet({ state, onClose }: PhoneSheetProps) {
         if (e.target === e.currentTarget) close();
       }}
       onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        // A ConfirmModal on top handles (and prevents) its own Esc.
-        if (e.key === "Escape" && !e.defaultPrevented) {
-          e.preventDefault();
-          close();
-        }
-      }}
+      // Esc never gets here: `useEscCapture` (window capture) took it. Other keys stop here so
+      // nothing underneath (a picker row, a terminal) sees them.
+      onKeyDown={(e) => e.stopPropagation()}
     >
       <div
         ref={sheetRef}
@@ -319,16 +363,7 @@ export function PhoneSheet({ state, onClose }: PhoneSheetProps) {
       {pendingLabel !== null && (
         <ConfirmModal
           spec={pairConfirmSpec(pendingLabel)}
-          onChoose={(c) =>
-            void (
-              c === "confirm"
-                ? companionLink.pairingConfirm()
-                : companionLink.pairingCancel()
-            ).then(() => {
-              setQr(null);
-              setDeadline(null);
-            })
-          }
+          onChoose={decidePairing}
         />
       )}
       {dialog === "unpair" && state?.paired_label && (
@@ -336,7 +371,7 @@ export function PhoneSheet({ state, onClose }: PhoneSheetProps) {
           spec={unpairSpec(state.paired_label)}
           onChoose={(c) => {
             setDialog(null);
-            if (c === "go") void companionLink.unpair();
+            if (c === "go") act(companionLink.unpair);
           }}
         />
       )}
@@ -345,7 +380,7 @@ export function PhoneSheet({ state, onClose }: PhoneSheetProps) {
           spec={resetKeySpec()}
           onChoose={(c) => {
             setDialog(null);
-            if (c === "go") void companionLink.keyReset();
+            if (c === "go") act(companionLink.keyReset);
           }}
         />
       )}

@@ -113,14 +113,15 @@ export function resetCompanionStoreForTests(): void {
 
 /**
  * Which surface a focus target is in, for the focus record. Pure (duck-typed `closest`, like
- * `deriveFocusHalf`): the Prompt panel's editor → "prompt"; anywhere in the left half (the CC
- * terminal) → "terminal"; anything else inside the workspace → "other".
+ * `deriveFocusHalf`): the Prompt panel's EDITOR (its CM6 `.cm-editor`) → "prompt"; anywhere in
+ * the left half (the CC terminal) → "terminal"; anything else inside the workspace (incl. the
+ * Prompt panel's own buttons, whose keys WP4 must not send into CM6) → "other".
  */
 export function companionSurfaceFor(target: EventTarget | null): FocusSurface {
   if (!target || typeof (target as Element).closest !== "function")
     return "other";
   const el = target as Element;
-  if (el.closest(".prompt-panel")) return "prompt";
+  if (el.closest(".prompt-panel .cm-editor")) return "prompt";
   if (el.closest(".workspace-left")) return "terminal";
   return "other";
 }
