@@ -27,4 +27,10 @@ Command replies that matter at boot: `prune_missing_projects → []`, `list_proj
   again, so its gated lines disappear. **Re-broadcast after any unmount/remount step** (paydown
   WP13, `pickerRowCallbacksLive.test.tsx`). In the real app the seed returns the true value, so
   this is a harness artifact, not a product bug.
+- ⚠️ **A document-level Esc does NOT close Settings in this boot** (2026-12-19, M21 WP3 refactor; a
+  throwaway control: boot → ⌘, opens Settings → `document.dispatchEvent(keydown Escape)` → Settings
+  still mounted, with no other overlay ever opened). So a test here that needs "Esc closes Settings"
+  tests the HARNESS, not the app. Assert only what the boot can drive (e.g. "one Esc closes the Phone
+  sheet and Settings stays open", `phoneSheetWiring.test.tsx`), and take the Esc-closes-Settings
+  property to a component-level test or `escDismiss.test.ts`. Why it fails here was not chased.
 - A mocked IPC proves the webview side only. See [[verify-self-stub-cannot-cross-subprocess-boundary]]. The entry uses StrictMode, so [[strictmode-remount-deadlocks-an-unreleased-fetch-latch]] can bite here too.

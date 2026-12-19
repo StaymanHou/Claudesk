@@ -500,33 +500,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 
 # m21-wp2-link-backend-core — 2026-12-18
 
-## SURFACE-2026-12-18-QUALITY-WP2-PERSIST-ERROR-CLEARED-BY-BIND-DECISION
-- **Source:** feature-review-quality (M21 WP2, MAJOR)
-- **Type:** gap
-- **Summary:** `LinkController::persist` records a failed `link.json` write in `last_error`, then `apply_bind_decision` clears it in the same call (not-listening branch and after a successful bind).
-- **Context:** Link off with a failed write shows no error and the link is back on at next launch (file still `enabled: true`); same for a failed unpair. The off switch fails silently (`a-silent-non-action-must-not-read-as-done`).
-- **Suggested action:** Keep persist errors in their own field (shown by the sheet), or let `apply_bind_decision` clear only errors it set; a test with an unwritable app-data dir.
-- **Priority:** medium
-- **Status:** pending
-
-## SURFACE-2026-12-18-QUALITY-WP2-PAIRED-HOOK-PARTIAL-WRITE
-- **Source:** feature-review-quality (M21 WP2, MAJOR)
-- **Type:** gap
-- **Summary:** `CtrlHooks::paired` sets `st.link.phone` before `write_link_file`; a failed write returns `Err` with the phone still in memory and no pin installed.
-- **Context:** The phone is told `internal`, the sheet shows it paired, and the next `persist` writes that phone to disk, so the next launch pins a pairing that was reported as failed.
-- **Suggested action:** Build the new `LinkFile` on a copy, write it, then commit to `st` and `set_pin`; a test with a failing write.
-- **Priority:** medium
-- **Status:** pending
-
-## SURFACE-2026-12-18-QUALITY-WP2-CONNECTION-TASKS-OUTLIVE-THE-LISTENER
-- **Source:** feature-review-quality (M21 WP2, MAJOR)
-- **Type:** gap
-- **Summary:** `stop_listener` aborts the accept loop and closes the live connection, but per-connection tasks (`tokio::spawn` in `accept_loop`) are not tracked: a handshake in flight at link-off reaches `authenticated()` → `install_live()` with the link off and nothing bound, and stays up.
-- **Context:** "Off means off" holds for sockets but not sessions; from WP4 that session can send keys and text. Not reachable by an unpaired device (the pin still gates it), but it defeats the operator's off switch.
-- **Suggested action:** An `active`/generation flag on `ServerShared` that `authenticated` checks before `install_live` (and `pairing_connection` before pairing), or a `JoinSet` of connection tasks that `stop_listener` aborts; a test that turns the link off mid-handshake. Fix BEFORE WP4.
-- **Priority:** medium
-- **Status:** pending
-
 ## SURFACE-2026-12-18-QUALITY-WP2-PORT-OVERRIDE-ZERO-IN-PRODUCTION-CHECK
 - **Source:** feature-review-quality (M21 WP2, MINOR)
 - **Type:** tech-debt

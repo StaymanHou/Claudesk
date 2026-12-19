@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: M21 WP3 — the Phone sheet, Pair Phone…, the indicator, the snapshot publisher
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** Completed 2026-12-19 (finalize)
 **Created:** 2026-12-19
 **Entry:** spec (complex feature)
 **WBS:** `workflow-system/product/wbs.md` → WP3 (tasks 3.0–3.7). Design: `workflow-system/product/arch/companion-link.md` §B, §C, §D, §F (publisher + focus record), §G.
@@ -211,8 +211,8 @@ WP2 built the companion link's Rust core (keys, pinned verifier, pairing, listen
     — evidence: new tests (`snapshotPublisher.test.tsx`, now 14): off → on republishes both even when unchanged; `claudesk_active` follows window blur / focus. Everything else the operator approved was already covered (live Workspace commands = rendered buttons, focus record, drop; the hook's open/reorder/rename/close/status/picker/debounce/no-rAF; the real App publishing at boot). Mutants, each alone, restored (`shasum -c` OK): P1 publishes while off → `2 failed`; P2 no reset on disable → `1 failed`; P7 `claudesk_active` constant → `1 failed`; P3 Workspace's focus write removed → `1 failed`; P4 commands from a copy (`restore: true`) → `3 failed`; P5 no drop on close → `1 failed`; P8 Prompt surface unrecognised → `1 failed`; P6 App does not mount the publisher → wiring `1 failed`. Full gate `pnpm verify:auto` → EXIT 0 (57 s, 2nd run; see Test Triage for the 1st): `Tests 4484 passed`, every `cargo test` binary ok.
 
 ## Current Node
-- **Path:** Feature > finalize
-- **Active scope:** feature-finalize (refactor done: CRITICAL + MAJOR + MINORs 1–3 fixed; the arch MINOR (`companionFocus` → `companionStore.ts`; `claudesk_active` from webview focus/blur + `document.hasFocus()`, not `WindowEvent::Focused`) goes into arch §A/§F's as-built note; WBS 6.2 drop "rename").
+- **Path:** Feature > done
+- **Active scope:** none (archived 2026-12-19).
 - **Blocked:** none
 - **Unvisited:** none (Phase 3 is the last)
 - **Open discoveries:** none
@@ -278,3 +278,12 @@ Classification: Obsolete test — the review's MINOR made a pairing-open error s
 Confidence: high
 Evidence: `expected [] to include 'No tailnet address: is Tailscale running?'`; `base` has `listening: true`
 Action: mount that case with `listening: false` (what the backend reports with no tailnet address), and ADD the stale case (a later state with `listening: true` hides it). RESULT: passes; mutant R4 (error shown regardless) fails the stale case.
+
+## Retrospect
+- **What changed in our understanding:** Two things the design took as given turned out not to exist. Claudesk has no way to rename an open workspace (`display_name` comes from the folder), so "rename" in the phone protocol, the WBS and this plan has nothing to fire on. And the phone app cannot pair yet: its QR scan is its own M5 WP5, so WP3.7's real-phone handshake can't happen on Claudesk's schedule (moved to WBS 6.6). Also, the header's `commands` depend on four per-workspace inputs (gate, profile, host substrate, agent), so "the same funnel" had to mean each Workspace reporting what it renders, not App recomputing it.
+- **Assumptions that held:** WP2's backend needed only small seams for the UI (`persist_error`, `PairingQr.address`). Fixing the three review MAJORs at the root (write from a copy, one lock for the serving epoch) took about a phase. The webview publishes while hidden with timers and no rAF, as WP1 predicted. The stand-in phone drove every live check, including a real hook-script status.
+- **Assumptions that were wrong:** A new app-level overlay could rely on its own React `onKeyDown` for Esc. App's document-capture Esc table runs first, so with the sheet stacked over Settings, Esc closed the layer behind it. Phase 2's tests and live checks missed this because they never stacked the sheet; the code review caught it. The bridge's IPC capture couldn't serve as a "nothing sent" instrument: it returned `[]` even for a positive control, as the lessons doc warns, so that property rests on the unit test. An App.tsx hot reload that adds a hook resets the dev webview and orphans an open session; the dev app needed a clean relaunch.
+- **Approach delta:** The plan kept three phases. Phase 3 put `commands` and the focus record in a small external store (`companionStore.ts`) instead of a `companionFocus` module. `claudesk_active` comes from webview focus/blur instead of `WindowEvent::Focused`. A review-driven refactor (`18c3535`) moved the sheet's Esc to `useEscCapture` and added focus restore, the missing `.catch`es, the narrower "prompt" selector and the stale-error fixes. Live verify-self ran in the orchestrator, not the runner subagent, because the Tauri bridge isn't exposed to subagents. Two pre-existing flakes surfaced (`promptFocusChordLive`; the agy hook SIGALRM, now named in the backlog).
+
+**Closure (Output B):** Requester = operator — closure notice for self-record.
+> **Feature complete:** M21 WP3 (the Phone sheet) has shipped. ⌘⇧M or Claudesk → Pair Phone… pairs a phone from a QR, the filmstrip shows when it's connected, and the phone gets the workspace list and focus live. Try it in `pnpm tauri:dev` with `tooling/companion-client/client.py pair <dev_uri>` then `watch`; the real phone pairs once Claudesk Companion ships its QR scan (WBS 6.6).

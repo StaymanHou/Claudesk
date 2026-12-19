@@ -1,6 +1,6 @@
 ---
 name: hmr-stale-across-file-rename
-description: A long-lived Vite/HMR dev window can half-apply and fake a regression — after a file RENAME *or* any in-place edit to a component holding useRef/useState — and an edit that bubbles to App REMOUNTS every workspace and respawns its CC (stale `cc-N` ids, silent no-op input). Relaunch before believing a verify result, not just before suspecting the diff.
+description: A long-lived Vite/HMR dev window can half-apply and fake a regression — after a file RENAME *or* any in-place edit to a component holding useRef/useState — an edit that bubbles to App REMOUNTS every workspace and respawns its CC (stale `cc-N` ids, silent no-op input), and an App.tsx edit that ADDS a hook resets the webview to the picker with the CC session orphaned in Rust. Relaunch before believing a verify result, not just before suspecting the diff.
 metadata:
   type: project
 ---
@@ -37,6 +37,15 @@ invalidated up to `App`. Every workspace was remounted, so its PTY was respawned
 ANY source edit during a live check, re-read `ccSessionId` from the fiber before driving a turn.
 (Unlike triggers 1–2 this is a clean remount, not a stale tree: listeners were cleaned up correctly,
 1 Stop : 1 record afterwards.)
+
+**4. An `App.tsx` edit that ADDS (or reorders) a hook RESETS the webview to the PICKER (added
+2026-12-19, M21 WP3 Phase 3).** Adding `useCompanionPublisher` + a `useMemo` to `App` changed its
+hook order, so Fast Refresh threw the App state away: the dev window came back on the picker with
+**no workspaces at all** (not remounted, gone), while the scratch-a CC session it had spawned
+**lived on in Rust, orphaned** (nothing in the webview could reach it). A live check started from
+that window would begin from a state no user can reach. Relaunch the dev app (stop the background
+`pnpm tauri:dev` task you started, confirm only YOUR `target/debug/claudesk` PID went away, start
+it again) before any live check that needs open workspaces.
 
 **The rule, stated so it fires next time:** *relaunch before believing a verify RESULT* — not
 merely before suspecting the diff. Any verify-self observation taken after editing a component

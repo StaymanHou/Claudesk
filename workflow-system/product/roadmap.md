@@ -1,7 +1,7 @@
 ---
 stage: roadmap
 state: complete
-updated: 2026-12-18  # M21 WP2 shipped; was: M21 WP1 shipped (GO)
+updated: 2026-12-19  # M21 WP3 shipped; was: M21 WP2 shipped
 ---
 
 # Roadmap
@@ -106,7 +106,7 @@ Each ruling is one line here. Its full text is in the archive, under the heading
 
 ### Milestone 21: Companion link (a paired phone controls Claudesk directly)
 
-⏭ **Next, scheduled 2026-12-18.** Source: the accepted claudesk-companion inbox request (`inbox/archive/2026-12-18-claudesk-companion-m5-companion-link.md`); its filmstrip-divider part already shipped as a task (`4ff4850`). **Scoped at a `/util-grill-me` pass + `/product-vision` revisit, 2026-12-18** (vision → "The direction from here: a paired phone"). It sits on the phone app's critical path: the phone's own M5 exit criterion is tiles that match the filmstrip. ✅ **WP1 (platform probes) shipped 2026-12-18 (`7aaa9d3`): GO**, every assumption held where observable; arch revised (`arch/companion-link.md` ⚙️ WP1 notes). ✅ **WP2 (backend core) shipped 2026-12-18 (`2b0001d`)**: keys, the pinned verifier, pairing, the tailnet listener and the read side, live-verified on `tauri:dev` with the stand-in phone (`tooling/companion-client/`); 3 review MAJORs are WP3's first task.
+⏭ **Next, scheduled 2026-12-18.** Source: the accepted claudesk-companion inbox request (`inbox/archive/2026-12-18-claudesk-companion-m5-companion-link.md`); its filmstrip-divider part already shipped as a task (`4ff4850`). **Scoped at a `/util-grill-me` pass + `/product-vision` revisit, 2026-12-18** (vision → "The direction from here: a paired phone"). It sits on the phone app's critical path: the phone's own M5 exit criterion is tiles that match the filmstrip. ✅ **WP1 (platform probes) shipped 2026-12-18 (`7aaa9d3`): GO**, every assumption held where observable; arch revised (`arch/companion-link.md` ⚙️ WP1 notes). ✅ **WP2 (backend core) shipped 2026-12-18 (`2b0001d`)**: keys, the pinned verifier, pairing, the tailnet listener and the read side, live-verified on `tauri:dev` with the stand-in phone (`tooling/companion-client/`); 3 review MAJORs are WP3's first task. ✅ **WP3 (Phone sheet + publisher) shipped 2026-12-19 (`8909034`, review refactor `18c3535`)**: Pair Phone… ⌘⇧M, the Phone sheet, the filmstrip indicator, the snapshot publisher; the 3 WP2 MAJORs fixed (`d34cfa1`); the stand-in pairs and sees tiles = filmstrip live. The real phone's pairing moved to WBS 6.6 (the phone app has no QR scan until its own M5 WP5). ⏭ Next: WP4 (input commands).
 
 **Goal:** the operator's phone (Claudesk Companion) sees every workspace's name + status dot and drives Claudesk **directly over a link Claudesk owns**: never through macOS keystrokes, whether Claudesk is in front or not, the Mac locked or not.
 

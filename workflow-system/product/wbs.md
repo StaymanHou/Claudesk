@@ -1,7 +1,7 @@
 ---
 stage: wbs
 state: complete
-updated: 2026-12-18  # WP2 shipped (2b0001d); WP3 next — its first task: the 3 WP2 review MAJORs
+updated: 2026-12-19  # WP3 shipped (8909034 + 18c3535); WP4 next; real-phone pairing moved to 6.6
 ---
 
 # WBS — Milestone 21: Companion link (a paired phone controls Claudesk directly)
@@ -59,20 +59,20 @@ updated: 2026-12-18  # WP2 shipped (2b0001d); WP3 next — its first task: the 3
 
 ---
 
-### WP3: Frontend — the Phone sheet, Pair Phone…, the indicator, the snapshot publisher
+### WP3: Frontend — the Phone sheet, Pair Phone…, the indicator, the snapshot publisher ✅ SHIPPED 2026-12-19 (commits d34cfa1, 8909034, 18c3535; live-verified on `tauri:dev` with the stand-in phone; the real phone moved to 6.6)
 **Description:** the operator-facing half of pairing and the webview's half of the read side (arch §F publisher + focus record, §G). **End state: the phone (or the stand-in) pairs from a QR and shows tiles that match the filmstrip**, the phone app's own M5 exit criterion.
 **Milestone:** M21
 **Dependencies:** WP2
 **Size:** M
 **Tasks:**
-- [ ] 3.0 **First, the 3 WP2 review MAJORs** (backlog "Code-quality findings — m21-wp2-link-backend-core"): a failed `link.json` write must stay visible (the bind decision clears it today); the `paired` hook must write before committing the pin to memory; connection tasks must not outlive the listener (link off mid-handshake must not leave a session). Each with a failing-write or link-off-mid-handshake test. Before WP4 gives the live connection keyboard power.
-- [ ] 3.1 App menu "Pair Phone…" (display-only ⌘⇧M accelerator per `arch/app-menu.md`) + the capture-phase chord in `chordRegistry.ts`, both opening the Phone sheet; the chord-registry test updated.
-- [ ] 3.2 The Phone sheet (`.picker-dialog-layer` portal): link switch; unpaired → the QR SVG + 120 s countdown + "New code"; the "Pair this phone? <label>" confirm (Cancel focused); paired → label, date, **Unpair** (confirms, naming the loss); listener errors in plain words; **key unreadable** (arch §G) → the plain reason + **Try again** + **Reset link key** (confirms, naming that the phone must pair again), or "waiting for the keychain to unlock" + Reset only. (Trusted networks are added in WP5.)
-- [ ] 3.3 The connected indicator at the filmstrip's trailing end: present only while the link is on, lit when connected; click opens the sheet.
-- [ ] 3.4 The per-workspace focus record (`companionFocus`): written by real focus through the existing capture-phase handler that feeds `deriveFocusHalf` (terminal vs Prompt editor), defaults to `terminal`, dropped on workspace close.
-- [ ] 3.5 The publisher: `workspaces` (filmstrip order, names, `agent`, `commands` from the same funnels that render the clear/restore buttons) and `focus` (`panel` from the picker state + the center stage's focus record; `claudesk_active` from the window focus), pushed via `companion_publish` on change, debounced without rAF.
-- [ ] 3.6 Tests: jsdom renders of the sheet's four states (off, unpaired, paired, key unreadable) and the indicator's presence/absence; the publisher's snapshot through open, close, reorder, rename, a picker open and an agy workspace; `commands` agrees with the rendered buttons (the same funnel, not a copy). Mutation-proven.
-- [ ] 3.7 Live: pair the stand-in from the dev app's QR (decoded from a screenshot, or the URI from the sheet), `watch` tiles + dots through open/close/reorder/rename and a held verify-human status. Then send the companion workspace a short note that the dev build is reachable for pairing (the full reply went 2026-12-18; see "The reply" below). **Plus (from WP1, deferred by operator decision A, 2026-12-18):** the real phone completes the pinned TLS 1.3 handshake against the dev app (the phone's own TLS stack, Conscrypt/BoringSSL; Phase 1 proved only OpenSSL 3.6 / 4.1 and LibreSSL 3.3).
+- [x] 3.0 **First, the 3 WP2 review MAJORs** (backlog "Code-quality findings — m21-wp2-link-backend-core"): a failed `link.json` write must stay visible (the bind decision clears it today); the `paired` hook must write before committing the pin to memory; connection tasks must not outlive the listener (link off mid-handshake must not leave a session). Each with a failing-write or link-off-mid-handshake test. Before WP4 gives the live connection keyboard power.
+- [x] 3.1 App menu "Pair Phone…" (display-only ⌘⇧M accelerator per `arch/app-menu.md`) + the capture-phase chord in `chordRegistry.ts`, both opening the Phone sheet; the chord-registry test updated.
+- [x] 3.2 The Phone sheet (`.picker-dialog-layer` portal): link switch; unpaired → the QR SVG + 120 s countdown + "New code"; the "Pair this phone? <label>" confirm (Cancel focused); paired → label, date, **Unpair** (confirms, naming the loss); listener errors in plain words; **key unreadable** (arch §G) → the plain reason + **Try again** + **Reset link key** (confirms, naming that the phone must pair again), or "waiting for the keychain to unlock" + Reset only. (Trusted networks are added in WP5.)
+- [x] 3.3 The connected indicator at the filmstrip's trailing end: present only while the link is on, lit when connected; click opens the sheet.
+- [x] 3.4 The per-workspace focus record (`companionFocus`): written by real focus through the existing capture-phase handler that feeds `deriveFocusHalf` (terminal vs Prompt editor), defaults to `terminal`, dropped on workspace close.
+- [x] 3.5 The publisher: `workspaces` (filmstrip order, names, `agent`, `commands` from the same funnels that render the clear/restore buttons) and `focus` (`panel` from the picker state + the center stage's focus record; `claudesk_active` from the window focus), pushed via `companion_publish` on change, debounced without rAF.
+- [x] 3.6 Tests: jsdom renders of the sheet's four states (off, unpaired, paired, key unreadable) and the indicator's presence/absence; the publisher's snapshot through open, close, reorder, rename, a picker open and an agy workspace; `commands` agrees with the rendered buttons (the same funnel, not a copy). Mutation-proven.
+- [x] 3.7 Live: pair the stand-in from the dev app's QR (decoded from a screenshot, or the URI from the sheet), `watch` tiles + dots through open/close/reorder/rename and a held verify-human status. Then send the companion workspace a short note that the dev build is reachable for pairing (the full reply went 2026-12-18; see "The reply" below). **Plus (from WP1, deferred by operator decision A, 2026-12-18):** the real phone completes the pinned TLS 1.3 handshake against the dev app (the phone's own TLS stack, Conscrypt/BoringSSL; Phase 1 proved only OpenSSL 3.6 / 4.1 and LibreSSL 3.3).
 
 **WP3 → WP4 rationale:** read-only first (the grilling's order). It closes the phone side's critical-path criterion (tiles = filmstrip) without waiting on the input half, and it proves the bridge's other direction (webview → Rust → phone) before WP4 adds Rust → webview requests.
 
@@ -117,7 +117,7 @@ updated: 2026-12-18  # WP2 shipped (2b0001d); WP3 next — its first task: the 3
 **Size:** S
 **Tasks:**
 - [ ] 6.1 After `/release`: pair the real phone with the installed app (⌘⇧M from Keyboard & mouse mode), Keychain item created with no prompt on later launches and after the next self-update.
-- [ ] 6.2 **Conformance:** the phone app, built against its stand-in, works against Claudesk unchanged: tiles = filmstrip through open, close, reorder, rename and a verify-human pause; text (incl. 中文) into a named workspace's Prompt; ↑/↓/⏎ answer an `AskUserQuestion`; tokens; send, clear, restore, scroll, the picker, `activate`, all with Claudesk behind another app, and while locked.
+- [ ] 6.2 **Conformance:** the phone app, built against its stand-in, works against Claudesk unchanged: tiles = filmstrip through open, close, reorder and a verify-human pause (⚙️ no rename: an open workspace's name derives from its folder and cannot change, found at WP3); text (incl. 中文) into a named workspace's Prompt; ↑/↓/⏎ answer an `AskUserQuestion`; tokens; send, clear, restore, scroll, the picker, `activate`, all with Claudesk behind another app, and while locked.
 - [ ] 6.3 **Security:** `openssl s_client` with no certificate and with a wrong one is refused on the tailnet and a trusted Wi-Fi address; nothing listens on an untrusted network's Wi-Fi address; nothing listens with the link off; a used and an expired pairing code are refused; the log carries none of the secrets.
 - [ ] 6.4 **No regressions:** with the link unused, the Bluetooth-HID hotkeys (⌘⇧1–9, ⌘⇧O, ⌘↵, ⌘⇧N) work as before.
 - [ ] 6.5 **What WP1 could not observe** (each held only where it was observable): (a) turn the application firewall **on**, enable the link on the installed build, record whether the "Accept incoming network connections?" prompt appears and that an approval survives the next self-update, then **restore the operator's firewall setting**; (b) the real phone on a trusted Wi-Fi connects to the **Developer-ID-signed** build's Wi-Fi address with no Local Network prompt (WP1 used an ad-hoc spike and a Mac client); (c) a real ⌘⇧M keystroke with text selected in the terminal and in the Prompt editor opens the Phone sheet, not Terminal's "Open man Page" Service.

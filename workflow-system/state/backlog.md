@@ -757,9 +757,9 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 
 ## Code-quality findings — m21-wp2-link-backend-core (2026-12-18)
 
-- **Pointer:** **3 MAJOR + 6 MINOR** from the review of `0d8a0cd^..2b0001d` (0 CRITICAL): a failed `link.json` write is reported then cleared by the bind decision; the `paired` hook sets the phone in memory before the write can fail; per-connection tasks outlive the listener (a session can survive link-off); plus port-override test branch, key-write retry every tick, pairing window without a listener, no write deadline/unbounded outbound, uncapped phone label, `tls12` vs "TLS 1.3 only" comment.
+- **Pointer:** **6 MINOR** remain from the review of `0d8a0cd^..2b0001d` (the 3 MAJORs were fixed at M21 WP3, `d34cfa1`, see CHANGELOG 2026-12-19): port-override test branch, key-write retry every tick, pairing window without a listener, no write deadline/unbounded outbound, uncapped phone label, `tls12` vs "TLS 1.3 only" comment.
 
   Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m21-wp2-link-backend-core — 2026-12-18`.
-- **Priority:** medium (3 MAJOR) / low (6 MINOR)
+- **Priority:** low (6 MINOR)
 - **Status:** pending
-- **Pickup shape:** the 3 MAJORs **before WP4** gives the live connection keyboard power, ideally as WP3's first task (controller + server, each with a failing-write or link-off-mid-handshake test); the MINORs ride along.
+- **Pickup shape:** ride along with WP4 where it touches the same code (the write deadline / bounded outbound and the phone-label cap matter most once the phone sends commands), else a paydown sweep.

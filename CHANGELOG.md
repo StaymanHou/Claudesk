@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-19
+
+- **Feature shipped:** M21 WP3 gives the companion link its operator side: ⌘⇧M / Claudesk → Pair Phone… opens a Phone sheet that shows a pairing QR, confirms the phone, unpairs and explains an unreadable link key in plain words; a filmstrip indicator shows the link on and the phone connected; and a snapshot publisher sends the phone the workspace list in filmstrip order (with each workspace's clear/restore availability) and where its keys would land, live and while Claudesk is hidden.
+- **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP2-PERSIST-ERROR-CLEARED-BY-BIND-DECISION — a failed link.json write now keeps its own error the bind decision never clears.
+- **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP2-PAIRED-HOOK-PARTIAL-WRITE — pairing writes link.json from a copy before it commits the phone to memory or installs the pin.
+- **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP2-CONNECTION-TASKS-OUTLIVE-THE-LISTENER — a serving epoch checked under the live slot's lock stops a handshake in flight at link-off from ever becoming a session.
+- **Milestone:** WP3: Frontend — the Phone sheet, Pair Phone…, the indicator, the snapshot publisher
+
 ## 2026-12-18
 
 - **Task closed:** The filmstrip draws a thin vertical divider between tile 5 and tile 6 once a 6th workspace is open, in both expanded and collapsed modes and fixed to the slot through drag-reordering, so it reads like Claudesk Companion's two rows of tiles (⌘⇧1–5 | ⌘⇧6–9).

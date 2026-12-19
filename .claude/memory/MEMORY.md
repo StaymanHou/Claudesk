@@ -22,7 +22,7 @@
 - [React Compiler between hooks](react-compiler-skips-on-computation-between-hooks.md) — A plain `const` between hook calls skips the whole component; errors blame unrelated callbacks.
 - [Unreachable mutant line](mutant-survives-because-its-line-never-executes.md) — A gate short-circuits above it; check the arm is reachable first.
 - [Caller guard for plan*](extracted-machine-needs-a-live-caller-guard.md) — A pure module's tests can't see it has no callers; guard each exported `plan*`.
-- [jsdom whole-app boot](whole-app-jsdom-boot-via-tauri-mockipc.md) — Real `main.tsx` via `mockIPC` + `shouldMockEvents` + `mockWindows` (`appBoot.test.tsx`).
+- [jsdom whole-app boot](whole-app-jsdom-boot-via-tauri-mockipc.md) — Real `main.tsx` via `mockIPC` + `shouldMockEvents` + `mockWindows` (`appBoot.test.tsx`); a document Esc does NOT close Settings there.
 - [mockIPC listen is sync](mockipc-listen-registers-synchronously.md) — A subscribe-then-query race can't occur; wrap the invoke and hold back the `listen` replies.
 - [XtermPane under jsdom](real-xtermpane-mounts-under-jsdom.md) — Fake `@xterm/*`, ResizeObserver, rAF; `useRealTimers()` before teardown.
 - [jsdom listener throws](jsdom-listener-throw-is-silent-in-vitest.md) — Swallowed, test stays green; tap `window` `error`.
@@ -152,7 +152,7 @@
 - [cargo PATH](bash-cargo-env.md) — Bash subshells lack `~/.cargo/env`; prefix PATH.
 - [Bound cross-thread test waits](bound-cross-thread-waits-in-tests.md) — `recv_timeout`, or a mutant hangs `cargo test` and leaves itself on disk.
 - [alarm orphans test binary](perl-alarm-watchdog-orphans-cargo-test-binary.md) — `pgrep -fl claudesk_lib-`, kill yours.
-- [HMR stale after rename](hmr-stale-across-file-rename.md) — Can fake a regression; relaunch first.
+- [HMR stale after rename](hmr-stale-across-file-rename.md) — Can fake a regression; an App hook change resets the webview and orphans CC; relaunch first.
 - [StrictMode latch deadlock](strictmode-remount-deadlocks-an-unreleased-fetch-latch.md) — Release a fetch-once latch in cleanup.
 - [Regex ends block comment](block-comment-terminated-by-regex-star-slash.md) — Prefer `//` headers.
 - [Case-collision names](macos-case-collision-module-naming.md) — `foo.ts` vs `Foo.tsx` collide on macOS.
