@@ -23,6 +23,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { WorkspaceStatusIndicator } from "./WorkspaceStatusIndicator";
+import { PhoneIndicator } from "../../companion/PhoneIndicator";
 import { TileActions } from "./TileActionButton";
 // Only a REMOTE workspace (its key is `ssh://…`) offers Detach.
 import { isRemoteKey } from "../../state/workspaceSurfaces";
@@ -59,6 +60,11 @@ interface FilmstripProps {
   /** Open the GLOBAL time-analytics dashboard (M9 WP6a — the analytics button;
    *  ⌘⇧A is the keyboard parity). Global, not per-workspace. */
   onOpenDashboard: () => void;
+  /** M21 WP3 — the companion link state, for the phone indicator beside the analytics button
+   *  (absent while the link is off or before the state is known). */
+  phoneLink?: { enabled: boolean; connected: boolean } | null;
+  /** M21 WP3 — open the Phone sheet (the indicator's click). */
+  onOpenPhoneSheet?: () => void;
   /** Close a workspace (QoL-WP1 — the per-tile × button). App runs the dirty guard. */
   onClose: (workspaceId: string) => void;
   /** M12 WP2 — close a workspace but leave its session marked UNFINISHED (the hover-
@@ -100,6 +106,8 @@ export function Filmstrip({
   onReorder,
   onAddWorkspace,
   onOpenDashboard,
+  phoneLink,
+  onOpenPhoneSheet,
   onClose,
   onPauseClose,
   onDetach,
@@ -474,6 +482,10 @@ export function Filmstrip({
           />
         </svg>
       </button>
+      {/* M21 WP3 — the companion link's indicator: present only while the link is on. */}
+      {onOpenPhoneSheet && (
+        <PhoneIndicator link={phoneLink} onOpen={onOpenPhoneSheet} />
+      )}
     </div>
   );
 }

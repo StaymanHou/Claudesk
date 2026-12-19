@@ -164,6 +164,10 @@ pub mod ids {
     // frontend-side. A CALLBACK, not a synthetic key: the frontend owns the panel's
     // open state, and re-dispatching a keydown would duplicate the chord path.
     pub const SETTINGS: &str = "app.settings";
+    // M21 WP3 — "Pair Phone…" in the Claudesk app menu, after Settings…. Opens the Phone sheet
+    // (the companion link). ⌘⇧M is DISPLAY-ONLY in the item text, like ⌘, and ⌘⇧N: the real
+    // binding is the frontend capture-phase chord (`companion/pairPhoneChord.ts`).
+    pub const PAIR_PHONE: &str = "app.pairPhone";
     pub const OPEN_SUBLIME_TEXT: &str = "workspace.openSublimeText";
     pub const OPEN_SUBLIME_MERGE: &str = "workspace.openSublimeMerge";
     pub const REVEAL_IN_FINDER: &str = "workspace.revealInFinder";
@@ -191,6 +195,7 @@ pub mod ids {
 pub const FUNCTIONAL_IDS: &[&str] = &[
     ids::CHECK_FOR_UPDATES,
     ids::SETTINGS,
+    ids::PAIR_PHONE,
     ids::PANEL_EDITOR,
     ids::PANEL_DIFF,
     ids::PANEL_TERMINAL,
@@ -246,10 +251,12 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     // here would fire the menu action AND the document chord for one keypress, and the
     // panel's open state is a frontend toggle — so it would open-then-close.
     let settings = MenuItemBuilder::with_id(ids::SETTINGS, "Settings…\t⌘,").build(app)?;
+    let pair_phone = MenuItemBuilder::with_id(ids::PAIR_PHONE, "Pair Phone…\t⌘⇧M").build(app)?;
     let app_menu = SubmenuBuilder::new(app, "Claudesk")
         .about(Some(about_metadata))
         .separator()
         .item(&settings)
+        .item(&pair_phone)
         .separator()
         .item(&check_for_updates)
         .separator()
@@ -585,6 +592,17 @@ mod tests {
             ids::SETTINGS.starts_with("app."),
             "Settings… lives in the Claudesk app menu, so its id should be app.*"
         );
+    }
+
+    #[test]
+    fn pair_phone_id_is_registered_functional_and_in_the_app_menu() {
+        // M21 WP3 — membership pin by NAME, for the reason the Settings test above gives: the
+        // loop tests cannot see a deleted FUNCTIONAL_IDS entry, and a native NSMenuItem click
+        // is not drivable from the bridge.
+        assert!(FUNCTIONAL_IDS.contains(&ids::PAIR_PHONE));
+        assert!(is_functional_id(ids::PAIR_PHONE));
+        // Value pin: the frontend's MENU_IDS.PAIR_PHONE hardcodes this exact string.
+        assert_eq!(ids::PAIR_PHONE, "app.pairPhone");
     }
 
     #[test]

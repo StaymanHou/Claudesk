@@ -1327,6 +1327,13 @@ describe("the guard is not vacuous", () => {
     //            live with the workflow gate off. Every substantive arm of this file ran green
     //            against both modules in the same run that first reported 20.
     //
+    //   20 → 21  M21 WP3 Phase 2 (2026-12-19) — `companion/pairPhoneChord.ts` (⌘⇧M, the Phone
+    //            sheet). Correctly IN SCOPE and correctly UNGATED: the companion link is core-tier
+    //            (arch/companion-link.md §H: "the workflow-gate OFF pin gains no arm"), it depends
+    //            on no `~/.claude/` substrate. The other 43 tests of this file, incl. the chord
+    //            arm's offender check, ran green against it in the same run that first reported 21;
+    //            it is the only new module exporting a `*Chord*` identifier.
+    //
     // ⚠️ For BOTH WP4 bumps the substantive arms of this guard were re-confirmed against the new
     // module BEFORE the count was touched; only the size assertion needed the edit.
     //
@@ -1340,7 +1347,7 @@ describe("the guard is not vacuous", () => {
       selected.length,
       "the chord-module set changed size — if a selector widening added a module this is " +
         "expected, but update the count deliberately; a SHRINK silently disarms this arm",
-    ).toBe(20);
+    ).toBe(21);
   });
 
   it("the chord arm's offender predicate FIRES on an ungated workflow chord", () => {

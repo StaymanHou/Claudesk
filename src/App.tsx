@@ -11,7 +11,7 @@ import {
 import { useWorkspaceList } from "./state/useWorkspaceList";
 import type { WorkspaceNotice } from "./state/workspace";
 import type { AutoResumeAction, OpenIntent } from "./state/predictAction";
-import type { Agent } from "./state/agentCaps";
+import { defaultAgent, type Agent } from "./state/agentCaps";
 // M12 WP2 — clear the unclean-exit flag on a clean close (opt-in per route).
 import { markSessionClean, resolveCloseIntent } from "./state/cleanExit";
 import { detachThenClose } from "./state/detachWorkspace";
@@ -32,6 +32,10 @@ import { workspaceSwitchIndex } from "./components/workspace/workspaceSwitchChor
 import { newWorkspaceChord } from "./components/workspace/newWorkspaceChord";
 import { isDashboardChord } from "./components/workspace/dashboard/dashboardChord";
 import { isSettingsChord } from "./components/settings/settingsChord";
+import { isPairPhoneChord } from "./companion/pairPhoneChord";
+import { PhoneSheet } from "./companion/PhoneSheet";
+import { useCompanionLinkState } from "./companion/linkState";
+import { useCompanionPublisher } from "./companion/snapshotPublisher";
 import { escDismissTarget } from "./components/settings/escDismiss";
 import { WorkflowInviteModal } from "./components/settings/WorkflowInviteModal";
 import { shouldShowWorkflowInviteFor } from "./state/workflowInviteState";
@@ -251,6 +255,31 @@ function App() {
   // Esc closes it while open. Same APP-LEVEL capture-phase pattern. `showDashboard` mounts a
   // single <GlobalDashboard> (lazy), rendered at the app-shell top level below.
   const [showDashboard, setShowDashboard] = useState(false);
+  // M21 WP3 — the Phone sheet (the companion link) is app-level too: ⌘⇧M, Claudesk → Pair
+  // Phone…, and the filmstrip's phone indicator all OPEN it (never toggle). The link state is
+  // read ONCE here and handed to both the sheet and the indicator.
+  const [showPhoneSheet, setShowPhoneSheet] = useState(false);
+  const companionLinkState = useCompanionLinkState();
+  // M21 WP3 — the snapshot publisher (arch §F): the filmstrip's tiles, in ITS order, with each
+  // workspace's agent, plus which workspace is center stage and whether a picker is open. Sends
+  // only while the link is on.
+  const publisherTiles = useMemo(() => {
+    const byId = new Map(workspaces.map((w) => [w.id, w]));
+    return tiles.map((t) => ({
+      id: t.id,
+      project_path: t.project_path,
+      display_name: t.display_name,
+      agent: byId.get(t.id)?.agent ?? defaultAgent(),
+    }));
+  }, [tiles, workspaces]);
+  useCompanionPublisher({
+    enabled: companionLinkState?.enabled ?? false,
+    tiles: publisherTiles,
+    displayStateFor,
+    linkFor,
+    centerId: view === "workspace-open" ? focusedId : null,
+    pickerOpen: view === "picker" || showPicker,
+  });
   // M10.9 WP2 — the app-global Settings panel (⌘, / Claudesk → Settings…). Declared
   // beside showDashboard because the two share one Esc handler below: they are both
   // app-level overlays, and Esc must dismiss only whichever is in front.
@@ -390,6 +419,13 @@ function App() {
       if (isDashboardChord(e)) {
         e.preventDefault();
         setShowDashboard((prev) => !prev); // toggle open/closed
+        return;
+      }
+      // M21 WP3 — ⌘⇧M opens the Phone sheet from anywhere (picker or workspace). Opens, never
+      // toggles: the sheet has its own Done / Esc.
+      if (isPairPhoneChord(e)) {
+        e.preventDefault();
+        setShowPhoneSheet(true);
         return;
       }
       // Esc dismisses the FRONT overlay only. Both the dashboard and (M10.9 WP2) the
@@ -746,6 +782,11 @@ function App() {
         setShowSettings(true);
         return;
       }
+      // M21 WP3 — Claudesk → Pair Phone… (app-global, before the focused-path guard).
+      if (action.callback === "openPhoneSheet") {
+        setShowPhoneSheet(true);
+        return;
+      }
       // WP5 Phase 2 (rework) — PiP mode is app-global (not workspace-scoped), so these run
       // BEFORE the focused-path guard. Each View-menu radio item sets that mode via the
       // single pip_set_mode command (which persists + applies + broadcasts `pip-mode`).
@@ -958,6 +999,8 @@ function App() {
               onReorder={reorderTiles}
               onAddWorkspace={() => setShowPicker(true)}
               onOpenDashboard={() => setShowDashboard(true)}
+              phoneLink={companionLinkState}
+              onOpenPhoneSheet={() => setShowPhoneSheet(true)}
               onClose={requestClose}
               onPauseClose={requestPauseClose}
               onDetach={requestDetach}
@@ -1002,6 +1045,13 @@ function App() {
           loads on first open. Opened via ⌘⇧A, the Filmstrip analytics button, or the picker
           analytics button; dismissed via its own close button or Esc. Whatever is beneath
           (picker or CenterStage + workspaces) stays mounted underneath. */}
+      {/* M21 WP3 — the Phone sheet (portaled into its own fixed layer, z-index 60). */}
+      {showPhoneSheet && (
+        <PhoneSheet
+          state={companionLinkState}
+          onClose={() => setShowPhoneSheet(false)}
+        />
+      )}
       {showDashboard && (
         <Suspense
           fallback={

@@ -39,6 +39,9 @@ export const MENU_IDS = {
   // M10.9 WP2 — "Settings…" opens the app-global Settings panel (same surface as ⌘,).
   // Value must match `app_menu::ids::SETTINGS` byte-for-byte.
   SETTINGS: "app.settings",
+  // M21 WP3 — "Pair Phone…" opens the Phone sheet (the companion link). Value must match
+  // `app_menu::ids::PAIR_PHONE` byte-for-byte.
+  PAIR_PHONE: "app.pairPhone",
   NEW_WORKSPACE: "file.newWorkspace",
   OPEN_SUBLIME_TEXT: "workspace.openSublimeText",
   OPEN_SUBLIME_MERGE: "workspace.openSublimeMerge",
@@ -63,6 +66,7 @@ export const MENU_IDS = {
 export type MenuCallback =
   | "checkForUpdates"
   | "openSettings"
+  | "openPhoneSheet"
   | "newWorkspace"
   | "openSublimeText"
   | "openSublimeMerge"
@@ -148,6 +152,10 @@ export function menuActionFor(id: string): MenuAction | null {
     // so re-dispatching the chord would run the same toggle the menu click already ran.
     case MENU_IDS.SETTINGS:
       return { kind: "callback", callback: "openSettings" };
+    // M21 WP3 — a callback for the same reason as Settings: the sheet's open state is
+    // frontend-owned, and the menu click OPENS it (⌘⇧M opens it too; it never toggles).
+    case MENU_IDS.PAIR_PHONE:
+      return { kind: "callback", callback: "openPhoneSheet" };
     case MENU_IDS.NEW_WORKSPACE:
       return { kind: "callback", callback: "newWorkspace" };
     case MENU_IDS.OPEN_SUBLIME_TEXT:

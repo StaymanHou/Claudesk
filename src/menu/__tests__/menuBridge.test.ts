@@ -100,6 +100,11 @@ describe("menuBridge — callback ids", () => {
       kind: "callback",
       callback: "openSettings",
     });
+    // M21 WP3 — "Pair Phone…" OPENS the Phone sheet (a callback, like Settings).
+    expect(menuActionFor(MENU_IDS.PAIR_PHONE)).toEqual({
+      kind: "callback",
+      callback: "openPhoneSheet",
+    });
     expect(menuActionFor(MENU_IDS.NEW_WORKSPACE)).toEqual({
       kind: "callback",
       callback: "newWorkspace",

@@ -43,6 +43,13 @@ import type {
   WireWorkspaceState,
 } from "../../state/workspaceStatus";
 import { deriveFocusHalf, type FocusHalf } from "./focusHalf";
+import {
+  companionCommands,
+  companionSurfaceFor,
+  dropWorkspace,
+  noteFocus,
+  setWorkspaceCommands,
+} from "../../companion/companionStore";
 import { deriveRightSurface } from "./rightSurface";
 import {
   loadSplitState,
@@ -255,6 +262,8 @@ export function Workspace({
   // M19 WP4 — the agent CLI this workspace runs, carried from the row at open time: the second
   // input of the kind funnel (`workspaceSurfaces`) and the fourth of the workflow funnel.
   const workspaceAgent = workspace.agent;
+  // M21 WP3 — this workspace's id, for the companion store (stable for the component's life).
+  const workspaceId = workspace.id;
   // M18 WP4 — the funnel's THIRD input: where this workspace's session runs. `"local"` for a local
   // workspace (no IPC); a remote one reads its host's substrate (no workflow system there, or not
   // yet known → every workflow surface below is absent, and the absent-host note shows instead).
@@ -552,9 +561,10 @@ export function Workspace({
     workflowEnabled,
     ccSessionId: workspace.cc_session_id,
   });
-  const clearButton = showClearButton({
+  const clearShown = showClearButton({
     ccSessionId: workspace.cc_session_id,
-  }) ? (
+  });
+  const clearButton = clearShown ? (
     <button
       type="button"
       className="workspace-skill-btn workspace-clear-btn"
@@ -942,8 +952,12 @@ export function Workspace({
     // deriving the half from it (not the leaving element) keeps the accent correct when
     // moving directly from one half to the other, and clears to "none" on focus leaving
     // the workspace entirely (relatedTarget null or outside both halves).
-    const onFocusIn = (e: FocusEvent) =>
+    const onFocusIn = (e: FocusEvent) => {
       setFocusHalf(deriveFocusHalf(e.target));
+      // M21 WP3 — the companion focus record: where the phone's keys for this workspace land
+      // (arch §F). Written by REAL focus here, never derived from `document.activeElement`.
+      noteFocus(workspaceId, companionSurfaceFor(e.target));
+    };
     const onFocusOut = (e: FocusEvent) =>
       setFocusHalf(deriveFocusHalf(e.relatedTarget));
     root.addEventListener("focusin", onFocusIn, true);
@@ -952,7 +966,18 @@ export function Workspace({
       root.removeEventListener("focusin", onFocusIn, true);
       root.removeEventListener("focusout", onFocusOut, true);
     };
-  }, [visible]);
+  }, [visible, workspaceId]);
+
+  // M21 WP3 — tell the companion link which header commands exist here, from the SAME two
+  // booleans that render the clear / restore buttons above (never a copy of their conditions).
+  useEffect(() => {
+    setWorkspaceCommands(
+      workspaceId,
+      companionCommands({ clear: clearShown, restore: skillRowShown }),
+    );
+  }, [workspaceId, clearShown, skillRowShown]);
+  // ...and forget this workspace when it closes (workspaces otherwise stay mounted).
+  useEffect(() => () => dropWorkspace(workspaceId), [workspaceId]);
 
   return (
     <div

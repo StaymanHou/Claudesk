@@ -2766,6 +2766,126 @@ body,
   border-color: rgba(255, 255, 255, 0.7);
 }
 
+/* M21 WP3 — the companion link's phone indicator (`PhoneIndicator.tsx`), beside the analytics
+   button and the same shape. Dim while the link waits for a phone; lit (the idle dot's
+   brightness family, no new hue) while one is connected. Absent while the link is off. */
+.filmstrip-phone {
+  width: 60px;
+  height: 60px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.3);
+  background-color: rgba(255, 255, 255, 0.03);
+  border: 1px dashed rgba(128, 128, 128, 0.4);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.filmstrip-phone--connected {
+  color: #f6f6f6;
+  border-style: solid;
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+.filmstrip-phone:hover {
+  color: #fff;
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+/* M21 WP3 — the Phone sheet (`PhoneSheet.tsx`), portaled into `.picker-dialog-layer`. Literals
+   copied from `.new-project-sheet` (no token layer); buttons reuse `.confirm-dialog-btn`. */
+.phone-sheet {
+  width: min(22rem, 92vw);
+  padding: 1rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  background-color: #252526;
+  border: 1px solid #3c3c3c;
+  border-radius: 6px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  outline: none;
+}
+
+.phone-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.phone-sheet-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #f6f6f6;
+}
+
+.phone-sheet-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: #c4c4c4;
+}
+
+.phone-sheet-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #c4c4c4;
+}
+
+.phone-sheet-pairing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.phone-sheet-qr {
+  width: 240px;
+  height: 240px;
+}
+
+.phone-sheet-qr svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.phone-sheet-address {
+  margin: 0;
+  font-size: 0.72rem;
+  font-family: ui-monospace, Menlo, monospace;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.phone-sheet-paired {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.phone-sheet-label {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #f6f6f6;
+}
+
+.phone-sheet-error {
+  margin: 0;
+  font-size: 0.76rem;
+  color: rgba(240, 130, 130, 0.92);
+}
+
+.phone-sheet-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 /* M6 WP11 — the terminal sub-tab row (●1 │ ●2 │ ＋). Mirrors the .right-panel-toggle
    tab row visually but is scoped INSIDE the terminal slot. A thin flex row; tabs
    left-aligned, the ＋ rides along at the end of the list. */

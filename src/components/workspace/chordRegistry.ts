@@ -161,6 +161,15 @@ export const CHORD_REGISTRY: readonly ChordEntry[] = [
     claudeskOwned: true,
     requiresWorkflowGate: false,
   },
+  {
+    id: "pair-phone",
+    label: "⌘⇧M",
+    host: "app",
+    outcomes: [{ description: "Open the Phone sheet (pair a phone)" }],
+    matcher: "companion/pairPhoneChord.ts",
+    claudeskOwned: true,
+    requiresWorkflowGate: false,
+  },
 
   // ---- workspace-scoped: registered by RightPanelHost.tsx ----
   {
