@@ -20,6 +20,7 @@
 //! [`server`], [`net`] and the [`controller`] that owns the state and the listener. Phase 3:
 //! the read side and the Tauri commands.
 
+pub mod bridge;
 pub mod commands;
 pub mod controller;
 pub mod error;
@@ -32,3 +33,4 @@ pub mod read_side;
 pub mod server;
 pub mod store;
 pub mod tls;
+pub mod window;

@@ -33,6 +33,12 @@ import { ConfirmModal } from "../editor/ConfirmModal";
 import { injectCommand } from "../autoResumeFire";
 import { promptInjectFailure } from "../injectFailure";
 import { planSend, type SendMode } from "./sendStagedDraft";
+import type { KeyEntry } from "../../../companion/linkBridge";
+import {
+  appendToPrompt,
+  applyPromptKeys,
+} from "../../../companion/promptEdits";
+import { scrollBy } from "../../../companion/panelScroll";
 import { loadDictatedWrap, saveDictatedWrap } from "./promptDictatedWrap";
 import {
   DRAFT_DEBOUNCE_MS,
@@ -104,6 +110,24 @@ interface PromptPanelProps {
    * CHANGES to true, so an already-front panel never refocuses.
    */
   focusRequest?: number;
+  /**
+   * M21 WP4 — hands the companion link this panel's handle (or `null` on unmount): the phone's
+   * text, keys, send and scroll act on THIS view, through this panel's own write and send paths.
+   * Registered once the CM6 view exists (the panel is lazy and creates its view after mount).
+   */
+  onRegisterCompanion?: (handle: PromptCompanionHandle | null) => void;
+}
+
+/** What the companion link may do to one workspace's Prompt panel (arch §F). */
+export interface PromptCompanionHandle {
+  /** Append at the end, caret after it, through `onChange` → `planEdit` (never `saveDraft`). */
+  deliverText(text: string): void;
+  /** `false` for an unknown named key (nothing applied). */
+  keys(keys: readonly KeyEntry[]): boolean;
+  /** The ⌘↵ send. Resolves the plain-words reason when nothing was sent, else `null`. */
+  sendPrompt(): Promise<string | null>;
+  /** Scroll the draft by `lines`; `false` when nothing moved (fits, at the end, or not laid out). */
+  scroll(lines: number): boolean;
 }
 
 export function PromptPanel({
@@ -115,6 +139,7 @@ export function PromptPanel({
   onRegisterSend,
   onSendFailure,
   focusRequest = 0,
+  onRegisterCompanion,
 }: PromptPanelProps) {
   // Seeded from the project's persisted draft (P3.1). Lazy initializer so the read happens
   // once at mount rather than on every render.
@@ -192,9 +217,18 @@ export function PromptPanel({
     runPlanRef.current = runPlan;
   }, [runPlan]);
 
+  // The latest draft text, readable by `send` without depending on it (see the send path below).
+  const docRef = useRef(doc);
+  useEffect(() => {
+    docRef.current = doc;
+  }, [doc]);
+
   const handleChange = useCallback(
     (next: string) => {
       setDoc(next);
+      // M21 WP4 — the latest text NOW, not after the commit: a phone `send_prompt` can follow a
+      // `deliver_text` before React re-renders (the `docRef` effect below would lag it).
+      docRef.current = next;
       runPlan(planEdit(projectPath, next));
     },
     [projectPath, runPlan],
@@ -285,10 +319,6 @@ export function PromptPanel({
   // Latest-refs so `send` can stay `useCallback`-stable while still reading current values. A
   // `send` that changed identity on every keystroke would re-register with the host constantly
   // (and the host's keydown listener is registered once, so it would capture a stale one).
-  const docRef = useRef(doc);
-  useEffect(() => {
-    docRef.current = doc;
-  }, [doc]);
   const projectPathRef = useRef(projectPath);
   useEffect(() => {
     projectPathRef.current = projectPath;
@@ -318,17 +348,19 @@ export function PromptPanel({
       // ⚠️ The blank check lives in `planSend`, not here — see its header. A blank body returns
       // null and nothing happens: no inject, no clear, no archive.
       const plan = planSend(body, mode, { dictated: dictatedRef.current });
-      if (!plan) return;
+      if (!plan) return null;
 
       // ⚠️ Read the session id THROUGH THE REF, at send time. A recycle swaps it, and a value
       // closed over at mount would address a dead PTY.
       const sessionId = ccSessionIdRef.current;
-      if (!sessionId) return;
+      if (!sessionId) return null;
 
       // ⚠️ THE ONE CALL TO `injectCommand` IN THIS COMPONENT — the single injection funnel, with
       // the staging label and the staged payload builder. NOT `invoke("cc_input", …)`: opening a
       // second path is forbidden by F-a decision 2.
-      void injectCommand(
+      // M21 WP4 — the settled result is RETURNED (the toast text, or `null` once sent), so the
+      // companion link's `send_prompt` answers the phone with the same words the Mac shows.
+      const sent = injectCommand(
         sessionId,
         plan.command,
         plan.label,
@@ -336,8 +368,10 @@ export function PromptPanel({
         // M19 WP4 — the operator's own text: stock input any agent accepts, never gated.
         "core",
       ).then((refusal) => {
-        if (refusal !== null)
-          onSendFailureRef.current?.(promptInjectFailure(refusal.reason));
+        if (refusal === null) return null;
+        const toast = promptInjectFailure(refusal.reason);
+        onSendFailureRef.current?.(toast);
+        return toast;
       });
 
       // ⚠️ ARCHIVE BEFORE CLEAR, and the order is load-bearing rather than stylistic.
@@ -363,6 +397,7 @@ export function PromptPanel({
         timerRef.current = null;
       }
       presenceRef.current?.(false);
+      return sent;
     },
     // Every value read inside comes from a ref, so this is genuinely stable.
     [],
@@ -409,6 +444,30 @@ export function PromptPanel({
     onRegisterSend?.(send);
     return () => onRegisterSend?.(null);
   }, [onRegisterSend, send]);
+
+  // M21 WP4 — the companion link's handle on THIS panel (arch §F), registered once the CM6 view
+  // exists. Every method goes through the panel's own paths: text and keys are transactions on
+  // the view (→ `onChange` → `planEdit`), the send is `send("auto-submit")`, the ⌘↵ path.
+  useEffect(() => {
+    if (!view || !onRegisterCompanion) return;
+    onRegisterCompanion({
+      deliverText: (text) => appendToPrompt(view, text),
+      keys: (keys) => applyPromptKeys(view, keys),
+      sendPrompt: async () => {
+        if (docRef.current.trim() === "")
+          return "The Prompt is empty, so nothing was sent.";
+        if (!ccSessionIdRef.current)
+          return "This workspace has no running session, so nothing was sent.";
+        const sent = send("auto-submit");
+        return sent === null ? "Nothing was sent." : await sent;
+      },
+      // `true` only when the draft actually moved (`scrollBy`): a draft that fits, or one already
+      // at that end, and a `display:none` workspace all answer `false`.
+      scroll: (lines) =>
+        scrollBy(view.scrollDOM, lines * view.defaultLineHeight),
+    });
+    return () => onRegisterCompanion(null);
+  }, [view, onRegisterCompanion, send]);
 
   // Seeded from storage so the view mounts at the persisted zoom rather than flashing the
   // default. Lazy initializer — a localStorage read per render would be wasteful and

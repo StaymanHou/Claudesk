@@ -100,8 +100,13 @@ describe("the injection purpose (M19 WP4)", () => {
     );
   }
 
-  it('only the Prompt panel and the workspace\'s clear button pass "core"', () => {
+  // M21 WP4 — the companion link's `keys` (`companion/keyBytes.ts` `sendTerminalKeys`) joined
+  // this list on purpose: arrows, ⏎ and short text are stock input every agent accepts (they
+  // answer an agy `AskUserQuestion`-style prompt as much as a CC one). Its clear and restore go
+  // through Workspace's own fires, so the per-Workspace pin below is unchanged.
+  it("only the Prompt panel, the workspace's clear button and the phone's keys pass \"core\"", () => {
     expect(corePassers()).toEqual([
+      "companion/keyBytes.ts",
       "components/workspace/Workspace.tsx",
       "components/workspace/prompt/PromptPanel.tsx",
     ]);

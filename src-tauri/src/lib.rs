@@ -748,6 +748,7 @@ pub fn run() {
             companion_link::commands::companion_key_retry,
             companion_link::commands::companion_key_reset,
             companion_link::commands::companion_publish,
+            companion_link::commands::companion_reply,
             // QoL-WP0: start/stop a per-workspace filesystem watcher. The frontend
             // invokes start on workspace-open (alongside workspace_register) and stop
             // on close; the watcher emits debounced, gitignore-filtered `fs-change`

@@ -179,7 +179,7 @@ export async function fireSkillCommand(
    * `"core"` for the ungated `clear` button, a stock command a basic-tier agent also has.
    */
   purpose: InjectPurpose = "workflow",
-): Promise<void> {
+): Promise<string | null> {
   // ⚠️ The `"skill-button"` label is load-bearing, not cosmetic. It prefixes the `console.warn`
   // diagnostic, and `injectCommand` defaults that prefix to `auto-resume`. Without the label every
   // button failure would be reported as M12's *automatic* arm misfiring, i.e. the diagnostic would
@@ -197,6 +197,10 @@ export async function fireSkillCommand(
     undefined,
     purpose,
   );
-  if (refusal !== null)
-    onFailure?.(skillInjectFailure(command, refusal.reason));
+  if (refusal === null) return null;
+  // M21 WP4 — also RETURNED, so the companion link answers the phone with the same words the
+  // toast shows (a refused send must not read as done on the phone either).
+  const toast = skillInjectFailure(command, refusal.reason);
+  onFailure?.(toast);
+  return toast;
 }

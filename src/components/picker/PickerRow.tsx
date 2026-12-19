@@ -12,6 +12,7 @@
 // ⚠️ The drive-mode `<select>` is NOT here: it lives in `ProjectModelCell.tsx` (the CLAUDE.md
 // exception to "never a live <select> on every row"), which this row renders unchanged.
 
+import { useEffect, useRef } from "react";
 import type { DriveMode } from "../../cc/driveMode";
 import type { Profile } from "../../state/profiles";
 import type { AnnounceMap } from "../../state/predictAction";
@@ -32,6 +33,8 @@ export interface PickerRowProps {
   r: RecentProject;
   /** M16.5 WP5 (5.7) — the row sits in the "Open" group: no announcement, no no-fire door. */
   isOpen: boolean;
+  /** M21 WP4 — the keyboard/phone highlight (ONE selection model, `pickerHighlight.ts`). */
+  highlighted?: boolean;
   announceMap: AnnounceMap;
   /** The per-row gate decision, computed by the picker (see the header). */
   workflowApplicable: boolean;
@@ -51,6 +54,7 @@ export interface PickerRowProps {
 export function PickerRow({
   r,
   isOpen,
+  highlighted = false,
   announceMap,
   workflowApplicable,
   profiles,
@@ -66,13 +70,23 @@ export function PickerRow({
   // its `ssh://` key), its marker names the short host, and it has no profile line (profiles are
   // LOCAL config dirs). Operator ruling at P3.verify-human.2: see `remoteRow.ts`'s header.
   const remote = isRemoteRow(r);
+  // Keep the highlighted row on screen as ↑/↓ move it through a long list. `scrollIntoView` is
+  // absent under jsdom, hence the guard.
+  const rowRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (highlighted) rowRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [highlighted]);
   return (
     <li
+      ref={rowRef}
       className={
-        isOpen
+        (isOpen
           ? "picker-recent-row picker-recent-row--open"
-          : "picker-recent-row"
+          : "picker-recent-row") +
+        (highlighted ? " picker-recent-row--highlighted" : "")
       }
+      aria-current={highlighted ? "true" : undefined}
+      data-picker-highlighted={highlighted ? "true" : undefined}
       data-open={isOpen ? "true" : undefined}
       data-remote={remote ? "true" : undefined}
     >

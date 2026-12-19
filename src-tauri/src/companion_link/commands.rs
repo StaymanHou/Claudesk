@@ -17,8 +17,9 @@ use qrcodegen::{QrCode, QrCodeEcc};
 use serde::Serialize;
 use tauri::{App, Emitter, Listener, Manager, State};
 
+use super::bridge::{BridgeRequest, RequestEmit, WebReply};
 use super::controller::{
-    handle_status_payload, ControllerOptions, Emit, LinkController, LinkStateView,
+    handle_status_payload, Activate, ControllerOptions, Emit, LinkController, LinkStateView,
 };
 use super::identity::LinkIdentity;
 use super::log::event as log;
@@ -30,6 +31,10 @@ use crate::status_broadcaster::SharedRegistry;
 
 /// Emitted with a [`LinkStateView`] whenever anything the Phone sheet shows changed.
 pub const LINK_STATE_EVENT: &str = "companion-link-state";
+
+/// Emitted to the main webview with a [`BridgeRequest`] (WP4, arch §F); answered by
+/// [`companion_reply`].
+pub const REQUEST_EVENT: &str = "companion-request";
 
 /// How often the poll follows the tailnet address, retries a locked keychain and retires an
 /// expired code (arch §B).
@@ -157,6 +162,13 @@ pub fn companion_publish(
     link.publish(&kind, body)
 }
 
+/// The webview's answer to a `companion-request` (arch §F). Completes the waiting request, or
+/// drops a late / unknown reply (`false`). Takes one lock; never waits.
+#[tauri::command]
+pub fn companion_reply(link: State<'_, LinkController>, req_id: u64, result: WebReply) -> bool {
+    link.reply(req_id, result)
+}
+
 /// Build the controller, apply the bind decision once (a link left on and paired comes back up),
 /// subscribe to the status broadcast, and start the 5 s poll. Called from `.setup()`.
 ///
@@ -184,14 +196,25 @@ pub fn install(app: &App) {
         }
     });
 
-    let link = LinkController::new(
-        &identifier,
-        &dir,
-        key_store,
-        rt,
-        ControllerOptions::production(app.package_info().version.to_string(), status_source),
-        emit,
-    );
+    // WP4: the bridge's emit (to the main webview only) and `activate` (arch §F: show +
+    // unhide + unminimize + focus, ENQUEUED on the main thread; the caller is a tokio task).
+    let request_handle = app.handle().clone();
+    let request_emit: RequestEmit = Arc::new(move |req: &BridgeRequest| {
+        request_handle
+            .emit_to(crate::MAIN_WINDOW_LABEL, REQUEST_EVENT, req)
+            .is_ok()
+    });
+    let activate_handle = app.handle().clone();
+    let activate: Activate = Arc::new(move || {
+        let h = activate_handle.clone();
+        Box::pin(async move { super::window::bring_to_front(h).await })
+    });
+    let mut opts =
+        ControllerOptions::production(app.package_info().version.to_string(), status_source);
+    opts.request_emit = request_emit;
+    opts.activate = activate;
+
+    let link = LinkController::new(&identifier, &dir, key_store, rt, opts, emit);
     app.manage(link.clone());
     link.start_link();
 

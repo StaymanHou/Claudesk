@@ -7,12 +7,21 @@
 //!   before the next is taken. The phone side relies on it (a `keys` sent after a
 //!   `deliver_text` lands after the text).
 //! - **Liveness:** Claudesk pings every 10 s and drops a connection silent for 25 s.
+//! - **A request that waits never stalls the session** (WP4, arch §F): the one in-flight
+//!   request is an arm of the session's `select!`, so pings are answered, pushes go out and
+//!   link-off / silence still end the session while the webview works. Requests queued behind
+//!   it are taken in order once it answers.
+//! - **A peer that stops reading is dropped** (WP2 review MINOR): every write has a deadline,
+//!   and the outbound queue is bounded (a full queue closes the session).
 //! - **The pairing path** accepts exactly one message, `pair`, within 10 s, and consumes the code
 //!   on any attempt ([`super::pairing`]).
 //!
 //! ⚠️ Log lines carry message TYPES and counts only: never an address, a fingerprint, a code, a
 //! phone label or any request text (arch §H).
 
+use std::collections::VecDeque;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -25,8 +34,8 @@ use tokio_rustls::TlsAcceptor;
 use super::log::event as log;
 use super::pairing::{Attempt, PairingWindow};
 use super::protocol::{
-    parse_line, read_line_capped, ErrorCode, InMsg, LineRead, OutMsg, MAX_LINE_BYTES,
-    PROTOCOL_VERSION,
+    parse_line, read_line_capped, ErrorBody, ErrorCode, InMsg, LineRead, OutMsg, Request,
+    MAX_LINE_BYTES, PROTOCOL_VERSION,
 };
 use super::tls::{classify_peer, Fingerprint, PeerClass, PinPolicy};
 
@@ -43,6 +52,10 @@ pub struct Timings {
     pub silence_drop: Duration,
     /// How long a TLS handshake may take.
     pub handshake: Duration,
+    /// How long the webview has to answer a routed request (arch §F: 5 s).
+    pub reply_timeout: Duration,
+    /// How long one write to the phone may take before the session is dropped.
+    pub write_deadline: Duration,
 }
 
 impl Default for Timings {
@@ -53,6 +66,8 @@ impl Default for Timings {
             ping_every: Duration::from_secs(10),
             silence_drop: Duration::from_secs(25),
             handshake: Duration::from_secs(10),
+            reply_timeout: Duration::from_secs(5),
+            write_deadline: Duration::from_secs(10),
         }
     }
 }
@@ -70,11 +85,32 @@ pub trait LinkHooks: Send + Sync {
     fn connect_snapshot(&self) -> Vec<OutMsg> {
         Vec::new()
     }
+    /// A validated command (arch §F), answered when the future ends. `activate` is answered in
+    /// Rust; the rest go through the webview bridge. ⚠️ Must never block the caller: the work
+    /// happens inside the returned future.
+    fn route(&self, req: Request) -> RouteFuture {
+        let _ = req;
+        Box::pin(async {
+            Err(ErrorBody {
+                code: ErrorCode::Internal,
+                message: "Claudesk could not take that request.".to_string(),
+            })
+        })
+    }
 }
+
+/// What [`LinkHooks::route`] returns.
+pub type RouteFuture = Pin<Box<dyn Future<Output = Result<(), ErrorBody>> + Send>>;
+
+/// The most outbound messages queued for the phone before the session is dropped (a phone that
+/// stopped reading).
+pub const OUTBOUND_CAP: usize = 256;
+/// The most requests queued behind the in-flight one before the session is dropped.
+pub const REQUEST_QUEUE_CAP: usize = 64;
 
 struct LiveConn {
     id: u64,
-    tx: mpsc::UnboundedSender<OutMsg>,
+    tx: mpsc::Sender<OutMsg>,
     close: Option<oneshot::Sender<()>>,
 }
 
@@ -206,9 +242,9 @@ impl ServerShared {
     fn install_live(
         &self,
         epoch: u64,
-    ) -> Option<(u64, mpsc::UnboundedReceiver<OutMsg>, oneshot::Receiver<()>)> {
+    ) -> Option<(u64, mpsc::Receiver<OutMsg>, oneshot::Receiver<()>)> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = mpsc::channel(OUTBOUND_CAP);
         let (close_tx, close_rx) = oneshot::channel();
         let mut g = lock(&self.live);
         if g.serving != Some(epoch) {
@@ -252,13 +288,24 @@ impl ServerShared {
         lock(&self.live).conn.is_some()
     }
 
-    /// Send a message to the connected phone. `false` when none is connected.
+    /// Send a message to the connected phone. `false` when none is connected. A full queue
+    /// (the phone stopped reading) closes the session rather than growing without bound.
     pub fn push(&self, msg: OutMsg) -> bool {
-        lock(&self.live)
-            .conn
-            .as_ref()
-            .map(|l| l.tx.send(msg).is_ok())
-            .unwrap_or(false)
+        let mut g = lock(&self.live);
+        let Some(l) = g.conn.as_mut() else {
+            return false;
+        };
+        match l.tx.try_send(msg) {
+            Ok(()) => true,
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                if let Some(c) = l.close.take() {
+                    let _ = c.send(());
+                    log("connection dropped: the phone stopped reading (queue full)");
+                }
+                false
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => false,
+        }
     }
 }
 
@@ -295,6 +342,25 @@ pub async fn accept_loop(
 
 async fn write_msg<W: AsyncWrite + Unpin>(w: &mut W, msg: &OutMsg) -> bool {
     w.write_all(msg.to_line().as_bytes()).await.is_ok() && w.flush().await.is_ok()
+}
+
+/// Close the stream (TLS close_notify) under the write deadline. ⚠️ A plain `shutdown().await`
+/// flushes to the peer, so for a phone that stopped reading it never returns and the session is
+/// never removed: the exact stall the write deadline exists to end.
+async fn shutdown_within<W: AsyncWrite + Unpin>(w: &mut W, deadline: Duration) {
+    let _ = tokio::time::timeout(deadline, w.shutdown()).await;
+}
+
+/// [`write_msg`] under the session's write deadline: a phone that stops reading fills the TLS
+/// buffers and would otherwise hold this write (and the whole session loop) forever.
+async fn write_within<W: AsyncWrite + Unpin>(w: &mut W, msg: &OutMsg, deadline: Duration) -> bool {
+    match tokio::time::timeout(deadline, write_msg(w, msg)).await {
+        Ok(ok) => ok,
+        Err(_) => {
+            log("connection dropped: a write to the phone did not finish in time");
+            false
+        }
+    }
 }
 
 async fn handle_connection(
@@ -377,12 +443,13 @@ async fn pairing_connection(
         Attempt::Pending(rx) => rx,
         Attempt::Refused | Attempt::Expired => {
             log("pairing attempt refused");
-            let _ = write_msg(
+            let _ = write_within(
                 &mut writer,
                 &OutMsg::err(req_id, ErrorCode::PairingDeclined, DECLINED_CODE),
+                shared.timings.write_deadline,
             )
             .await;
-            let _ = writer.shutdown().await;
+            shutdown_within(&mut writer, shared.timings.write_deadline).await;
             return;
         }
     };
@@ -396,31 +463,39 @@ async fn pairing_connection(
         shared.decide_pairing(false);
         shared.hooks.state_changed();
         log("pairing declined");
-        let _ = write_msg(
+        let _ = write_within(
             &mut writer,
             &OutMsg::err(req_id, ErrorCode::PairingDeclined, DECLINED_BY_OPERATOR),
+            shared.timings.write_deadline,
         )
         .await;
-        let _ = writer.shutdown().await;
+        shutdown_within(&mut writer, shared.timings.write_deadline).await;
         return;
     }
 
     if shared.hooks.paired(cert, &phone_label).is_err() {
         log("pairing failed: could not save the pin");
-        let _ = write_msg(
+        let _ = write_within(
             &mut writer,
             &OutMsg::err(
                 req_id,
                 ErrorCode::Internal,
                 "Claudesk could not save the pairing. Try again.",
             ),
+            shared.timings.write_deadline,
         )
         .await;
-        let _ = writer.shutdown().await;
+        shutdown_within(&mut writer, shared.timings.write_deadline).await;
         return;
     }
     log("paired");
-    if !write_msg(&mut writer, &OutMsg::ok(req_id)).await {
+    if !write_within(
+        &mut writer,
+        &OutMsg::ok(req_id),
+        shared.timings.write_deadline,
+    )
+    .await
+    {
         return;
     }
     // Protocol delta 6: the same connection continues as authenticated.
@@ -459,81 +534,140 @@ fn spawn_reader(mut reader: Reader) -> (mpsc::Receiver<Incoming>, tokio::task::J
     (rx, task)
 }
 
-const NOT_YET: &str = "This request is not supported by this Claudesk yet.";
 const BAD_REQUEST: &str = "Claudesk did not understand that request.";
+
+/// The one request being answered (its phone `req_id` and its future).
+type InFlight = (serde_json::Value, RouteFuture);
+
+/// What taking the next queued line does.
+enum Step {
+    /// Answer at once.
+    Reply(OutMsg),
+    /// A routed request: wait on it.
+    Wait(InFlight),
+    /// Unpair: answer, then end the session.
+    Unpair(serde_json::Value),
+}
+
+fn take_line(shared: &ServerShared, line: &[u8]) -> Step {
+    match parse_line(line) {
+        InMsg::Request { req_id, req } => {
+            log(&format!("request: {}", req.kind()));
+            Step::Wait((req_id, shared.hooks.route(req)))
+        }
+        InMsg::Refused {
+            req_id,
+            code,
+            message,
+        } => Step::Reply(OutMsg::err(req_id, code, message)),
+        InMsg::Unpair { req_id } => Step::Unpair(req_id),
+        // Ping / pong never reach the queue (answered on arrival).
+        InMsg::Ping => Step::Reply(OutMsg::Pong),
+        InMsg::Pong => Step::Reply(OutMsg::Pong),
+        InMsg::Pair { req_id, .. } | InMsg::Bad { req_id } => {
+            Step::Reply(OutMsg::err(req_id, ErrorCode::BadRequest, BAD_REQUEST))
+        }
+    }
+}
 
 /// An authenticated session: `hello`, the snapshot, then requests in order + pushes + liveness.
 async fn authenticated(reader: Reader, mut writer: Writer, shared: Arc<ServerShared>, epoch: u64) {
     let Some((id, mut outbound, mut close)) = shared.install_live(epoch) else {
         log("connection closed: the listener stopped before the session began");
-        let _ = writer.shutdown().await;
+        shutdown_within(&mut writer, shared.timings.write_deadline).await;
         return;
     };
     shared.hooks.state_changed();
     log("phone connected");
+    let t = shared.timings;
 
     let hello = OutMsg::Hello {
         protocol: PROTOCOL_VERSION,
         claudesk_version: shared.claudesk_version.clone(),
         identity: shared.identity.to_string(),
     };
-    let mut ok = write_msg(&mut writer, &hello).await;
+    let mut ok = write_within(&mut writer, &hello, t.write_deadline).await;
     for m in shared.hooks.connect_snapshot() {
         if !ok {
             break;
         }
-        ok = write_msg(&mut writer, &m).await;
+        ok = write_within(&mut writer, &m, t.write_deadline).await;
     }
 
     let (mut incoming, reader_task) = spawn_reader(reader);
-    let t = shared.timings;
     let mut ping =
         tokio::time::interval_at(tokio::time::Instant::now() + t.ping_every, t.ping_every);
     let mut last_heard = tokio::time::Instant::now();
+    // Requests waiting behind the in-flight one, in arrival order.
+    let mut queue: VecDeque<Vec<u8>> = VecDeque::new();
+    let mut in_flight: Option<InFlight> = None;
 
     while ok {
+        // Start the next request once nothing is in flight (in order, one at a time).
+        while in_flight.is_none() && ok {
+            let Some(line) = queue.pop_front() else { break };
+            match take_line(&shared, &line) {
+                Step::Reply(r) => ok = write_within(&mut writer, &r, t.write_deadline).await,
+                Step::Wait(w) => in_flight = Some(w),
+                Step::Unpair(req_id) => {
+                    // Answered BEFORE the close (protocol delta 5).
+                    let _ = write_within(&mut writer, &OutMsg::ok(req_id), t.write_deadline).await;
+                    log("phone asked to unpair");
+                    shared.hooks.unpair_requested();
+                    ok = false;
+                }
+            }
+        }
+        if !ok {
+            break;
+        }
         tokio::select! {
             biased;
             _ = &mut close => break,
+            done = async {
+                match in_flight.as_mut() {
+                    Some((_, fut)) => fut.await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                let req_id = in_flight.take().map(|(r, _)| r).unwrap_or(serde_json::Value::Null);
+                let reply = match done {
+                    Ok(()) => OutMsg::ok(req_id),
+                    Err(e) => OutMsg::err(req_id, e.code, &e.message),
+                };
+                ok = write_within(&mut writer, &reply, t.write_deadline).await;
+            }
             line = incoming.recv() => {
                 let Some(Incoming::Line(line)) = line else { break };
                 last_heard = tokio::time::Instant::now();
-                let reply = match parse_line(&line) {
-                    InMsg::Ping => Some(OutMsg::Pong),
-                    InMsg::Pong => None,
-                    InMsg::Unpair { req_id } => {
-                        // Answered BEFORE the close (protocol delta 5).
-                        let _ = write_msg(&mut writer, &OutMsg::ok(req_id)).await;
-                        log("phone asked to unpair");
-                        shared.hooks.unpair_requested();
-                        break;
+                // Liveness is answered on arrival, never queued behind a waiting request.
+                match parse_line(&line) {
+                    InMsg::Ping => ok = write_within(&mut writer, &OutMsg::Pong, t.write_deadline).await,
+                    InMsg::Pong => {}
+                    _ => {
+                        if queue.len() >= REQUEST_QUEUE_CAP {
+                            log("connection dropped: too many requests queued");
+                            break;
+                        }
+                        queue.push_back(line);
                     }
-                    InMsg::NotYet { req_id, .. } => {
-                        Some(OutMsg::err(req_id, ErrorCode::BadRequest, NOT_YET))
-                    }
-                    InMsg::Pair { req_id, .. } | InMsg::Bad { req_id } => {
-                        Some(OutMsg::err(req_id, ErrorCode::BadRequest, BAD_REQUEST))
-                    }
-                };
-                if let Some(r) = reply {
-                    ok = write_msg(&mut writer, &r).await;
                 }
             }
             Some(m) = outbound.recv() => {
-                ok = write_msg(&mut writer, &m).await;
+                ok = write_within(&mut writer, &m, t.write_deadline).await;
             }
             _ = tokio::time::sleep_until(last_heard + t.silence_drop) => {
                 log("connection dropped: silent too long");
                 break;
             }
             _ = ping.tick() => {
-                ok = write_msg(&mut writer, &OutMsg::Ping).await;
+                ok = write_within(&mut writer, &OutMsg::Ping, t.write_deadline).await;
             }
         }
     }
 
     reader_task.abort();
-    let _ = writer.shutdown().await;
+    shutdown_within(&mut writer, shared.timings.write_deadline).await;
     if shared.remove_live(id) {
         log("phone disconnected");
         shared.hooks.state_changed();

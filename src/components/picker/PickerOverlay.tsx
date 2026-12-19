@@ -10,6 +10,7 @@
 // First-open (no workspace yet) does NOT use this overlay — App renders the picker
 // full-screen in that case. This component is only the RE-ENTRY path at N>=1.
 
+import { registerPickerCancel } from "../../companion/companionTargets";
 import { useCallback, useEffect, useState } from "react";
 import { ProjectPicker } from "./ProjectPicker";
 
@@ -67,6 +68,10 @@ export function PickerOverlay({
     restoreFocus(prevFocus);
     onDismiss();
   }, [prevFocus, onDismiss]);
+
+  // M21 WP4 — the phone's `picker {action: "cancel"}` is what Esc does here (registered while the
+  // overlay is up; the full-screen picker has nothing to close, so it registers none).
+  useEffect(() => registerPickerCancel({ cancel: dismiss }), [dismiss]);
 
   // Esc closes — registered on the document so it fires regardless of focus
   // (the picker's own filter input, a recent row, anywhere inside the overlay).

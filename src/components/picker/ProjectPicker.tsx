@@ -16,7 +16,7 @@
 // mocked folder stub). The opened workspace is still the WP5 mock workspace until
 // WP7 swaps in a PTY-backed CC session.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -75,6 +75,8 @@ import {
 } from "./remoteRow";
 import { ConfirmModal } from "../workspace/editor/ConfirmModal";
 import { orderPickerRows } from "./pickerOrder";
+import { clampHighlight, moveHighlight } from "./pickerHighlight";
+import { registerPickerTargets } from "../../companion/companionTargets";
 
 // A picker toast is either an INFO note (e.g. "removed N stale projects" on mount) or
 // an ERROR (an IPC rejection that must surface, not be swallowed — the WP6 MAJOR). The
@@ -698,6 +700,53 @@ export function ProjectPicker({
     };
   }, []);
 
+  // M21 WP4 — the ONE selection model (operator decision Q1): a highlighted row, moved by ↑/↓ in
+  // the filter box and by the phone's `picker`, opened by ⏎ / the phone's `enter` through the
+  // row's own click path (`handleOpenRecent(path)`, the default intent a click uses). The index is
+  // over the visible rows in display order (`pickerHighlight.ts`).
+  const [highlight, setHighlight] = useState(0);
+  // What the phone's handle needs at request time, refreshed after every render (read through a
+  // ref so the handle registers once).
+  const pickRef = useRef<{ paths: string[]; open: (path: string) => void }>({
+    paths: [],
+    open: () => {},
+  });
+  useEffect(() => {
+    const o = orderPickerRows(
+      recents.filter((r) => matchesFilter(r, filter)),
+      openProjectPaths,
+    );
+    pickRef.current = {
+      paths: [...o.available, ...o.open].map((r) => r.project_path),
+      open: (path) => void handleOpenRecent(path),
+    };
+  });
+  const highlightRef = useRef(highlight);
+  useEffect(() => {
+    highlightRef.current = highlight;
+  }, [highlight]);
+  useEffect(
+    () =>
+      registerPickerTargets({
+        move: (delta) => {
+          const n = pickRef.current.paths.length;
+          if (n === 0) return false;
+          const next = moveHighlight(highlightRef.current, delta, n);
+          // Synchronously visible to a phone `enter` that follows before the re-render.
+          highlightRef.current = next;
+          setHighlight(next);
+          return true;
+        },
+        enter: () => {
+          const { paths, open } = pickRef.current;
+          if (paths.length === 0) return false;
+          open(paths[clampHighlight(highlightRef.current, paths.length)]);
+          return true;
+        },
+      }),
+    [],
+  );
+
   async function handleRemove(projectPath: string) {
     try {
       await invoke("remove_project", { path: projectPath });
@@ -722,6 +771,8 @@ export function ProjectPicker({
     ...(ordered.open.length > 0 ? [{ kind: "open-label" as const }] : []),
     ...ordered.open.map((r) => ({ kind: "row" as const, r, isOpen: true })),
   ];
+  const rowList = [...ordered.available, ...ordered.open];
+  const highlighted = rowList[clampHighlight(highlight, rowList.length)];
 
   return (
     <div className="picker" data-testid="picker">
@@ -858,7 +909,28 @@ export function ProjectPicker({
         // keystrokes to CC. `PickerOverlay` hands focus back on dismiss.
         autoFocus
         value={filter}
-        onChange={(e) => setFilter(e.target.value)}
+        onChange={(e) => {
+          setFilter(e.target.value);
+          // A new filter: the highlight goes back to the first visible row.
+          setHighlight(0);
+        }}
+        // M21 WP4 (operator decision Q1) — ↑/↓ move the highlight, ⏎ opens it, exactly as the
+        // phone's `picker` does. ⏎ while an input method is composing (中文) belongs to the IME.
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            setHighlight((h) =>
+              moveHighlight(h, e.key === "ArrowDown" ? 1 : -1, rowList.length),
+            );
+          } else if (
+            e.key === "Enter" &&
+            !e.nativeEvent.isComposing &&
+            highlighted !== undefined
+          ) {
+            e.preventDefault();
+            void handleOpenRecent(highlighted.project_path);
+          }
+        }}
       />
       {/* One shared datalist for every row's model hints (not one per row). */}
       <ProjectModelHints />
@@ -884,6 +956,7 @@ export function ProjectPicker({
               key={r.project_path}
               r={r}
               isOpen={isOpen}
+              highlighted={r.project_path === highlighted?.project_path}
               announceMap={announceMap}
               workflowApplicable={isWorkflowApplicable(
                 gateOn,

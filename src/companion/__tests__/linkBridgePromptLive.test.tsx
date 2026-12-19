@@ -1,0 +1,446 @@
+// @vitest-environment jsdom
+import { AGENT_CLAUDE } from "../../state/agentCaps";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, createRef } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { EditorView } from "@codemirror/view";
+import { RightPanelHost } from "../../components/workspace/RightPanelHost";
+import { resetHostSubstrateStoreForTests } from "../../state/useHostSubstrate";
+import {
+  clearDraft,
+  loadDraft,
+  saveDraft,
+} from "../../components/workspace/draftStore";
+import { DRAFT_DEBOUNCE_MS } from "../../components/workspace/prompt/promptDraftSync";
+import { PROMPT_DICTATED_WRAP_KEY } from "../../components/workspace/prompt/promptDictatedWrap";
+import { answerRequest, type LinkReply } from "../linkBridge";
+import {
+  registerAppTargets,
+  registerWorkspaceTargets,
+  resetCompanionTargetsForTests,
+} from "../companionTargets";
+import {
+  focusRecordFor,
+  noteFocus,
+  resetCompanionStoreForTests,
+} from "../companionStore";
+import "../../test-support/cm6JsdomShims";
+import type {
+  TerminalScrollResult,
+  XtermPaneHandle,
+} from "../../components/workspace/XtermPane";
+
+// M21 WP4 Phase 2 — the phone's text, Prompt keys, send and right-panel scroll, driven through the
+// REAL bridge (`answerRequest`) into the REAL RightPanelHost + PromptPanel (arch §F). What this
+// pins: each request acts through the panel's own paths (a CM6 transaction → `onChange` →
+// `planEdit` → `saveDraft`; the ⌘↵ `send`; ⌘⇧O's `showPanel`), on a BACKGROUND workspace
+// (`visible=false`) as on the center stage, with no real focus and no rAF.
+//
+// The workspace's own handle (Workspace.tsx) is a stand-in here: it is driven for real in
+// `linkBridgeWiring.test.tsx` and `linkBridgeTerminalLive.test.tsx`.
+
+vi.mock("../../state/useWorkflowFeaturesEnabled", () => ({
+  useWorkflowFeaturesEnabled: () => false,
+}));
+
+// The second terminal is stubbed (xterm cannot run in jsdom): its handle answers `scroll` with what
+// the test sets, so RightPanelHost's own branch is what is under test. RightPanelHost binds
+// `terminalPaneRef` to the ACTIVE pane through React's `ref`, exactly as in the app.
+const terminalStub = vi.hoisted(() => ({
+  result: { kind: "absent" } as { kind: string; bytes?: string },
+  scrolls: [] as number[],
+}));
+vi.mock("../../components/workspace/TerminalPane", async () => {
+  const { forwardRef, useImperativeHandle } = await import("react");
+  return {
+    TerminalPane: forwardRef(function TerminalPaneStub(_props, ref) {
+      useImperativeHandle(ref, () => ({
+        scroll: (lines: number) => {
+          terminalStub.scrolls.push(lines);
+          return terminalStub.result;
+        },
+      }));
+      return null;
+    }),
+  };
+});
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const ID = "ws-prompt";
+const PATH = "/tmp/scratch/companion-prompt";
+const SEED = "first thought";
+
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
+const injects: { sessionId: string; data: string; purpose: string }[] = [];
+
+async function settle(ms = 30) {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, ms));
+  });
+}
+
+async function mount({
+  visible,
+  center,
+  terminalScroll,
+}: {
+  visible: boolean;
+  center: boolean;
+  /** What the right-panel terminal's `scroll` answers (the stubbed `TerminalPane`'s handle). */
+  terminalScroll?: TerminalScrollResult;
+}) {
+  terminalStub.result = terminalScroll ?? { kind: "absent" };
+  injects.length = 0;
+  terminalStub.scrolls.length = 0;
+  resetCompanionStoreForTests();
+  resetCompanionTargetsForTests();
+  saveDraft(PATH, SEED);
+  mockWindows("main");
+  mockIPC(
+    (cmd, args) => {
+      switch (cmd) {
+        case "cc_inject":
+          injects.push(args as (typeof injects)[number]);
+          return null;
+        case "fs_tree":
+        case "fs_index":
+        case "docs_list":
+        case "git_changed_files":
+        case "git_recent_commits":
+          return [];
+        case "git_file_statuses":
+          return {};
+        default:
+          return null;
+      }
+    },
+    { shouldMockEvents: true },
+  );
+  registerWorkspaceTargets(ID, {
+    focusTerminal: () => {},
+    runCommand: async () => null,
+    terminalKeys: async () => {
+      throw new Error("terminal keys must not be used with a prompt record");
+    },
+    scrollTerminal: async () => null,
+  });
+  registerAppTargets({
+    promote: () => {},
+    openPicker: () => true,
+    centerStage: () => (center ? ID : null),
+  });
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () =>
+    root!.render(
+      <RightPanelHost
+        workspaceId={ID}
+        projectPath={PATH}
+        visible={visible}
+        workspaceProfile={null}
+        workspaceAgent={AGENT_CLAUDE}
+        collapsed={false}
+        ccSessionId="cc-9"
+        terminalPaneRef={createRef<XtermPaneHandle>()}
+      />,
+    ),
+  );
+  // The Prompt panel is `lazy()`: wait (bounded) for its CM6 view, not a fixed delay. The FIRST
+  // test in a busy run meets the cold chunk import, which two fixed 30 ms waits did not cover.
+  for (
+    let i = 0;
+    i < 100 && !host!.querySelector(".right-panel-slot--prompt .cm-editor");
+    i++
+  )
+    await settle(20);
+  // ...and one more settle for the panel's registration effect, which runs after the view exists.
+  await settle();
+}
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  await settle();
+  host?.remove();
+  root = null;
+  host = null;
+  resetHostSubstrateStoreForTests();
+  resetCompanionTargetsForTests();
+  clearDraft(PATH);
+  localStorage.removeItem(PROMPT_DICTATED_WRAP_KEY);
+  clearMocks();
+});
+
+function promptView(): EditorView {
+  const editor = host!.querySelector(".right-panel-slot--prompt .cm-editor");
+  expect(editor, "the Prompt editor mounted").not.toBeNull();
+  return EditorView.findFromDOM(editor as HTMLElement)!;
+}
+
+const promptFront = () =>
+  host!
+    .querySelector('[data-testid="panel-tab-prompt"]')
+    ?.getAttribute("aria-selected") === "true";
+
+async function ask(
+  req: Parameters<typeof answerRequest>[0],
+): Promise<LinkReply> {
+  let out: LinkReply | null = null;
+  await act(async () => {
+    out = await answerRequest(req);
+  });
+  await settle();
+  return out!;
+}
+
+const decoded = (b64: string) =>
+  new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+
+describe("deliver_text", () => {
+  it("into a BACKGROUND workspace: appended verbatim at the end, saved by the panel's own flush, record → prompt, never sent, tab not fronted", async () => {
+    await mount({ visible: false, center: false });
+    const frontBefore = promptFront();
+    const text = " 然后 more words";
+    expect(await ask({ type: "deliver_text", workspace_id: ID, text })).toEqual(
+      { ok: true },
+    );
+    const view = promptView();
+    expect(view.state.doc.toString()).toBe(SEED + text);
+    expect(view.state.selection.main.head).toBe((SEED + text).length);
+    expect(focusRecordFor(ID)).toBe("prompt");
+    expect(promptFront(), "a background workspace's tab is not switched").toBe(
+      frontBefore,
+    );
+    // The panel's own debounced write, not a direct store write: it cannot land before the
+    // debounce, and is polled (bounded) after it, so a loaded machine does not fail the check.
+    expect(loadDraft(PATH), "nothing written before the debounce").toBe(SEED);
+    await settle(DRAFT_DEBOUNCE_MS);
+    for (let i = 0; i < 40 && loadDraft(PATH) !== SEED + text; i++)
+      await settle(50);
+    expect(loadDraft(PATH)).toBe(SEED + text);
+    expect(injects, "deliver_text never sends").toEqual([]);
+  });
+
+  it("into the CENTER STAGE: also fronts the Prompt tab (⌘⇧O's path)", async () => {
+    await mount({ visible: true, center: true });
+    expect(promptFront(), "positive control: not front before").toBe(false);
+    expect(
+      await ask({ type: "deliver_text", workspace_id: ID, text: " ok" }),
+    ).toEqual({ ok: true });
+    expect(promptFront()).toBe(true);
+    expect(promptView().state.doc.toString()).toBe(SEED + " ok");
+  });
+
+  it("an empty text is a no-op success", async () => {
+    await mount({ visible: false, center: false });
+    expect(
+      await ask({ type: "deliver_text", workspace_id: ID, text: "" }),
+    ).toEqual({ ok: true });
+    expect(promptView().state.doc.toString()).toBe(SEED);
+    expect(focusRecordFor(ID), "nothing delivered, record unchanged").toBe(
+      "terminal",
+    );
+  });
+});
+
+describe("keys with the record on the Prompt", () => {
+  it("tokens insert at the caret and ⏎ is a NEWLINE, never a send", async () => {
+    await mount({ visible: false, center: false });
+    await ask({ type: "deliver_text", workspace_id: ID, text: "." });
+    expect(
+      await ask({
+        type: "keys",
+        workspace_id: ID,
+        keys: [{ text: "A" }, { key: "enter" }, { text: "1" }],
+      }),
+    ).toEqual({ ok: true });
+    const view = promptView();
+    expect(view.state.doc.toString()).toBe(SEED + ".A\n1");
+    expect(view.state.selection.main.head).toBe(view.state.doc.length);
+    expect(injects).toEqual([]);
+  });
+
+  it("arrows move and backspace deletes back", async () => {
+    await mount({ visible: false, center: false });
+    noteFocus(ID, "prompt");
+    // The caret starts at 0 in a fresh view; go to the end of the one-line seed first.
+    for (let i = 0; i < SEED.length; i++)
+      await ask({ type: "keys", workspace_id: ID, keys: [{ key: "right" }] });
+    await ask({
+      type: "keys",
+      workspace_id: ID,
+      keys: [{ key: "backspace" }, { key: "left" }, { text: "X" }],
+    });
+    expect(promptView().state.doc.toString()).toBe("first thougXh");
+  });
+});
+
+describe("send_prompt", () => {
+  it("is the ⌘↵ send: the draft goes into the session, dictated wrap honoured, the buffer clears", async () => {
+    await mount({ visible: false, center: false });
+    await ask({ type: "deliver_text", workspace_id: ID, text: " now" });
+    expect(await ask({ type: "send_prompt", workspace_id: ID })).toEqual({
+      ok: true,
+    });
+    expect(injects).toHaveLength(1);
+    expect(injects[0].sessionId).toBe("cc-9");
+    expect(injects[0].purpose).toBe("core");
+    const sent = decoded(injects[0].data);
+    expect(sent).toContain(SEED + " now");
+    expect(sent, "the dictated wrap (default ON) is applied").not.toBe(
+      SEED + " now\r",
+    );
+    // `@uiw/react-codemirror` holds an external `value` change back while its ~200 ms typing
+    // latch (set by the delivered text's transaction) runs; the clear lands after it.
+    await settle(500);
+    expect(promptView().state.doc.toString()).toBe("");
+  });
+
+  it("with the dictated wrap OFF, the raw text is sent", async () => {
+    localStorage.setItem(PROMPT_DICTATED_WRAP_KEY, "false");
+    await mount({ visible: false, center: false });
+    await ask({ type: "send_prompt", workspace_id: ID });
+    expect(injects).toHaveLength(1);
+    expect(decoded(injects[0].data)).toContain(SEED);
+    expect(decoded(injects[0].data)).not.toContain("dictat");
+  });
+
+  it("an empty Prompt sends nothing and says so", async () => {
+    saveDraft(PATH, "");
+    await mount({ visible: false, center: false });
+    clearDraft(PATH);
+    await act(async () =>
+      promptView().dispatch({
+        changes: { from: 0, to: promptView().state.doc.length },
+      }),
+    );
+    await settle();
+    const res = await ask({ type: "send_prompt", workspace_id: ID });
+    expect(res.ok).toBe(false);
+    expect(res.error?.code).toBe("surface_absent");
+    expect(res.error?.message).toMatch(/empty/);
+    expect(injects).toEqual([]);
+  });
+});
+
+describe("scroll right", () => {
+  it("a background workspace's right panel cannot scroll, and says so", async () => {
+    await mount({ visible: false, center: false });
+    const res = await ask({
+      type: "scroll",
+      workspace_id: ID,
+      panel: "right",
+      lines: 5,
+    });
+    expect(res.error?.code).toBe("surface_absent");
+    expect(res.error?.message).toMatch(/not on screen/);
+  });
+
+  it("on screen, a Prompt that fits its viewport moves nothing and SAYS so, never ok", async () => {
+    await mount({ visible: true, center: true });
+    await ask({ type: "deliver_text", workspace_id: ID, text: " x" }); // fronts the Prompt
+    const scroller = promptView().scrollDOM;
+    // A box, but content that fits it: setting scrollTop leaves it at 0 (jsdom clamps nothing,
+    // so pin the clamp a real browser applies).
+    Object.defineProperty(scroller, "clientHeight", {
+      configurable: true,
+      value: 200,
+    });
+    Object.defineProperty(scroller, "scrollTop", {
+      configurable: true,
+      get: () => 0,
+      set: () => {},
+    });
+    const res = await ask({
+      type: "scroll",
+      workspace_id: ID,
+      panel: "right",
+      lines: 3,
+    });
+    expect(res.ok).toBe(false);
+    expect(res.error?.code).toBe("surface_absent");
+    expect(res.error?.message).toMatch(/Nothing to scroll/);
+  });
+
+  it("on screen, the front Prompt scrolls by its own line height", async () => {
+    await mount({ visible: true, center: true });
+    await ask({ type: "deliver_text", workspace_id: ID, text: " x" }); // fronts the Prompt
+    const scroller = promptView().scrollDOM;
+    // jsdom has no layout: give the scroller a box so the scroll is observable.
+    Object.defineProperty(scroller, "clientHeight", {
+      configurable: true,
+      value: 200,
+    });
+    const before = scroller.scrollTop;
+    expect(
+      await ask({ type: "scroll", workspace_id: ID, panel: "right", lines: 3 }),
+    ).toEqual({ ok: true });
+    expect(scroller.scrollTop).toBe(
+      before + 3 * promptView().defaultLineHeight,
+    );
+  });
+});
+
+describe("scroll right on the right-panel TERMINAL", () => {
+  async function frontTerminal() {
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "t",
+          metaKey: true,
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await settle();
+    expect(
+      host!
+        .querySelector('[data-testid="panel-tab-terminal"]')
+        ?.getAttribute("aria-selected"),
+      "positive control: the terminal tab is front",
+    ).toBe("true");
+  }
+
+  it("a shell that moved answers ok, through the active terminal's own handle", async () => {
+    await mount({
+      visible: true,
+      center: true,
+      terminalScroll: { kind: "moved" },
+    });
+    await frontTerminal();
+    expect(
+      await ask({
+        type: "scroll",
+        workspace_id: ID,
+        panel: "right",
+        lines: -4,
+      }),
+    ).toEqual({ ok: true });
+    expect(terminalStub.scrolls).toEqual([-4]);
+  });
+
+  it.each([
+    [{ kind: "still" } as const, /Nothing to scroll/],
+    [{ kind: "wheel", bytes: "x" } as const, /handles its own scrolling/],
+    [{ kind: "refuse" } as const, /handles its own scrolling/],
+  ])("%o is surface_absent, never ok, and sends nothing", async (r, words) => {
+    await mount({ visible: true, center: true, terminalScroll: r });
+    await frontTerminal();
+    const res = await ask({
+      type: "scroll",
+      workspace_id: ID,
+      panel: "right",
+      lines: 2,
+    });
+    expect(res.error?.code).toBe("surface_absent");
+    expect(res.error?.message).toMatch(words);
+    expect(injects).toEqual([]);
+  });
+});

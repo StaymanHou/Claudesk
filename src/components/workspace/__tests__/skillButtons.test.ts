@@ -178,9 +178,11 @@ describe("⚠️ EVERY MEMBER HAS A LIVE CALLER — the M12 dead-/exit trap", ()
     // rejection here would surface in production as an unhandled promise rejection and a dead
     // click with no diagnosis.
     invokeMock.mockRejectedValue(new Error("ipc gone"));
-    return expect(
-      fireSkillCommand("cc-1", "/session-start"),
-    ).resolves.toBeUndefined();
+    // M21 WP4 — it RESOLVES to the toast text it showed (the companion link answers the phone
+    // with the same words), never rejects.
+    return expect(fireSkillCommand("cc-1", "/session-start")).resolves.toBe(
+      "/session-start was not sent: ipc gone",
+    );
   });
 });
 

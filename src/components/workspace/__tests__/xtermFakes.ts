@@ -20,20 +20,45 @@ export interface TerminalRecord {
   options: Record<string, unknown>;
   osc: Map<number, (data: string) => boolean | Promise<boolean>>;
   writes: unknown[];
+  /** M21 WP4 — the live fake itself, so a test can set its buffer/modes and read `scrollLines`. */
+  term: FakeTerminal;
 }
 
 /** Every fake `Terminal` constructed so far, in order. Clear it in `afterEach` if you read it. */
 export const createdTerminals: TerminalRecord[] = [];
 
-class FakeTerminal {
+export class FakeTerminal {
   options: Record<string, unknown>;
   rows = 24;
   cols = 80;
-  buffer = { active: { length: 0, baseY: 0, viewportY: 0 } };
+  buffer = {
+    active: {
+      length: 0,
+      baseY: 0,
+      viewportY: 0,
+      type: "normal" as "normal" | "alternate",
+    },
+  };
+  /** M21 WP4 — what the companion `scroll` reads (xterm's public `modes`). */
+  modes = { mouseTrackingMode: "none" as string };
+  /** M21 WP4 — xterm keeps the mouse ENCODING private; the pane reads it from here. */
+  _core = { coreMouseService: { activeEncoding: "DEFAULT" as string } };
+  /** Every `scrollLines(n)` asked; the viewport moves within [0, baseY] as xterm's does. */
+  scrolled: number[] = [];
+  scrollLines(n: number) {
+    this.scrolled.push(n);
+    const a = this.buffer.active;
+    a.viewportY = Math.max(0, Math.min(a.baseY, a.viewportY + n));
+  }
   private rec: TerminalRecord;
   constructor(options: Record<string, unknown> = {}) {
     this.options = { ...options };
-    this.rec = { options: { ...options }, osc: new Map(), writes: [] };
+    this.rec = {
+      options: { ...options },
+      osc: new Map(),
+      writes: [],
+      term: this,
+    };
     createdTerminals.push(this.rec);
   }
   parser = {

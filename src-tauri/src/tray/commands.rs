@@ -154,7 +154,7 @@ pub fn handle_tray_menu_event(app: &AppHandle, id: &str) -> bool {
 /// Bring the main Claudesk window forward: unminimize if needed, show, and focus. Each step
 /// is best-effort + surfaced (never swallowed — the IPC-error discipline); a hidden/minimized
 /// window is exactly the case this actuator exists for.
-fn show_main_window(app: &AppHandle) {
+pub(crate) fn show_main_window(app: &AppHandle) {
     let Some(win) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
         eprintln!("[claudesk] tray: main window not found for Show Claudesk");
         return;

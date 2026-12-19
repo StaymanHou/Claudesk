@@ -35,7 +35,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { TurnNavState } from "../turnMarkers";
 import type { DocsNotice } from "../docs/remoteDocsCatchUp";
-import type { TurnNavView } from "../XtermPane";
+import type { TerminalScrollResult, TurnNavView } from "../XtermPane";
 import type { SupervisorOrigin } from "../../../state/supervisor/turnOrigin";
 import type { Workspace as WorkspaceModel } from "../../../state/workspace";
 import type { WireLinkOverlay } from "../../../state/workspaceStatus";
@@ -83,6 +83,10 @@ export interface PaneRecord {
    * (`takeSpawnArgs`, which also clears the one-shot override).
    */
   spawnIntents: OpenIntent[];
+  /** M21 WP4 — every `scroll(n)` the companion link asked of this pane. */
+  scrolls: number[];
+  /** What the next `scroll(n)` answers (default: the viewport moved). */
+  scrollResult: TerminalScrollResult;
 }
 
 /** The workspace id `mountWorkspace` mounts. */
@@ -100,6 +104,8 @@ function recordFor(workspaceId: string): PaneRecord {
       props: null,
       relaunches: 0,
       spawnIntents: [],
+      scrolls: [],
+      scrollResult: { kind: "moved" },
     };
     panes.set(workspaceId, rec);
   }
@@ -124,6 +130,8 @@ export const pane: PaneRecord = {
   props: null,
   relaunches: 0,
   spawnIntents: [],
+  scrolls: [],
+  scrollResult: { kind: "moved" },
 };
 
 /** Set by `mountWorkspace`'s `detachedPane` option: the stub exposes no imperative handle. */
@@ -142,6 +150,11 @@ function XtermPaneStub(props: StubPaneProps, ref: Ref<unknown>) {
       ? null
       : {
           focus() {},
+          scroll(lines: number) {
+            const rec = recordFor(id);
+            rec.scrolls.push(lines);
+            return rec.scrollResult;
+          },
           refit() {},
           setFontSize() {},
           relaunch() {
@@ -307,6 +320,8 @@ export async function mountWorkspace(opts: MountOptions) {
   pane.props = null;
   pane.relaunches = 0;
   pane.spawnIntents = [];
+  pane.scrolls = [];
+  pane.scrollResult = { kind: "moved" };
   paneHandle.detached = opts.detachedPane ?? false;
   panes.set(MOUNTED_ID, pane);
   const model = {

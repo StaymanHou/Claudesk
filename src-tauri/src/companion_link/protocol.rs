@@ -16,15 +16,36 @@ pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_LINE_BYTES: usize = 64 * 1024;
 
 /// `result.error.code` (protocol delta 1): the phone branches on it.
+///
+/// `not_in_pairing_mode` from arch §E's list has no user yet (a `pair` on an authenticated
+/// connection answers `bad_request`), so it is not here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-///
-/// WP2 uses the three below. WP4 adds the rest of arch §E's vocabulary with their first users
-/// (`unknown_workspace`, `surface_absent`, `too_large`, `timeout`, `not_in_pairing_mode`).
 pub enum ErrorCode {
     BadRequest,
     PairingDeclined,
     Internal,
+    UnknownWorkspace,
+    SurfaceAbsent,
+    TooLarge,
+    Timeout,
+}
+
+impl ErrorCode {
+    /// The webview's reply names its code by wire string; anything else is `None` (the bridge
+    /// answers `internal` then: a code the phone cannot branch on is a Claudesk bug).
+    pub fn from_wire(s: &str) -> Option<Self> {
+        Some(match s {
+            "bad_request" => ErrorCode::BadRequest,
+            "pairing_declined" => ErrorCode::PairingDeclined,
+            "internal" => ErrorCode::Internal,
+            "unknown_workspace" => ErrorCode::UnknownWorkspace,
+            "surface_absent" => ErrorCode::SurfaceAbsent,
+            "too_large" => ErrorCode::TooLarge,
+            "timeout" => ErrorCode::Timeout,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -85,19 +106,115 @@ impl OutMsg {
     }
 }
 
-/// The phone → Claudesk requests WP4 implements. WP2 parses them and answers `bad_request`
-/// "not supported yet" (never a silent drop).
-pub const WP4_REQUESTS: &[&str] = &[
-    "focus_workspace",
-    "deliver_text",
-    "send_prompt",
-    "run_command",
-    "scroll",
-    "keys",
-    "activate",
-    "new_workspace",
-    "picker",
+/// The longest `deliver_text` (protocol delta 8), in UTF-8 BYTES.
+pub const MAX_DELIVER_BYTES: usize = 16 * 1024;
+/// The most entries in one `keys` call (delta 7).
+pub const MAX_KEYS: usize = 64;
+/// The longest text token in a `keys` call, in characters (delta 7).
+pub const MAX_TOKEN_CHARS: usize = 8;
+/// `scroll.lines` is clamped to ±this (delta 9).
+pub const MAX_SCROLL_LINES: i64 = 500;
+/// The longest phone label kept, in characters (WP2 review MINOR): longer ones are truncated,
+/// never refused, so a long device name cannot strand the operator mid-pair.
+pub const MAX_LABEL_CHARS: usize = 64;
+
+/// The named keys of `keys` (delta 7). A string equal to one of these IS that key; any other
+/// string of ≤ [`MAX_TOKEN_CHARS`] characters is text.
+pub const NAMED_KEYS: &[&str] = &[
+    "up",
+    "down",
+    "left",
+    "right",
+    "enter",
+    "esc",
+    "tab",
+    "backspace",
 ];
+
+/// One `keys` entry, normalised for the webview: `{"key":"up"}` or `{"text":"1"}`, so the
+/// webview never has to guess which a string was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyEntry {
+    Key(String),
+    Text(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunCommandName {
+    Clear,
+    SessionRestore,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScrollPanel {
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PickerAction {
+    Up,
+    Down,
+    Enter,
+    Cancel,
+}
+
+/// A validated phone → Claudesk command (arch §F). Every limit that needs no frontend state is
+/// enforced here, before anything reaches the webview; the webview gets this normalised shape
+/// (serialised with its `type`), never the phone's raw line.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Request {
+    FocusWorkspace {
+        workspace_id: String,
+    },
+    DeliverText {
+        workspace_id: String,
+        text: String,
+    },
+    SendPrompt {
+        workspace_id: String,
+    },
+    RunCommand {
+        workspace_id: String,
+        command: RunCommandName,
+    },
+    Scroll {
+        workspace_id: String,
+        panel: ScrollPanel,
+        lines: i64,
+    },
+    Keys {
+        workspace_id: String,
+        keys: Vec<KeyEntry>,
+    },
+    Activate,
+    NewWorkspace,
+    Picker {
+        action: PickerAction,
+    },
+}
+
+impl Request {
+    /// The wire name, for log lines (a TYPE, never a field value).
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Request::FocusWorkspace { .. } => "focus_workspace",
+            Request::DeliverText { .. } => "deliver_text",
+            Request::SendPrompt { .. } => "send_prompt",
+            Request::RunCommand { .. } => "run_command",
+            Request::Scroll { .. } => "scroll",
+            Request::Keys { .. } => "keys",
+            Request::Activate => "activate",
+            Request::NewWorkspace => "new_workspace",
+            Request::Picker { .. } => "picker",
+        }
+    }
+}
 
 /// A parsed incoming line.
 #[derive(Debug, Clone, PartialEq)]
@@ -112,15 +229,39 @@ pub enum InMsg {
     Unpair {
         req_id: Value,
     },
-    /// A known request whose handler is not built yet (WP4).
-    NotYet {
+    /// A valid command (arch §F).
+    Request {
         req_id: Value,
-        kind: String,
+        req: Request,
+    },
+    /// A known command that fails validation: answered with this code, nothing done.
+    Refused {
+        req_id: Value,
+        code: ErrorCode,
+        message: &'static str,
     },
     /// Valid JSON object with an unknown or missing `type`, or a known type with bad fields.
     Bad {
         req_id: Value,
     },
+}
+
+const TOO_LARGE_TEXT: &str = "That text is too long to deliver (16 KB at most).";
+const TOO_MANY_KEYS: &str =
+    "Too many keys in one call (64 at most, each text 8 characters at most).";
+const BAD_FIELDS: &str = "Claudesk did not understand that request.";
+
+fn refused(req_id: Value, code: ErrorCode, message: &'static str) -> InMsg {
+    InMsg::Refused {
+        req_id,
+        code,
+        message,
+    }
+}
+
+/// Truncate to at most `max` characters (on a char boundary).
+fn cap_chars(s: &str, max: usize) -> String {
+    s.chars().take(max).collect()
 }
 
 /// Parse one line. Unknown fields are ignored; anything that is not a JSON object is `Bad`.
@@ -132,6 +273,8 @@ pub fn parse_line(line: &[u8]) -> InMsg {
     };
     let req_id = obj.get("req_id").cloned().unwrap_or(Value::Null);
     let kind = obj.get("type").and_then(Value::as_str).unwrap_or("");
+    let str_field = |k: &str| obj.get(k).and_then(Value::as_str).map(str::to_string);
+    let bad = |req_id: Value| refused(req_id, ErrorCode::BadRequest, BAD_FIELDS);
     match kind {
         "pair" => {
             let code = obj.get("code").and_then(Value::as_str);
@@ -140,7 +283,7 @@ pub fn parse_line(line: &[u8]) -> InMsg {
                 (Some(code), Some(label)) => InMsg::Pair {
                     req_id,
                     code: code.to_string(),
-                    phone_label: label.to_string(),
+                    phone_label: cap_chars(label, MAX_LABEL_CHARS),
                 },
                 _ => InMsg::Bad { req_id },
             }
@@ -148,10 +291,98 @@ pub fn parse_line(line: &[u8]) -> InMsg {
         "ping" => InMsg::Ping,
         "pong" => InMsg::Pong,
         "unpair" => InMsg::Unpair { req_id },
-        k if WP4_REQUESTS.contains(&k) => InMsg::NotYet {
+        "activate" => InMsg::Request {
             req_id,
-            kind: k.to_string(),
+            req: Request::Activate,
         },
+        "new_workspace" => InMsg::Request {
+            req_id,
+            req: Request::NewWorkspace,
+        },
+        "picker" => {
+            let action = match obj.get("action").and_then(Value::as_str) {
+                Some("up") => PickerAction::Up,
+                Some("down") => PickerAction::Down,
+                Some("enter") => PickerAction::Enter,
+                Some("cancel") => PickerAction::Cancel,
+                _ => return bad(req_id),
+            };
+            InMsg::Request {
+                req_id,
+                req: Request::Picker { action },
+            }
+        }
+        "focus_workspace" | "deliver_text" | "send_prompt" | "run_command" | "scroll" | "keys" => {
+            let Some(workspace_id) = str_field("workspace_id") else {
+                return bad(req_id);
+            };
+            let req = match kind {
+                "focus_workspace" => Request::FocusWorkspace { workspace_id },
+                "send_prompt" => Request::SendPrompt { workspace_id },
+                "deliver_text" => {
+                    let Some(text) = str_field("text") else {
+                        return bad(req_id);
+                    };
+                    if text.len() > MAX_DELIVER_BYTES {
+                        return refused(req_id, ErrorCode::TooLarge, TOO_LARGE_TEXT);
+                    }
+                    Request::DeliverText { workspace_id, text }
+                }
+                "run_command" => {
+                    let command = match obj.get("command").and_then(Value::as_str) {
+                        Some("clear") => RunCommandName::Clear,
+                        Some("session_restore") => RunCommandName::SessionRestore,
+                        _ => return bad(req_id),
+                    };
+                    Request::RunCommand {
+                        workspace_id,
+                        command,
+                    }
+                }
+                "scroll" => {
+                    let panel = match obj.get("panel").and_then(Value::as_str) {
+                        Some("left") => ScrollPanel::Left,
+                        Some("right") => ScrollPanel::Right,
+                        _ => return bad(req_id),
+                    };
+                    let Some(lines) = obj.get("lines").and_then(Value::as_i64) else {
+                        return bad(req_id);
+                    };
+                    Request::Scroll {
+                        workspace_id,
+                        panel,
+                        lines: lines.clamp(-MAX_SCROLL_LINES, MAX_SCROLL_LINES),
+                    }
+                }
+                _ => {
+                    // keys
+                    let Some(Value::Array(raw)) = obj.get("keys") else {
+                        return bad(req_id);
+                    };
+                    if raw.len() > MAX_KEYS {
+                        return refused(req_id, ErrorCode::TooLarge, TOO_MANY_KEYS);
+                    }
+                    let mut keys = Vec::with_capacity(raw.len());
+                    for k in raw {
+                        let Some(k) = k.as_str() else {
+                            return bad(req_id);
+                        };
+                        if k.is_empty() {
+                            return bad(req_id);
+                        }
+                        if NAMED_KEYS.contains(&k) {
+                            keys.push(KeyEntry::Key(k.to_string()));
+                        } else if k.chars().count() > MAX_TOKEN_CHARS {
+                            return refused(req_id, ErrorCode::TooLarge, TOO_MANY_KEYS);
+                        } else {
+                            keys.push(KeyEntry::Text(k.to_string()));
+                        }
+                    }
+                    Request::Keys { workspace_id, keys }
+                }
+            };
+            InMsg::Request { req_id, req }
+        }
         _ => InMsg::Bad { req_id },
     }
 }
@@ -248,10 +479,15 @@ mod tests {
             }
         );
         assert_eq!(
-            parse_line(br#"{"type":"deliver_text","req_id":2,"workspace_id":"ws-1","text":"hi"}"#),
-            InMsg::NotYet {
+            parse_line(
+                br#"{"type":"deliver_text","req_id":2,"workspace_id":"ws-1","text":"hi","x":1}"#
+            ),
+            InMsg::Request {
                 req_id: Value::from(2),
-                kind: "deliver_text".into()
+                req: Request::DeliverText {
+                    workspace_id: "ws-1".into(),
+                    text: "hi".into()
+                }
             }
         );
         assert_eq!(
@@ -272,6 +508,80 @@ mod tests {
                 req_id: Value::Null
             }
         );
+    }
+
+    #[test]
+    fn keys_normalise_named_keys_and_text_tokens() {
+        let m = parse_line(
+            r#"{"type":"keys","req_id":1,"workspace_id":"ws-1","keys":["up","enter","1","A","中","backspace","Up"]}"#
+                .as_bytes(),
+        );
+        let InMsg::Request {
+            req: Request::Keys { keys, .. },
+            ..
+        } = m
+        else {
+            panic!("keys: {m:?}");
+        };
+        assert_eq!(
+            keys,
+            vec![
+                KeyEntry::Key("up".into()),
+                KeyEntry::Key("enter".into()),
+                KeyEntry::Text("1".into()),
+                KeyEntry::Text("A".into()),
+                KeyEntry::Text("中".into()),
+                KeyEntry::Key("backspace".into()),
+                // Named keys are exact: "Up" is the text "Up".
+                KeyEntry::Text("Up".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn token_and_text_limits_count_the_right_units() {
+        // 8 CHARACTERS of a 3-byte script is a token; 9 is too large.
+        let ok = format!(
+            r#"{{"type":"keys","req_id":1,"workspace_id":"w","keys":["{}"]}}"#,
+            "中".repeat(8)
+        );
+        assert!(matches!(parse_line(ok.as_bytes()), InMsg::Request { .. }));
+        let over = format!(
+            r#"{{"type":"keys","req_id":1,"workspace_id":"w","keys":["{}"]}}"#,
+            "中".repeat(9)
+        );
+        assert!(matches!(
+            parse_line(over.as_bytes()),
+            InMsg::Refused {
+                code: ErrorCode::TooLarge,
+                ..
+            }
+        ));
+        // deliver_text counts BYTES: 5462 × 3 bytes = 16386 > 16384.
+        let text = "中".repeat(5462);
+        let line =
+            format!(r#"{{"type":"deliver_text","req_id":1,"workspace_id":"w","text":"{text}"}}"#);
+        assert!(matches!(
+            parse_line(line.as_bytes()),
+            InMsg::Refused {
+                code: ErrorCode::TooLarge,
+                ..
+            }
+        ));
+        let empty = br#"{"type":"deliver_text","req_id":1,"workspace_id":"w","text":""}"#;
+        assert!(matches!(parse_line(empty), InMsg::Request { .. }));
+    }
+
+    #[test]
+    fn a_pair_label_is_truncated_to_64_characters() {
+        let line = format!(
+            r#"{{"type":"pair","req_id":1,"code":"C","phone_label":"{}"}}"#,
+            "é".repeat(70)
+        );
+        let InMsg::Pair { phone_label, .. } = parse_line(line.as_bytes()) else {
+            panic!("pair");
+        };
+        assert_eq!(phone_label, "é".repeat(64));
     }
 
     #[tokio::test]

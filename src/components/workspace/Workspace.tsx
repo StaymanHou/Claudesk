@@ -44,12 +44,16 @@ import type {
 } from "../../state/workspaceStatus";
 import { deriveFocusHalf, type FocusHalf } from "./focusHalf";
 import {
+  commandsFor,
   companionCommands,
   companionSurfaceFor,
   dropWorkspace,
   noteFocus,
   setWorkspaceCommands,
 } from "../../companion/companionStore";
+import { registerWorkspaceTargets } from "../../companion/companionTargets";
+import { sendTerminalBytes, sendTerminalKeys } from "../../companion/keyBytes";
+import { NOTHING_TO_SCROLL } from "../../companion/panelScroll";
 import { deriveRightSurface } from "./rightSurface";
 import {
   loadSplitState,
@@ -108,7 +112,11 @@ import {
 } from "./clearButton";
 // The Recycle operation: a sibling in the skill row, not a skill button (`recycleButton.ts`).
 import type { InjectPurpose } from "./autoResumeFire";
-import { recycleSession, waitForFreshSessionId } from "./recycleSession";
+import {
+  RESTORE_COMMAND,
+  recycleSession,
+  waitForFreshSessionId,
+} from "./recycleSession";
 import { recycleInjectFailure } from "./injectFailure";
 import { readRemoteOpenToast } from "./remoteHookWarning";
 import { EMPTY_TOASTS, toastsReducer, type Toast } from "./workspaceToasts";
@@ -548,10 +556,16 @@ export function Workspace({
    * be worse — and, since M17 WP3, the dismissible `injectFailure` toast
    * when `cc_inject` refuses (a remote pane that never got ready).
    */
-  const fireSkill = (command: string, purpose: InjectPurpose = "workflow") => {
+  const fireSkill = (
+    command: string,
+    purpose: InjectPurpose = "workflow",
+  ): Promise<string | null> => {
     const sessionId = workspace.cc_session_id;
-    if (sessionId === null) return; // unreachable — the row does not render without one.
-    void fireSkillCommand(sessionId, command, showError, purpose);
+    // Unreachable from a click (the row does not render without one); the companion link checks
+    // the same `commands` first, so this only guards a race with a relaunch.
+    if (sessionId === null)
+      return Promise.resolve("This workspace has no running session.");
+    return fireSkillCommand(sessionId, command, showError, purpose);
   };
 
   // The ungated `clear` button, built once and placed in ONE of two spots below: inside the
@@ -564,6 +578,10 @@ export function Workspace({
   const clearShown = showClearButton({
     ccSessionId: workspace.cc_session_id,
   });
+  // M19 WP4 — `core`: a stock command every agent has (operator kept it for agy, P1
+  // verify-human), so `cc_inject`'s workflow gate must not refuse it. M21 WP4: the ONE clear
+  // fire, shared by the button and the companion link's `run_command clear`.
+  const fireClear = () => fireSkill(CLEAR_COMMAND, "core");
   const clearButton = clearShown ? (
     <button
       type="button"
@@ -571,9 +589,7 @@ export function Workspace({
       data-testid={CLEAR_TESTID}
       aria-label={`Run ${CLEAR_COMMAND} in ${workspace.display_name}`}
       title={CLEAR_TITLE}
-      // M19 WP4 — `core`: a stock command every agent has (operator kept it for agy, P1
-      // verify-human), so `cc_inject`'s workflow gate must not refuse it.
-      onClick={() => fireSkill(CLEAR_COMMAND, "core")}
+      onClick={() => void fireClear()}
     >
       {CLEAR_LABEL}
     </button>
@@ -979,6 +995,90 @@ export function Workspace({
   // ...and forget this workspace when it closes (workspaces otherwise stay mounted).
   useEffect(() => () => dropWorkspace(workspaceId), [workspaceId]);
 
+  // M21 WP4 — the companion link's handles on this workspace (arch §F). Each calls what the
+  // matching control calls: `runCommand` is the header buttons' own `fireSkill` path, allowed
+  // only for a command the header shows right now (`commands`, written above from the SAME
+  // booleans that render the buttons). Registered for as long as this workspace is mounted,
+  // so an unregistered id IS a workspace that is not open. `fireSkill` is read through a ref so
+  // the registration happens once per workspace, not on every render.
+  const companionFireRef = useRef({ fireClear, fireSkill });
+  const companionSessionRef = useRef(workspace.cc_session_id);
+  useEffect(() => {
+    companionFireRef.current = { fireClear, fireSkill };
+    companionSessionRef.current = workspace.cc_session_id;
+  });
+  useEffect(
+    () =>
+      registerWorkspaceTargets(workspaceId, {
+        focusTerminal: () => ccPaneRef.current?.focus(),
+        runCommand: async (command) => {
+          if (!commandsFor(workspaceId).includes(command))
+            return {
+              code: "surface_absent",
+              message:
+                command === "clear"
+                  ? "This workspace has no clear button right now."
+                  : "This workspace has no restore button right now.",
+            };
+          // The buttons' own fires: clear's, and the restore button's `fireSkill(command)`.
+          const fire = companionFireRef.current;
+          const toast =
+            command === "clear"
+              ? await fire.fireClear()
+              : await fire.fireSkill(RESTORE_COMMAND);
+          return toast === null ? null : { code: "internal", message: toast };
+        },
+        // `keys` with the record on the terminal: the VT bytes through THE injection funnel
+        // (`sendTerminalKeys` → `injectCommand` → `cc_inject`; a remote pane is prepared by the
+        // backend first). Never `cc_input`, never a synthetic event.
+        terminalKeys: async (keys) => {
+          const sessionId = companionSessionRef.current;
+          if (sessionId === null)
+            return {
+              code: "surface_absent",
+              message: "This workspace has no running session.",
+            };
+          const why = await sendTerminalKeys(sessionId, keys);
+          return why === null ? null : { code: "internal", message: why };
+        },
+        scrollTerminal: async (lines) => {
+          const r = ccPaneRef.current?.scroll(lines) ?? { kind: "absent" };
+          switch (r.kind) {
+            case "moved":
+              return null;
+            case "wheel": {
+              const sessionId = companionSessionRef.current;
+              if (sessionId === null)
+                return {
+                  code: "surface_absent",
+                  message: "This workspace has no running session.",
+                };
+              const why = await sendTerminalBytes(
+                sessionId,
+                r.bytes,
+                `${Math.abs(lines)} wheel tick(s)`,
+              );
+              return why === null ? null : { code: "internal", message: why };
+            }
+            case "still":
+              return { code: "surface_absent", message: NOTHING_TO_SCROLL };
+            case "refuse":
+              return {
+                code: "surface_absent",
+                message:
+                  "The program in this terminal does not take scrolling from outside.",
+              };
+            case "absent":
+              return {
+                code: "surface_absent",
+                message: "This workspace's terminal is not ready yet.",
+              };
+          }
+        },
+      }),
+    [workspaceId],
+  );
+
   return (
     <div
       ref={rootRef}
@@ -1238,7 +1338,7 @@ export function Workspace({
                   data-testid={`workspace-skill-${btn.command.slice(1)}`}
                   aria-label={`Run ${btn.command} in ${workspace.display_name}`}
                   title={btn.title}
-                  onClick={() => fireSkill(btn.command)}
+                  onClick={() => void fireSkill(btn.command)}
                 >
                   {btn.label}
                 </button>

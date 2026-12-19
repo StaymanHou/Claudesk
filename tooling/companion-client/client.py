@@ -8,6 +8,18 @@ a P-256 client certificate, TLS 1.3, Claudesk's certificate pinned by SHA-256, N
   client.py watch [--for SECONDS]
   client.py send '<json object>' [--for SECONDS]
 
+WP4 commands (each sends ONE request, prints its `result` and exits 1 if it was refused):
+
+  client.py activate
+  client.py focus_workspace <ws-id>
+  client.py run_command <ws-id> clear|session_restore
+  client.py new_workspace
+  client.py picker up|down|enter|cancel
+  client.py deliver_text <ws-id> <text>          (text "-" reads stdin)
+  client.py keys <ws-id> <key-or-token> ...      (up down left right enter esc tab backspace, or text)
+  client.py send_prompt <ws-id>
+  client.py scroll <ws-id> left|right <lines>
+
 Python stdlib only; the key and the self-signed certificate are made with the `openssl` CLI.
 State (key, certificate, the pinned Claudesk fingerprint and address) lives OUTSIDE the repo,
 in $CLAUDESK_COMPANION_CLIENT_DIR or ~/.cache/claudesk-companion-client. Nothing it prints
@@ -144,6 +156,46 @@ def cmd_send(args):
     pump(lines, args.seconds)
 
 
+def request(obj, seconds=8.0):
+    """Send one WP4 request and print its result (pushes and pings in between are skipped)."""
+    lines = paired_lines()
+    obj = dict(obj, req_id=f"standin-{int(time.time() * 1000)}")
+    lines.send(obj)
+    deadline = time.monotonic() + seconds
+    while True:
+        msg = lines.next(deadline)
+        if msg is None:
+            sys.exit(f"no result for {obj['type']} within {seconds}s")
+        if msg.get("type") == "ping":
+            lines.send({"type": "pong"})
+            continue
+        if msg.get("type") == "result" and msg.get("req_id") == obj["req_id"]:
+            print(json.dumps(msg))
+            sys.exit(0 if msg.get("ok") else 1)
+
+
+def cmd_request(args):
+    t = args.cmd
+    if t in ("activate", "new_workspace"):
+        req = {"type": t}
+    elif t == "picker":
+        req = {"type": t, "action": args.action}
+    elif t in ("focus_workspace", "send_prompt"):
+        req = {"type": t, "workspace_id": args.ws}
+    elif t == "run_command":
+        req = {"type": t, "workspace_id": args.ws, "command": args.command}
+    elif t == "deliver_text":
+        text = sys.stdin.read() if args.text == "-" else args.text
+        req = {"type": t, "workspace_id": args.ws, "text": text}
+    elif t == "keys":
+        req = {"type": t, "workspace_id": args.ws, "keys": args.keys}
+    elif t == "scroll":
+        req = {"type": t, "workspace_id": args.ws, "panel": args.panel, "lines": args.lines}
+    else:
+        sys.exit(f"unknown request {t}")
+    request(req)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -159,6 +211,32 @@ def main():
     s.add_argument("json")
     s.add_argument("--for", dest="seconds", type=float, default=3)
     s.set_defaults(func=cmd_send)
+    for name in ("activate", "new_workspace"):
+        sub.add_parser(name).set_defaults(func=cmd_request)
+    pk = sub.add_parser("picker")
+    pk.add_argument("action", choices=["up", "down", "enter", "cancel"])
+    pk.set_defaults(func=cmd_request)
+    for name in ("focus_workspace", "send_prompt"):
+        q = sub.add_parser(name)
+        q.add_argument("ws")
+        q.set_defaults(func=cmd_request)
+    rc = sub.add_parser("run_command")
+    rc.add_argument("ws")
+    rc.add_argument("command", choices=["clear", "session_restore"])
+    rc.set_defaults(func=cmd_request)
+    dt = sub.add_parser("deliver_text")
+    dt.add_argument("ws")
+    dt.add_argument("text")
+    dt.set_defaults(func=cmd_request)
+    ks = sub.add_parser("keys")
+    ks.add_argument("ws")
+    ks.add_argument("keys", nargs="+")
+    ks.set_defaults(func=cmd_request)
+    sc = sub.add_parser("scroll")
+    sc.add_argument("ws")
+    sc.add_argument("panel", choices=["left", "right"])
+    sc.add_argument("lines", type=int)
+    sc.set_defaults(func=cmd_request)
     args = ap.parse_args()
     args.func(args)
 

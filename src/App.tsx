@@ -36,6 +36,8 @@ import { isPairPhoneChord } from "./companion/pairPhoneChord";
 import { PhoneSheet } from "./companion/PhoneSheet";
 import { useCompanionLinkState } from "./companion/linkState";
 import { useCompanionPublisher } from "./companion/snapshotPublisher";
+import { useLinkBridge } from "./companion/linkBridge";
+import { registerAppTargets } from "./companion/companionTargets";
 import { escDismissTarget } from "./components/settings/escDismiss";
 import { WorkflowInviteModal } from "./components/settings/WorkflowInviteModal";
 import { shouldShowWorkflowInviteFor } from "./state/workflowInviteState";
@@ -280,6 +282,32 @@ function App() {
     centerId: view === "workspace-open" ? focusedId : null,
     pickerOpen: view === "picker" || showPicker,
   });
+  // M21 WP4 — the phone's commands (arch §F). The bridge answers `companion-request` for the
+  // app's lifetime; App's own handles are the ⌘⇧digit promotion funnel and the ⌘⇧N setter,
+  // read through latest-refs so the registration happens once.
+  useLinkBridge();
+  const viewRef = useRef(view);
+  const centerIdRef = useRef(focusedId);
+  useEffect(() => {
+    viewRef.current = view;
+    centerIdRef.current = focusedId;
+  }, [view, focusedId]);
+  useEffect(
+    () =>
+      registerAppTargets({
+        promote: (id) => focusWorkspaceRef.current(id),
+        // What ⌘⇧N does: the overlay exists only with a workspace open (in the picker view
+        // the full-screen picker is already the whole window).
+        openPicker: () => {
+          if (viewRef.current !== "workspace-open") return false;
+          setShowPicker(true);
+          return true;
+        },
+        centerStage: () =>
+          viewRef.current === "workspace-open" ? centerIdRef.current : null,
+      }),
+    [],
+  );
   // M10.9 WP2 — the app-global Settings panel (⌘, / Claudesk → Settings…). Declared
   // beside showDashboard because the two share one Esc handler below: they are both
   // app-level overlays, and Esc must dismiss only whichever is in front.

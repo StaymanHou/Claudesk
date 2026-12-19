@@ -4330,6 +4330,14 @@ body,
   gap: 0.4rem;
 }
 
+/* M21 WP4 — the ONE selection model's highlight (↑/↓/⏎ in the filter box, and the phone's
+   `picker`). Shown on the row's open button: the row ⏎ opens. ⚠️ Selected by its test id,
+   not `.picker-recent`: `pickerRowGutterStructure` reads THE `.picker-recent` rule by name. */
+.picker-recent-row--highlighted [data-testid="picker-recent"] {
+  background: #2d333b;
+  box-shadow: inset 0 0 0 1px #539bf5;
+}
+
 .picker-recent {
   /* M12 WP3 — was `column` (name over path). Now a ROW holding exactly TWO children:
      the name/path stack (`.picker-recent-text`, which carries the announcement on the

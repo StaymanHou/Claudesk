@@ -15,13 +15,14 @@ use std::sync::{Arc, Mutex, Weak};
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
+use super::bridge::{Bridge, RequestEmit, WebReply};
 use super::identity::LinkIdentity;
 use super::log::event as log;
 use super::net;
 use super::pairing;
-use super::protocol::OutMsg;
+use super::protocol::{ErrorBody, ErrorCode, OutMsg, Request};
 use super::read_side::{status_message, PublishKind, ReadSide, StatusSource};
-use super::server::{accept_loop, LinkHooks, ServerShared, Timings};
+use super::server::{accept_loop, LinkHooks, RouteFuture, ServerShared, Timings};
 use super::store::keystore::{ensure_link_key, rotate, EnsuredKey, KeyRead, KeyStore, Unreadable};
 use super::store::{
     link_file_path, read_link_file, write_link_file, LinkFile, PairedPhone, ResetReason,
@@ -34,6 +35,10 @@ use super::tls::{
 pub type AddrSource = Arc<dyn Fn() -> Option<IpAddr> + Send + Sync>;
 /// Called after every state change (Phase 3: the `companion-link-state` event).
 pub type Emit = Arc<dyn Fn() + Send + Sync>;
+/// Brings the main window to the front (WP4 `activate`, and `focus_workspace`'s window half) and
+/// answers whether it got there ([`super::window::bring_to_front`]). ⚠️ The AppKit work is ENQUEUED on
+/// the main thread inside the returned future; it is awaited on a tokio task.
+pub type Activate = Arc<dyn Fn() -> RouteFuture + Send + Sync>;
 
 pub struct ControllerOptions {
     pub addr_source: AddrSource,
@@ -43,6 +48,9 @@ pub struct ControllerOptions {
     pub claudesk_version: String,
     /// The status registry's snapshot, replayed to a phone on connect.
     pub status_source: StatusSource,
+    /// Emits `companion-request` to the main webview (WP4 bridge).
+    pub request_emit: RequestEmit,
+    pub activate: Activate,
 }
 
 impl ControllerOptions {
@@ -53,6 +61,9 @@ impl ControllerOptions {
             timings: Timings::default(),
             claudesk_version,
             status_source,
+            // `install` replaces both with the app's own; until then nothing can be routed.
+            request_emit: Arc::new(|_| false),
+            activate: Arc::new(|| Box::pin(async { Ok(()) })),
         }
     }
 }
@@ -97,6 +108,7 @@ struct Inner {
     emit: Emit,
     server: Arc<ServerShared>,
     read_side: Arc<ReadSide>,
+    bridge: Arc<Bridge>,
     st: Mutex<CtrlState>,
 }
 
@@ -219,6 +231,35 @@ impl LinkHooks for CtrlHooks {
             .map(|inner| inner.read_side.connect_messages())
             .unwrap_or_default()
     }
+
+    /// Arch §F: `activate` is Rust's own (the window op, enqueued on the main thread); every
+    /// other command goes to the webview, and `focus_workspace` activates the window once the
+    /// webview has promoted the workspace.
+    fn route(&self, req: Request) -> RouteFuture {
+        let Some(inner) = self.inner.upgrade() else {
+            return Box::pin(async {
+                Err(ErrorBody {
+                    code: ErrorCode::Internal,
+                    message: "The phone link stopped.".to_string(),
+                })
+            });
+        };
+        let activate = inner.opts.activate.clone();
+        if req == Request::Activate {
+            return activate();
+        }
+        let then_activate = matches!(req, Request::FocusWorkspace { .. });
+        let bridge = inner.bridge.clone();
+        Box::pin(async move {
+            bridge.ask(req).await?;
+            if then_activate {
+                // The workspace is promoted either way; the answer says whether the window
+                // actually came forward (decision A's honesty).
+                activate().await?;
+            }
+            Ok(())
+        })
+    }
 }
 
 impl LinkController {
@@ -249,8 +290,13 @@ impl LinkController {
                 opts.timings,
             ));
             let read_side = Arc::new(ReadSide::new(opts.status_source.clone()));
+            let bridge = Arc::new(Bridge::new(
+                opts.request_emit.clone(),
+                opts.timings.reply_timeout,
+            ));
             Inner {
                 read_side,
+                bridge,
                 identity,
                 link_path,
                 key_store,
@@ -437,6 +483,12 @@ impl LinkController {
         let msg = self.inner.read_side.publish(kind, body)?;
         self.inner.server.push(msg);
         Ok(())
+    }
+
+    /// `companion_reply`: the webview's answer to a routed request. `false` when nothing waits
+    /// for `req_id` (late or unknown: dropped).
+    pub fn reply(&self, req_id: u64, reply: WebReply) -> bool {
+        self.inner.bridge.reply(req_id, reply)
     }
 
     /// One status-broadcaster update → the connected phone (dropped when none is connected; the
@@ -651,6 +703,8 @@ mod tests {
             ping_every: Duration::from_secs(30),
             silence_drop: Duration::from_secs(30),
             handshake: Duration::from_secs(5),
+            reply_timeout: Duration::from_secs(5),
+            write_deadline: Duration::from_secs(5),
         }
     }
 
@@ -670,6 +724,24 @@ mod tests {
         dir: tempfile::TempDir,
         status_source: StatusSource,
     ) -> Rig {
+        rig_routed(
+            timings,
+            store,
+            dir,
+            status_source,
+            Arc::new(|_| false),
+            Arc::new(|| Box::pin(async { Ok(()) })),
+        )
+    }
+
+    fn rig_routed(
+        timings: Timings,
+        store: Arc<FakeKeyStore>,
+        dir: tempfile::TempDir,
+        status_source: StatusSource,
+        request_emit: RequestEmit,
+        activate: Activate,
+    ) -> Rig {
         let ctrl = LinkController::new(
             "com.claudesk.app.dev",
             dir.path(),
@@ -681,6 +753,8 @@ mod tests {
                 timings,
                 claudesk_version: "0.0.0-test".into(),
                 status_source,
+                request_emit,
+                activate,
             },
             Arc::new(|| {}),
         );
@@ -920,6 +994,8 @@ mod tests {
                 timings: fast(),
                 claudesk_version: "0.0.0-test".into(),
                 status_source: Arc::new(Vec::new),
+                request_emit: Arc::new(|_| false),
+                activate: Arc::new(|| Box::pin(async { Ok(()) })),
             },
             Arc::new(|| {}),
         );
@@ -943,6 +1019,8 @@ mod tests {
                 timings: fast(),
                 claudesk_version: "0.0.0-test".into(),
                 status_source: Arc::new(Vec::new),
+                request_emit: Arc::new(|_| false),
+                activate: Arc::new(|| Box::pin(async { Ok(()) })),
             },
             Arc::new(|| {}),
         );
@@ -1277,23 +1355,394 @@ mod tests {
         assert_eq!(next_msg(&mut c).await.expect("pong")["type"], "pong");
     }
 
+    /// A rig whose webview is a channel the test answers (or ignores), and whose `activate`
+    /// counts its calls.
+    struct Routed {
+        r: Rig,
+        asked: tokio::sync::mpsc::UnboundedReceiver<crate::companion_link::bridge::BridgeRequest>,
+        activations: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    fn routed(timings: Timings) -> Routed {
+        let (tx, asked) = tokio::sync::mpsc::unbounded_channel();
+        let activations = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let a = activations.clone();
+        let r = rig_routed(
+            timings,
+            Arc::new(FakeKeyStore::new()),
+            tempfile::tempdir().expect("tempdir"),
+            Arc::new(Vec::new),
+            Arc::new(move |req: &crate::companion_link::bridge::BridgeRequest| {
+                tx.send(req.clone()).is_ok()
+            }),
+            Arc::new(move || {
+                a.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Box::pin(async { Ok(()) }) as RouteFuture
+            }),
+        );
+        Routed {
+            r,
+            asked,
+            activations,
+        }
+    }
+
+    fn web_ok() -> WebReply {
+        serde_json::from_value(serde_json::json!({"ok": true})).expect("reply")
+    }
+
+    async fn next_asked(rt: &mut Routed) -> crate::companion_link::bridge::BridgeRequest {
+        tokio::time::timeout(Duration::from_secs(2), rt.asked.recv())
+            .await
+            .expect("the webview was asked in time")
+            .expect("asked")
+    }
+
+    /// The next `result`, skipping pings and pushes.
+    async fn next_result(c: &mut BufReader<Client>) -> Option<Value> {
+        loop {
+            let v = next_msg(c).await?;
+            if v["type"] == "result" {
+                return Some(v);
+            }
+        }
+    }
+
     #[tokio::test]
-    async fn an_unsupported_request_gets_bad_request_not_silence() {
-        let r = rig(fast());
-        let mut c = pair(&r, &phone()).await;
+    async fn a_routed_request_is_asked_of_the_webview_and_its_answer_reaches_the_phone() {
+        let mut rt = routed(fast());
+        let mut c = pair(&rt.r, &phone()).await;
         send(
             &mut c,
-            r#"{"type":"deliver_text","req_id":9,"workspace_id":"ws-1","text":"hi"}"#,
+            r#"{"type":"run_command","req_id":"p-9","workspace_id":"ws-2","command":"clear","extra":1}"#,
         )
         .await;
-        let res = next_msg(&mut c).await.expect("result");
-        assert_eq!(res["req_id"], 9);
+        let asked = next_asked(&mut rt).await;
+        assert_eq!(
+            serde_json::to_value(&asked.request).expect("json"),
+            serde_json::json!({"type":"run_command","workspace_id":"ws-2","command":"clear"}),
+            "the webview gets the normalised request, never the phone's raw line"
+        );
+        assert!(rt.r.ctrl.reply(asked.req_id, web_ok()));
+        let res = next_result(&mut c).await.expect("result");
+        assert_eq!(res["req_id"], "p-9", "the phone's own id is echoed");
+        assert_eq!(res["ok"], true);
+        assert_eq!(rt.activations.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn a_webview_refusal_reaches_the_phone_with_its_code_and_words() {
+        let mut rt = routed(fast());
+        let mut c = pair(&rt.r, &phone()).await;
+        send(
+            &mut c,
+            r#"{"type":"send_prompt","req_id":4,"workspace_id":"ws-7"}"#,
+        )
+        .await;
+        let asked = next_asked(&mut rt).await;
+        rt.r.ctrl.reply(
+            asked.req_id,
+            serde_json::from_value(serde_json::json!({
+                "ok": false,
+                "error": {"code": "unknown_workspace", "message": "That workspace is not open."}
+            }))
+            .expect("reply"),
+        );
+        let res = next_result(&mut c).await.expect("result");
         assert_eq!(res["ok"], false);
-        assert_eq!(res["error"]["code"], "bad_request");
-        assert!(res["error"]["message"]
-            .as_str()
-            .expect("message")
-            .contains("not supported"));
+        assert_eq!(res["error"]["code"], "unknown_workspace");
+        assert_eq!(res["error"]["message"], "That workspace is not open.");
+    }
+
+    #[tokio::test]
+    async fn no_answer_is_a_timeout_and_a_late_reply_sends_nothing_more() {
+        let mut t = fast();
+        t.reply_timeout = Duration::from_millis(200);
+        let mut rt = routed(t);
+        let mut c = pair(&rt.r, &phone()).await;
+        send(&mut c, r#"{"type":"new_workspace","req_id":5}"#).await;
+        let asked = next_asked(&mut rt).await;
+        let res = next_result(&mut c).await.expect("result");
+        assert_eq!(res["req_id"], 5);
+        assert_eq!(res["error"]["code"], "timeout");
+        assert!(!rt.r.ctrl.reply(asked.req_id, web_ok()), "late: no waiter");
+        assert!(
+            matches!(read(&mut c).await, Read::Silent),
+            "no second result for one request"
+        );
+    }
+
+    #[tokio::test]
+    async fn while_a_request_waits_pings_pushes_and_later_requests_are_not_lost() {
+        let mut rt = routed(fast());
+        let mut c = pair(&rt.r, &phone()).await;
+        send(&mut c, r#"{"type":"new_workspace","req_id":1}"#).await;
+        let first = next_asked(&mut rt).await;
+        // A second request queues behind the first; it is not asked yet (one at a time).
+        send(&mut c, r#"{"type":"new_workspace","req_id":2}"#).await;
+        send(&mut c, r#"{"type":"ping"}"#).await;
+        assert_eq!(
+            next_msg(&mut c).await.expect("pong")["type"],
+            "pong",
+            "a ping is answered while a request waits"
+        );
+        handle_status_payload(&rt.r.ctrl, &status_update("ws-1", "running", false));
+        assert_eq!(
+            next_msg(&mut c).await.expect("status")["type"],
+            "status",
+            "a push goes out while a request waits"
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), rt.asked.recv())
+                .await
+                .is_err(),
+            "the queued request waits for the first to answer"
+        );
+        rt.r.ctrl.reply(first.req_id, web_ok());
+        assert_eq!(next_result(&mut c).await.expect("r1")["req_id"], 1);
+        let second = next_asked(&mut rt).await;
+        rt.r.ctrl.reply(second.req_id, web_ok());
+        assert_eq!(next_result(&mut c).await.expect("r2")["req_id"], 2);
+    }
+
+    #[tokio::test]
+    async fn link_off_while_a_request_waits_ends_the_session() {
+        let mut rt = routed(fast());
+        let mut c = pair(&rt.r, &phone()).await;
+        send(&mut c, r#"{"type":"new_workspace","req_id":1}"#).await;
+        let _asked = next_asked(&mut rt).await;
+        rt.r.ctrl.set_enabled(false);
+        assert!(closed(&mut c).await);
+    }
+
+    #[tokio::test]
+    async fn activate_is_answered_in_rust_and_asks_nothing_of_the_webview() {
+        let mut rt = routed(fast());
+        let mut c = pair(&rt.r, &phone()).await;
+        send(&mut c, r#"{"type":"activate","req_id":3}"#).await;
+        assert_eq!(next_result(&mut c).await.expect("result")["ok"], true);
+        assert_eq!(rt.activations.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(rt.asked.try_recv().is_err(), "nothing routed");
+    }
+
+    #[tokio::test]
+    async fn a_window_that_did_not_come_forward_is_an_error_for_activate_and_focus() {
+        let (tx, mut asked) = tokio::sync::mpsc::unbounded_channel();
+        let r = rig_routed(
+            fast(),
+            Arc::new(FakeKeyStore::new()),
+            tempfile::tempdir().expect("tempdir"),
+            Arc::new(Vec::new),
+            Arc::new(move |req: &crate::companion_link::bridge::BridgeRequest| {
+                tx.send(req.clone()).is_ok()
+            }),
+            // Decision A's honesty: the window did not come forward (an app in front, or locked).
+            Arc::new(|| {
+                Box::pin(async { crate::companion_link::window::activation_result(false) })
+                    as RouteFuture
+            }),
+        );
+        let mut c = pair(&r, &phone()).await;
+        send(&mut c, r#"{"type":"activate","req_id":1}"#).await;
+        let res = next_result(&mut c).await.expect("result");
+        assert_eq!(res["ok"], false);
+        assert_eq!(res["error"]["code"], "surface_absent");
+        assert_eq!(
+            res["error"]["message"],
+            crate::companion_link::window::NOT_IN_FRONT_WORDS
+        );
+        send(
+            &mut c,
+            r#"{"type":"focus_workspace","req_id":2,"workspace_id":"ws-1"}"#,
+        )
+        .await;
+        let a = tokio::time::timeout(Duration::from_secs(2), asked.recv())
+            .await
+            .expect("asked")
+            .expect("asked");
+        r.ctrl.reply(a.req_id, web_ok());
+        let res = next_result(&mut c).await.expect("result");
+        assert_eq!(res["req_id"], 2);
+        assert_eq!(res["ok"], false, "promoted, but the window stayed behind");
+    }
+
+    #[tokio::test]
+    async fn focus_workspace_activates_only_after_the_webview_promoted_it() {
+        let mut rt = routed(fast());
+        let mut c = pair(&rt.r, &phone()).await;
+        let activations = rt.activations.clone();
+        let count = move || activations.load(std::sync::atomic::Ordering::SeqCst);
+        send(
+            &mut c,
+            r#"{"type":"focus_workspace","req_id":1,"workspace_id":"ws-1"}"#,
+        )
+        .await;
+        let a = next_asked(&mut rt).await;
+        assert_eq!(count(), 0, "not before the webview answers");
+        rt.r.ctrl.reply(a.req_id, web_ok());
+        assert_eq!(next_result(&mut c).await.expect("r")["ok"], true);
+        assert_eq!(count(), 1);
+        // A refused focus (unknown workspace) does not bring the window forward.
+        send(
+            &mut c,
+            r#"{"type":"focus_workspace","req_id":2,"workspace_id":"ws-9"}"#,
+        )
+        .await;
+        let a = next_asked(&mut rt).await;
+        rt.r.ctrl.reply(
+            a.req_id,
+            serde_json::from_value(serde_json::json!({
+                "ok": false, "error": {"code": "unknown_workspace", "message": "x"}
+            }))
+            .expect("reply"),
+        );
+        assert_eq!(next_result(&mut c).await.expect("r")["ok"], false);
+        assert_eq!(count(), 1);
+    }
+
+    #[tokio::test]
+    async fn every_limit_is_refused_in_rust_and_nothing_reaches_the_webview() {
+        let mut rt = routed(fast());
+        let mut c = pair(&rt.r, &phone()).await;
+        let over = "é".repeat(8 * 1024 + 1); // 16 KiB + 2 BYTES, only 8193 characters
+        let cases: Vec<(String, &str)> = vec![
+            (
+                format!(
+                    r#"{{"type":"deliver_text","req_id":1,"workspace_id":"ws-1","text":"{over}"}}"#
+                ),
+                "too_large",
+            ),
+            (
+                format!(
+                    r#"{{"type":"keys","req_id":2,"workspace_id":"ws-1","keys":{}}}"#,
+                    serde_json::to_string(&vec!["up"; 65]).expect("json")
+                ),
+                "too_large",
+            ),
+            (
+                r#"{"type":"keys","req_id":3,"workspace_id":"ws-1","keys":["123456789"]}"#.into(),
+                "too_large",
+            ),
+            (
+                r#"{"type":"keys","req_id":4,"workspace_id":"ws-1","keys":[""]}"#.into(),
+                "bad_request",
+            ),
+            (
+                r#"{"type":"run_command","req_id":5,"workspace_id":"ws-1","command":"rm"}"#.into(),
+                "bad_request",
+            ),
+            (r#"{"type":"send_prompt","req_id":6}"#.into(), "bad_request"),
+            (
+                r#"{"type":"scroll","req_id":7,"workspace_id":"ws-1","panel":"up","lines":1}"#
+                    .into(),
+                "bad_request",
+            ),
+            (
+                r#"{"type":"picker","req_id":8,"action":"sideways"}"#.into(),
+                "bad_request",
+            ),
+            (r#"{"type":"teleport","req_id":9}"#.into(), "bad_request"),
+        ];
+        for (line, code) in &cases {
+            send(&mut c, line).await;
+            let res = next_result(&mut c).await.expect("result");
+            assert_eq!(res["ok"], false, "{line}");
+            assert_eq!(res["error"]["code"], *code, "{line}");
+        }
+        assert!(rt.asked.try_recv().is_err(), "nothing was routed");
+        // At the limits exactly: routed.
+        let exact = "é".repeat(8 * 1024); // 16 KiB of bytes
+        send(
+            &mut c,
+            &format!(
+                r#"{{"type":"deliver_text","req_id":10,"workspace_id":"ws-1","text":"{exact}"}}"#
+            ),
+        )
+        .await;
+        let a = next_asked(&mut rt).await;
+        rt.r.ctrl.reply(a.req_id, web_ok());
+        assert_eq!(next_result(&mut c).await.expect("r")["ok"], true);
+        // scroll is clamped, not refused.
+        send(
+            &mut c,
+            r#"{"type":"scroll","req_id":11,"workspace_id":"ws-1","panel":"left","lines":-9999}"#,
+        )
+        .await;
+        let a = next_asked(&mut rt).await;
+        assert_eq!(
+            serde_json::to_value(&a.request).expect("json")["lines"],
+            -500
+        );
+    }
+
+    #[tokio::test]
+    async fn a_full_outbound_queue_closes_the_session() {
+        let r = rig(fast());
+        let mut c = pair(&r, &phone()).await;
+        let server = r.ctrl.server();
+        // The session task cannot run while this loop holds the (current-thread) runtime, so
+        // the queue fills: the push that finds it full closes the session.
+        let mut accepted = 0;
+        for _ in 0..(crate::companion_link::server::OUTBOUND_CAP + 10) {
+            if server.push(OutMsg::Ping) {
+                accepted += 1;
+            }
+        }
+        assert_eq!(accepted, crate::companion_link::server::OUTBOUND_CAP);
+        // Drain what was queued; the connection then closes.
+        assert!(closed(&mut c).await);
+    }
+
+    #[tokio::test]
+    async fn a_phone_that_stops_reading_is_dropped_at_the_write_deadline() {
+        let mut t = fast();
+        t.write_deadline = Duration::from_millis(150);
+        let r = rig(t);
+        let c = pair(&r, &phone()).await;
+        let server = r.ctrl.server();
+        let mut big = serde_json::Map::new();
+        big.insert("type".into(), Value::from("status"));
+        big.insert("pad".into(), Value::from("x".repeat(60 * 1024)));
+        // Never read from `c`: the socket buffers fill and a write stalls past the deadline.
+        let mut dropped = false;
+        for _ in 0..600 {
+            server.push(OutMsg::Raw(big.clone()));
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            if !r.ctrl.state().connected {
+                dropped = true;
+                break;
+            }
+        }
+        assert!(dropped, "a stalled write must end the session");
+        drop(c);
+    }
+
+    #[tokio::test]
+    async fn a_long_phone_label_is_kept_to_64_characters() {
+        let r = rig(fast());
+        let ticket = r.ctrl.pairing_open().expect("ticket");
+        let mut c = connect(&r, &phone()).await;
+        let label = "長".repeat(200);
+        send(
+            &mut c,
+            &format!(
+                r#"{{"type":"pair","req_id":1,"code":"{}","phone_label":"{label}"}}"#,
+                ticket.code
+            ),
+        )
+        .await;
+        assert!(
+            wait_for(|| r
+                .ctrl
+                .state()
+                .pairing
+                .and_then(|x| x.pending_label)
+                .is_some())
+            .await
+        );
+        r.ctrl.pairing_confirm();
+        assert_eq!(next_msg(&mut c).await.expect("result")["ok"], true);
+        assert_eq!(r.ctrl.state().paired_label.expect("label"), "長".repeat(64));
     }
 
     #[tokio::test]
@@ -1486,7 +1935,22 @@ mod tests {
             .iter()
             .any(|l| l.contains("planted-control-line")));
 
-        let r = rig(fast());
+        // A ROUTED rig (a webview that answers), so a dictated text passes the bridge's own log
+        // sites too: the routing line, the answer, and a timeout (WP4 verify-self caveat: a
+        // webview-less rig answered `internal` before the bridge ever saw the text).
+        let mut t = fast();
+        t.reply_timeout = Duration::from_millis(200);
+        let (tx, mut asked) = tokio::sync::mpsc::unbounded_channel();
+        let r = rig_routed(
+            t,
+            Arc::new(FakeKeyStore::new()),
+            tempfile::tempdir().expect("tempdir"),
+            Arc::new(Vec::new),
+            Arc::new(move |req: &crate::companion_link::bridge::BridgeRequest| {
+                tx.send(req.clone()).is_ok()
+            }),
+            Arc::new(|| Box::pin(async { Ok(()) }) as RouteFuture),
+        );
         let p = phone();
         // A failed attempt first (its code is a secret too).
         let first = r.ctrl.pairing_open().expect("ticket");
@@ -1522,6 +1986,36 @@ mod tests {
             u["last_output_snippet"] = Value::from("secret-snippet-text");
             handle_status_payload(&r.ctrl, &u.to_string());
         }
+        // A dictated text travels the whole request path: routed to the webview and answered,
+        // then a second one that the webview never answers (the timeout's log line).
+        send(
+            &mut c,
+            r#"{"type":"deliver_text","req_id":"d1","workspace_id":"ws-1","text":"secret-dictated-text"}"#,
+        )
+        .await;
+        let a = tokio::time::timeout(Duration::from_secs(2), asked.recv())
+            .await
+            .expect("routed in time")
+            .expect("routed");
+        assert!(
+            serde_json::to_string(&a.request)
+                .expect("json")
+                .contains("secret-dictated-text"),
+            "positive control: the text really crossed the bridge"
+        );
+        r.ctrl.reply(a.req_id, web_ok());
+        let res = next_result(&mut c).await.expect("the deliver_text answer");
+        assert_eq!(
+            (res["req_id"].clone(), res["ok"].clone()),
+            ("d1".into(), true.into())
+        );
+        send(
+            &mut c,
+            r#"{"type":"deliver_text","req_id":"d2","workspace_id":"ws-1","text":"secret-dictated-text"}"#,
+        )
+        .await;
+        let res = next_result(&mut c).await.expect("the timed-out answer");
+        assert_eq!(res["error"]["code"], "timeout");
         send(&mut c, r#"{"type":"unpair","req_id":1}"#).await;
         // hello, the published workspaces and the status burst are queued ahead of the answer.
         loop {
@@ -1539,6 +2033,13 @@ mod tests {
             lines.iter().any(|l| l.contains("paired")),
             "the flow's own lines were captured: {lines:?}"
         );
+        assert!(
+            lines.iter().any(|l| l.contains("request: deliver_text"))
+                && lines
+                    .iter()
+                    .any(|l| l.contains("request timed out: deliver_text")),
+            "the bridge's own log sites ran: {lines:?}"
+        );
         let server_fp = first.fingerprint;
         let mut secrets = vec![
             first.code.clone(),
@@ -1549,6 +2050,7 @@ mod tests {
             "placeholder-phone".to_string(),
             "secret-project-name".to_string(),
             "secret-snippet-text".to_string(),
+            "secret-dictated-text".to_string(),
             "127.0.0.1".to_string(),
         ];
         if let Some(a) = addr {

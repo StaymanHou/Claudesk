@@ -13,6 +13,7 @@
 // (the WP6 picker MAJOR lesson — Tauri `invoke` rejections vanish without a catch).
 // Here the bridge `error` phase renders the message with a Retry button.
 
+import { planTerminalScroll } from "../../companion/terminalScroll";
 import {
   forwardRef,
   useCallback,
@@ -92,8 +93,24 @@ export interface TurnNavView extends TurnNavState {
  * `term.focus()` and NEVER writes a byte to the PTY (no cc_input, no \r/\n, no forced
  * resize), so a switch can't inject a spurious prompt line (the WP4 bug class).
  */
+/** What `XtermPaneHandle.scroll` did, or what the caller must write. */
+export type TerminalScrollResult =
+  | { kind: "moved" }
+  | { kind: "still" }
+  | { kind: "wheel"; bytes: string }
+  | { kind: "refuse" }
+  | { kind: "absent" };
+
 export interface XtermPaneHandle {
   focus(): void;
+  /**
+   * M21 WP4 — the companion link's `scroll` by `lines` (negative = up): what the WHEEL does here,
+   * decided by `planTerminalScroll` from this terminal's own state. On the normal buffer it moves
+   * xterm's viewport (`scrollLines`; the buffer moves even in a `display:none` workspace) and says
+   * whether it moved; on an alternate-screen TUI with mouse tracking (Claude Code) it RETURNS the
+   * wheel bytes for the caller to write through the injection funnel (this pane never writes).
+   */
+  scroll(lines: number): TerminalScrollResult;
   /**
    * M6 WP3 — re-fit the terminal to its container and push cols/rows to the PTY.
    * Called by the parent on the un-collapse edge (display:none → shown): the
@@ -477,6 +494,34 @@ export const XtermPane = forwardRef<XtermPaneHandle, XtermPaneProps>(
       ref,
       () => ({
         focus: () => termRef.current?.focus(),
+        scroll: (lines: number): TerminalScrollResult => {
+          const term = termRef.current;
+          if (!term) return { kind: "absent" };
+          // xterm keeps the active mouse ENCODING private; read it defensively (`null` = unknown,
+          // which `wheelTick` treats as SGR).
+          const encoding =
+            (
+              term as unknown as {
+                _core?: { coreMouseService?: { activeEncoding?: string } };
+              }
+            )._core?.coreMouseService?.activeEncoding ?? null;
+          const plan = planTerminalScroll(
+            {
+              bufferType: term.buffer.active.type,
+              mouseTracking: term.modes.mouseTrackingMode,
+              encoding,
+              rows: term.rows,
+              cols: term.cols,
+            },
+            lines,
+          );
+          if (plan.kind !== "viewport") return plan;
+          const before = term.buffer.active.viewportY;
+          term.scrollLines(lines);
+          return term.buffer.active.viewportY !== before
+            ? { kind: "moved" }
+            : { kind: "still" };
+        },
         refit: () => fitAndResizeRef.current(),
         setFontSize: (px: number) => {
           const term = termRef.current;

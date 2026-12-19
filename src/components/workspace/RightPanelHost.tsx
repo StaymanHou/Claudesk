@@ -54,6 +54,12 @@ import {
   MAX_TERMINALS,
 } from "./terminalList";
 import {
+  registerPanelTargets,
+  type Refusal,
+} from "../../companion/companionTargets";
+import { NOTHING_TO_SCROLL, scrollSlot } from "../../companion/panelScroll";
+import type { PromptCompanionHandle } from "./prompt/PromptPanel";
+import {
   panelForChord,
   defaultPanel,
   reconcilePanel,
@@ -621,6 +627,29 @@ export function RightPanelHost({
     },
     [],
   );
+  // THE panel-select, shared by the ⌘⇧E/⌘⇧D/⌘⇧T/⌘⇧O chords and the companion link's "front the
+  // Prompt" (M21 WP4), so the phone's ⌘⇧O and the Mac's cannot drift. The focus request rides the
+  // same batch as the panel switch, so the panel reads it in the commit that shows its slot (a
+  // focus on a still-hidden slot would be a silent no-op).
+  const showPanel = useCallback((target: RightPanel) => {
+    setPanel((cur) =>
+      selectPanel(
+        cur,
+        target,
+        workflowFeaturesEnabledRef.current,
+        surfacesRef.current,
+      ),
+    );
+    if (target === "prompt") setPromptFocusRequest((n) => n + 1);
+  }, []);
+  // M21 WP4 — the Prompt panel's companion handle (null until its lazy view exists).
+  const promptCompanionRef = useRef<PromptCompanionHandle | null>(null);
+  const registerPromptCompanion = useCallback(
+    (h: PromptCompanionHandle | null) => {
+      promptCompanionRef.current = h;
+    },
+    [],
+  );
 
   // ⚠️ Mirror the front-panel into a ref for the SAME reason: the send chords must fire ONLY
   // when the Prompt panel is the front panel. Without this scoping, ⌘↵ anywhere in the right
@@ -629,6 +658,79 @@ export function RightPanelHost({
   useEffect(() => {
     panelRef.current = panel;
   }, [panel]);
+
+  // M21 WP4 — the companion link's handles on this right half (arch §F), registered for the
+  // workspace's lifetime. Everything goes through the panels' own paths: the Prompt's handle (its
+  // view's transactions and its ⌘↵ send), the shared `showPanel` (⌘⇧O), the active terminal's
+  // `scrollLines`. Read through refs, so one registration serves every later request.
+  const visibleRef = useRef(visible);
+  useEffect(() => {
+    visibleRef.current = visible;
+  }, [visible]);
+  useEffect(() => {
+    const loading: Refusal = {
+      code: "surface_absent",
+      message: "The Prompt panel is still loading. Try again in a moment.",
+    };
+    return registerPanelTargets(workspaceId, {
+      deliverText: (text) => {
+        const h = promptCompanionRef.current;
+        if (!h) return loading;
+        h.deliverText(text);
+        return null;
+      },
+      promptKeys: (keys) => {
+        const h = promptCompanionRef.current;
+        if (!h) return loading;
+        return h.keys(keys)
+          ? null
+          : { code: "internal", message: "Claudesk did not recognise a key." };
+      },
+      sendPrompt: async () => {
+        const h = promptCompanionRef.current;
+        if (!h) return loading;
+        const why = await h.sendPrompt();
+        return why === null ? null : { code: "surface_absent", message: why };
+      },
+      frontPrompt: () => showPanel("prompt"),
+      scrollRight: (lines) => {
+        const off: Refusal = {
+          code: "surface_absent",
+          message:
+            "That workspace is not on screen, so its right panel cannot scroll. Focus it first.",
+        };
+        if (!visibleRef.current) return off;
+        const front = panelRef.current;
+        let moved = false;
+        if (front === "prompt")
+          moved = promptCompanionRef.current?.scroll(lines) ?? false;
+        else if (front === "terminal") {
+          const t =
+            terminalPaneRef && "current" in terminalPaneRef
+              ? terminalPaneRef.current
+              : null;
+          const r = t?.scroll(lines);
+          // The right terminal is a shell (normal buffer). A full-screen program running in it
+          // (an editor, a pager) takes wheel events, which would need that terminal's own session:
+          // refused in plain words rather than half-done.
+          if (r?.kind === "wheel" || r?.kind === "refuse")
+            return {
+              code: "surface_absent",
+              message:
+                "The program in that terminal handles its own scrolling; scroll it there.",
+            };
+          moved = r?.kind === "moved";
+        } else
+          moved = scrollSlot(
+            document.getElementById(`panel-${front}-${workspaceId}`),
+            lines,
+          );
+        return moved
+          ? null
+          : { code: "surface_absent", message: NOTHING_TO_SCROLL };
+      },
+    });
+  }, [workspaceId, showPanel, terminalPaneRef]);
 
   // M6 WP11 — mirror the terminal list into a ref so the capture-phase keydown listener
   // (registered once on [visible]) can read the CURRENT list (for the scoped-⌘W can-close
@@ -1108,12 +1210,7 @@ export function RightPanelHost({
       )
         return unavailable(target);
       e.preventDefault();
-      setPanel((cur) =>
-        selectPanel(cur, target, workflowFeaturesEnabledRef.current, s),
-      );
-      // Same batch as the panel switch, so the panel reads the request in the commit that
-      // shows its slot (a focus on a still-hidden slot would be a silent no-op).
-      if (target === "prompt") setPromptFocusRequest((n) => n + 1);
+      showPanel(target);
     };
     document.addEventListener("keydown", onKeyDown, true); // capture phase
     return () => document.removeEventListener("keydown", onKeyDown, true);
@@ -1122,7 +1219,7 @@ export function RightPanelHost({
     // `workspaceId` keys the workspace (stable for a mounted host); `addTerminal` /
     // `closeTerminalById` are useCallback-memoized (the shared open/close impls). Everything
     // else read inside is a stable setter/ref.
-  }, [visible, workspaceId, addTerminal, closeTerminalById]);
+  }, [visible, workspaceId, addTerminal, closeTerminalById, showPanel]);
 
   // WP11 Phase 5 — the FileTree rail. Lives INSIDE the editor slot (operator request
   // at review-quality 2026-06-21) so the Editor/Diff/Terminal tab row is the OUTER
@@ -1576,6 +1673,7 @@ export function RightPanelHost({
               onDraftPresenceChange={setHasDraft}
               ccSessionId={ccSessionId}
               onRegisterSend={registerPromptSend}
+              onRegisterCompanion={registerPromptCompanion}
               onSendFailure={onInjectFailure}
               focusRequest={promptFocusRequest}
             />
