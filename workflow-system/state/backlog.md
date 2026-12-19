@@ -755,6 +755,26 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Priority:** medium
 - **Status:** pending (release-gated)
 
+## SURFACE-2026-12-19-CC-ALTERNATE-SCREEN-VS-XTERM-VIEWPORT-FEATURES
+- **Source:** feature:verify-self (m21-wp4-input-commands Phase 2)
+- **Target level:** product:arch
+- **Type:** gap
+- **Summary:** Claude Code (v2.1.353, seen live 2026-12-19) draws in xterm's ALTERNATE screen with SGR mouse tracking (`mouseTrackingMode: any`): `buffer.active.type === "alternate"`, `baseY` 0, no scrollback. Anything in Claudesk that moves or reads xterm's viewport/scrollback for a CC pane (`Terminal.scrollLines`, M13.5 turn navigation and its markers) may now do nothing there.
+- **Context:** WP4's phone `scroll left` was built on `scrollLines` and answered ok while nothing moved; fixed by sending wheel ticks. Turn navigation was not checked.
+- **Suggested action:** check M13.5 turn navigation (⌘↑/⌘↓ turn steps) against a live CC pane in the alternate screen; if it no longer moves, decide whether CC's own scroll keys/wheel replace it.
+- **Priority:** medium
+- **Status:** pending
+
+## SURFACE-2026-12-19-PROMPT-EXTERNAL-VALUE-DEFERRED-BY-UIW-TYPING-LATCH
+- **Source:** feature:build (m21-wp4-input-commands Phase 2)
+- **Target level:** product:arch
+- **Type:** bug
+- **Summary:** `@uiw/react-codemirror` 4.25 holds back an external `value` change for ~200 ms after ANY doc change (its `TYPING_TIMOUT` latch, scheduled on a `setInterval`), so a Prompt send's `setDoc("")` clears the VIEW only after the latch; an edit that lands inside that window (a phone `deliver_text` right after `send_prompt`, or typing within ~200 ms of ⌘↵) appends to the stale view text, and the deferred replace then overwrites the view with "" while React's `doc` keeps the new text.
+- **Context:** found writing WP4's send test (the clear landed ~200 ms later). Benign in normal use (dictation and typing are slower than 200 ms), but the view and the stored draft can disagree after such a burst.
+- **Suggested action:** clear the view directly in `send` (a CM6 transaction emptying the doc, which also resets the latch) instead of relying on the `value` prop; pin it with a test that sends, then delivers within 50 ms.
+- **Priority:** low
+- **Status:** pending
+
 ## Code-quality findings — m21-wp2-link-backend-core (2026-12-18)
 
 - **Pointer:** **6 MINOR** remain from the review of `0d8a0cd^..2b0001d` (the 3 MAJORs were fixed at M21 WP3, `d34cfa1`, see CHANGELOG 2026-12-19): port-override test branch, key-write retry every tick, pairing window without a listener, no write deadline/unbounded outbound, uncapped phone label, `tls12` vs "TLS 1.3 only" comment.

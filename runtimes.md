@@ -31,7 +31,15 @@ real chronology.
 
 ## pnpm verify:auto
 
-- **Last:** 57s (2026-12-19, m21-wp3 Phase 3 verify-codify (full, last phase), EXIT=0 on the 2nd run; the 1st, 57s, EXIT=101 at the `agy_hook_pl_output` integration test (a SIGALRM flake, passed twice alone); incremental, timeout kept at the cold-run value)
+- **Last:** 73s (2026-12-19, m21-wp4 Phase 3 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 64s (2026-12-19, m21-wp4 Phase 3 verify-auto (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 65s (2026-12-19, m21-wp4 Phase 2 verify-codify (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 68s (2026-12-19, m21-wp4 Phase 2 verify-auto re-run after F9b (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 60s (2026-12-19, m21-wp4 Phase 2 verify-auto (full), EXIT=0 on the 2nd run (1st stopped at format:check, 13s); incremental, timeout kept at the cold-run value)
+- **Prior:** 76s (2026-12-19, m21-wp4 Phase 1 verify-codify (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 71s (2026-12-19, m21-wp4 Phase 1 verify-auto re-run after F12 (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 76s (2026-12-19, m21-wp4 Phase 1 verify-auto (full), EXIT=0 on the 3rd run; the 1st stopped at format:check (12s), the 2nd at vitest (36s, 2 guards red on build changes, fixed); incremental, timeout kept at the cold-run value)
+- **Prior:** 57s (2026-12-19, m21-wp3 Phase 3 verify-codify (full, last phase), EXIT=0 on the 2nd run; the 1st, 57s, EXIT=101 at the `agy_hook_pl_output` integration test (a SIGALRM flake, passed twice alone); incremental, timeout kept at the cold-run value)
 - **Prior:** 56s (2026-12-19, m21-wp3 Phase 3 verify-auto (full), EXIT=0 on the 1st run; incremental, timeout kept at the cold-run value)
 - **Prior:** 64s (2026-12-19, m21-wp3 Phase 2 verify-codify (full), EXIT=0 on the 1st run; incremental, timeout kept at the cold-run value)
 - **Prior:** 72s (2026-12-19, m21-wp3 Phase 2 verify-auto (full), EXIT=0 on the 3rd run; the 1st, 12s, EXIT=1 at prettier (5 new files), the 2nd, 36s, EXIT=1 at vitest: the OFF-invariant guard's exact chord-module count, 20 → 21 for the new `pairPhoneChord.ts`, bumped deliberately; incremental, timeout kept at the cold-run value)

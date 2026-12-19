@@ -73,6 +73,7 @@
 - [--continue needs clear flag](turn-respawn-continue-needs-a-clear-unclean-flag.md) — Proves a turn-respawn only with the flag clear; `/exit` leaves it set.
 - [Live resume needs an app crash](live-resume-check-needs-an-app-crash.md) — SIGKILL the dev app PID, not the agent: a tile close clears the flag.
 - [⚠️ Never touch prod](never-touch-the-prod-app-or-its-listener.md) — Kill only PIDs you launched (read the command line); prod carries every session's dots; a dot loss gets a status-channel.log timeline.
+- [Dev-stack kill filter](dev-stack-kill-filter-must-match-this-project.md) — Kill only this repo's own tree; a `vite.js` grep loop killed another project's run.
 - [Dev vs prod name collision](verify-self-dev-vs-prod-process-name-collision.md) — osascript/bundle-id hits PROD; drive dev via the bridge, kill by PID.
 - [lsof misses IPv6 Vite](lsof-ti-tcp-misses-ipv6-vite.md) — Never kill a `target/debug/claudesk` you didn't launch.
 - [F-b dev profile](dev-profile-for-f-b-verification.md) — Use `~/.config/claude-original-dev`, never real profiles.
