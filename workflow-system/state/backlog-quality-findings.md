@@ -584,33 +584,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 
 # m21-wp5-trusted-wifi — 2026-12-21
 
-## SURFACE-2026-12-21-QUALITY-WP5-TRUSTED-NETWORK-RULES-OPEN-CODED
-- **Source:** feature-review-quality (M21 WP5, MAJOR)
-- **Type:** tech-debt
-- **Summary:** The trusted-network registry is open-coded across `controller.rs`: the row lookup by `gateway_mac_sha256 == id` is written separately in ~7 functions, and the `temp_trust` ("trust until I leave") lifecycle is ended by hand in 5 sites (`set_enabled`, `tick_with`, `network_trust`, `network_label`, `network_forget`), with only a field doc listing those exits.
-- **Context:** "The Wi-Fi listener binds only while the current network is trusted" is the WP's security-relevant rule, today the OR of two sources kept in step by hand; a new operator action that forgets one exit silently leaves a trust in place. The controller's production half is ~1,100 lines and also owns the listener lifecycle.
-- **Suggested action:** Extract a small pure `networks` module (stored rows + temporary trust; `is_trusted(current)`, `on_network_change`, `trust`/`label`/`forget`/`trust_until_leave`), table-tested without the TLS rig; the controller calls it.
-- **Priority:** medium
-- **Status:** pending
-
-## SURFACE-2026-12-21-QUALITY-WP5-STALE-ROUTE-ARP-COMMENTS
-- **Source:** feature-review-quality (M21 WP5, MINOR)
-- **Type:** tech-debt
-- **Summary:** Three ⚠️ comments (controller.rs `tick`, `read_network`; commands.rs poll) still say the poll "spawns `route` / `arp`"; it spawns `/usr/sbin/scutil` (net.rs: "configd, NEVER the ARP table").
-- **Context:** A stale ruling-style comment points the next reader back at the approach this WP rejected.
-- **Suggested action:** Say `scutil` in all three.
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-12-21-QUALITY-WP5-PUBLISH-DOC-ON-WRONG-COMMAND
-- **Source:** feature-review-quality (M21 WP5, MINOR)
-- **Type:** tech-debt
-- **Summary:** The new network commands were inserted between `companion_publish`'s doc comment and its fn, so that doc now attaches to `companion_network_trust`.
-- **Context:** rustdoc merges two docs onto the wrong command.
-- **Suggested action:** Move the `companion_publish` doc back above its fn.
-- **Priority:** low
-- **Status:** pending
-
 ## SURFACE-2026-12-21-QUALITY-WP5-SCUTIL-NO-TIMEOUT-STALLS-POLL
 - **Source:** feature-review-quality (M21 WP5, MINOR)
 - **Type:** tech-debt

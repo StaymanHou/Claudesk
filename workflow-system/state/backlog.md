@@ -777,12 +777,12 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 
 ## Code-quality findings — m21-wp5-trusted-wifi (2026-12-21)
 
-- **Pointer:** **1 MAJOR + 7 MINOR** from the review of `0c2bee7..8644c49`: MAJOR — the trusted-network rules (row lookups, the temporary-trust lifecycle) open-coded across `controller.rs`; MINOR — stale `route`/`arp` comments, `companion_publish`'s doc on the wrong command, `scutil` with no timeout in the poll, the log-capture lock in the wrong module, the label cap duplicated in the UI, the offline path's first sheet-open not listening yet, the networks section as inline JSX.
+- **Pointer:** **5 MINOR** remain from the review of `0c2bee7..8644c49` (the MAJOR, the open-coded trusted-network rules, and 2 MINOR, the stale `route`/`arp` comments and `companion_publish`'s misplaced doc, were resolved by task m21-wp5-networks-module; see CHANGELOG 2026-12-21): `scutil` with no timeout in the poll, the log-capture lock in the wrong module, the label cap duplicated in the UI, the offline path's first sheet-open not listening yet, the networks section as inline JSX.
 
   Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m21-wp5-trusted-wifi — 2026-12-21`.
-- **Priority:** medium (1 MAJOR), low (7 MINOR)
+- **Priority:** low (5 MINOR)
 - **Status:** pending
-- **Pickup shape:** the MAJOR (a pure `networks` module) and the stale comments / misplaced doc are one small refactor of the same files; the offline first-open and the scutil timeout ride with WP6 or a paydown.
+- **Pickup shape:** the offline first-open and the scutil timeout ride with WP6 or a paydown; the rest are one small cleanup.
 
 ## Code-quality findings — m21-wp4-input-commands (2026-12-19)
 
@@ -801,3 +801,14 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Priority:** low (1 MINOR)
 - **Status:** pending
 - **Pickup shape:** a paydown sweep (a Cargo.toml comment or a test-dependency move).
+
+## SURFACE-2026-12-21-RUSTDOC-47-BROKEN-INTRA-DOC-LINKS
+- **Source:** task:verify (m21-wp5-networks-module)
+- **Target level:** task
+- **Type:** tech-debt
+- **Summary:** `cargo doc --no-deps --document-private-items` with `-W rustdoc::broken_intra_doc_links` reports 47 unresolved links across ~20 Rust modules (most in `time_store`, `cc_session`, `remote_link`, `config_store`, `fs_watch`, `session_state`). Many are `[`tests::…`]` links, which can never resolve outside `cfg(test)`; others name moved or renamed items (`validate_frontend_root`, `LinkRegistry::ensure`, `ConfigError`, `PtyCcSession::kill`). No gate runs rustdoc, so they pass `verify:auto`.
+- **Context:** The memory `rustdoc-link-to-a-nonexistent-test-fails-no-gate` records the class; this is its size. A doc link that names a test or a moved item tells the next reader something false, and new ones keep landing unseen. The companion_link module is clean (checked with a planted-link positive control).
+- **Suggested action:** One task: fix or unlink the 47 (a `tests::` link becomes backticked plain text naming the test), then decide whether `verify:auto` gains a `cargo doc` step with `-D rustdoc::broken_intra_doc_links` (cost: one doc build, ~a minute incremental).
+- **Priority:** low
+- **Status:** pending
+

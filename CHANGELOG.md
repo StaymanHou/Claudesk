@@ -10,6 +10,10 @@
 - **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP2-PAIRING-WINDOW-OPENS-WITHOUT-A-LISTENER — the pairing window opens only once a listener is bound (M21 WP5).
 - **Backlog resolved:** SURFACE-2026-12-21-ARP-TABLE-FILTERED-WITHOUT-LOCAL-NETWORK-PERMISSION — the network is read from configd's `NetworkSignature`; arch §B, the WP1 probe note and research corrected; the installed-build check is WBS 6.5(b) (M21 WP5).
 - **Milestone:** M21 WP5: Trusted Wi-Fi — the offline path.
+- **Task closed:** The companion link's trusted-network rules (which networks are trusted, and when "Trust until I leave" ends) moved out of the link controller into a pure, table-tested `networks` module, with behavior unchanged.
+- **Backlog resolved:** SURFACE-2026-12-21-QUALITY-WP5-TRUSTED-NETWORK-RULES-OPEN-CODED — the row lookups and the temporary trust's exits now live in one pure module that the controller calls.
+- **Backlog resolved:** SURFACE-2026-12-21-QUALITY-WP5-STALE-ROUTE-ARP-COMMENTS — the three poll comments now say the poll runs `scutil`.
+- **Backlog resolved:** SURFACE-2026-12-21-QUALITY-WP5-PUBLISH-DOC-ON-WRONG-COMMAND — `companion_publish`'s doc comment is back above its own command.
 
 ## 2026-12-19
 
