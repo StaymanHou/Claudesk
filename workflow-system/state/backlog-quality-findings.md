@@ -368,7 +368,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Priority:** low
 - **Status:** pending
 
-
 # m19-wp5-agy-status-backend — 2026-12-02
 
 ## SURFACE-2026-12-02-QUALITY-AGENT-TAG-VALIDATED-PER-CONSUMER
@@ -500,33 +499,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 
 # m21-wp2-link-backend-core — 2026-12-18
 
-## SURFACE-2026-12-18-QUALITY-WP2-PORT-OVERRIDE-ZERO-IN-PRODUCTION-CHECK
-- **Source:** feature-review-quality (M21 WP2, MINOR)
-- **Type:** tech-debt
-- **Summary:** The "already listening" check special-cases `self.opts.port_override == Some(0)`, a test-only branch in production logic.
-- **Context:** Readers must reason about a test seam in the live path.
-- **Suggested action:** Store the requested port on `Running` and compare that.
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-12-18-QUALITY-WP2-KEY-WRITE-FAILURE-RETRIED-EVERY-TICK
-- **Source:** feature-review-quality (M21 WP2, MINOR)
-- **Type:** tech-debt
-- **Summary:** `EnsuredKey::WriteFailed` resets the key state to `NotFound`, so every 5 s tick regenerates a P-256 key and retries the Keychain write.
-- **Context:** Arch §C limits retries of a non-transient key failure to operator actions.
-- **Suggested action:** A `KeyState::WriteFailed` cleared only by `key_retry` / pairing open.
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-12-18-QUALITY-WP2-PAIRING-WINDOW-OPENS-WITHOUT-A-LISTENER
-- **Source:** feature-review-quality (M21 WP2, MINOR)
-- **Type:** tech-debt
-- **Summary:** `pairing_open` opens the pairing window (`policy.pairing_open = true`) even when no listener is bound, then returns `Err`; a tailnet address appearing within 120 s lets the tick bind a listener admitting unpinned certs for a code nobody saw.
-- **Context:** Harmless (128-bit code), but a pointless unpinned window.
-- **Suggested action:** Open the window only once `listen_addr` is `Some`.
-- **Priority:** low
-- **Status:** pending
-
 ## SURFACE-2026-12-18-QUALITY-WP2-RUSTLS-TLS12-FEATURE-VS-COMMENT
 - **Source:** feature-review-quality (M21 WP2, MINOR)
 - **Type:** tech-debt
@@ -544,24 +516,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Summary:** `window.rs` `pause` uses `tokio::time::sleep_until` only so `sync_commands_do_not_block.rs`'s final-name match does not flag `profile_create`/`profile_adopt` through the shared name `install`.
 - **Context:** The workaround bypasses the guard's documented remedy (a `LEDGER` entry with a reason); the next async `sleep` behind a shared name will hit the same false positive.
 - **Suggested action:** Record the async-`sleep` false positive in the guard's "What this does NOT cover" list (or exempt `tokio::time::sleep` by path), then let `window.rs` use plain `tokio::time::sleep`.
-- **Priority:** medium
-- **Status:** pending
-
-## SURFACE-2026-12-19-QUALITY-WP4-PICKER-VISIBLE-ROWS-DERIVED-TWICE
-- **Source:** feature-review-quality (M21 WP4, MAJOR)
-- **Type:** tech-debt
-- **Summary:** `ProjectPicker.tsx` derives the visible rows twice: render's `rowList` (Mac ↑/↓/⏎) and the `pickRef` effect's own `filter` + `orderPickerRows` (the phone).
-- **Context:** Operator decision Q1 is ONE selection model; two derivations can drift so the phone's `enter` opens a row other than the highlighted one, with no test failing.
-- **Suggested action:** Have the effect read render's `rowList` (e.g. via a ref written in the effect) instead of recomputing.
-- **Priority:** medium
-- **Status:** pending
-
-## SURFACE-2026-12-19-QUALITY-WP4-ROUTED-REQUEST-NO-OVERALL-DEADLINE
-- **Source:** feature-review-quality (M21 WP4, MAJOR)
-- **Type:** tech-debt
-- **Summary:** `server.rs`'s in-flight request has no overall deadline: the 5 s bridge timeout covers only `Bridge::ask`; `activate` and `focus_workspace`'s window half wait on `spawn_blocking(is_focused)` (the main thread) unbounded.
-- **Context:** Requests are serial, so a busy/hung main thread blocks every later phone command while pings keep the session alive.
-- **Suggested action:** Wrap `route()` in the server with a timeout (e.g. `reply_timeout` + the activation settle) answering `timeout`.
 - **Priority:** medium
 - **Status:** pending
 
@@ -625,5 +579,79 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Summary:** Phone keys and wheel ticks go through `cc_inject`, which records keystroke activity by byte count (a 500-line scroll ≈ 6 KB).
 - **Context:** Time analytics may read phone scrolling as heavy typing.
 - **Suggested action:** Decide deliberately: a `cc_inject` flag to skip activity for companion bytes, or accept and document.
+- **Priority:** low
+- **Status:** pending
+
+# m21-wp5-trusted-wifi — 2026-12-21
+
+## SURFACE-2026-12-21-QUALITY-WP5-TRUSTED-NETWORK-RULES-OPEN-CODED
+- **Source:** feature-review-quality (M21 WP5, MAJOR)
+- **Type:** tech-debt
+- **Summary:** The trusted-network registry is open-coded across `controller.rs`: the row lookup by `gateway_mac_sha256 == id` is written separately in ~7 functions, and the `temp_trust` ("trust until I leave") lifecycle is ended by hand in 5 sites (`set_enabled`, `tick_with`, `network_trust`, `network_label`, `network_forget`), with only a field doc listing those exits.
+- **Context:** "The Wi-Fi listener binds only while the current network is trusted" is the WP's security-relevant rule, today the OR of two sources kept in step by hand; a new operator action that forgets one exit silently leaves a trust in place. The controller's production half is ~1,100 lines and also owns the listener lifecycle.
+- **Suggested action:** Extract a small pure `networks` module (stored rows + temporary trust; `is_trusted(current)`, `on_network_change`, `trust`/`label`/`forget`/`trust_until_leave`), table-tested without the TLS rig; the controller calls it.
+- **Priority:** medium
+- **Status:** pending
+
+## SURFACE-2026-12-21-QUALITY-WP5-STALE-ROUTE-ARP-COMMENTS
+- **Source:** feature-review-quality (M21 WP5, MINOR)
+- **Type:** tech-debt
+- **Summary:** Three ⚠️ comments (controller.rs `tick`, `read_network`; commands.rs poll) still say the poll "spawns `route` / `arp`"; it spawns `/usr/sbin/scutil` (net.rs: "configd, NEVER the ARP table").
+- **Context:** A stale ruling-style comment points the next reader back at the approach this WP rejected.
+- **Suggested action:** Say `scutil` in all three.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-21-QUALITY-WP5-PUBLISH-DOC-ON-WRONG-COMMAND
+- **Source:** feature-review-quality (M21 WP5, MINOR)
+- **Type:** tech-debt
+- **Summary:** The new network commands were inserted between `companion_publish`'s doc comment and its fn, so that doc now attaches to `companion_network_trust`.
+- **Context:** rustdoc merges two docs onto the wrong command.
+- **Suggested action:** Move the `companion_publish` doc back above its fn.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-21-QUALITY-WP5-SCUTIL-NO-TIMEOUT-STALLS-POLL
+- **Source:** feature-review-quality (M21 WP5, MINOR)
+- **Type:** tech-debt
+- **Summary:** `scutil_show` has no timeout and the poll awaits each tick, so a stuck scutil/configd stalls pairing-code expiry, the keychain retry and the tailnet follow too; `refresh_network_soon` can also apply a reading out of order with the periodic tick (self-corrects in 5 s).
+- **Context:** One stuck external process freezes unrelated link maintenance.
+- **Suggested action:** Bound the scutil call (a kill after ~2 s), or read the network on its own task separate from the maintenance tick.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-21-QUALITY-WP5-LOG-CAPTURE-SERIAL-IN-WRONG-MODULE
+- **Source:** feature-review-quality (M21 WP5, MINOR)
+- **Type:** tech-debt
+- **Summary:** `LOG_CAPTURE_SERIAL` lives in controller.rs's tests, but the need comes from `log::capture()`'s global sink.
+- **Context:** A capture test elsewhere will not know about the lock and can wipe another test's lines.
+- **Suggested action:** Hold the serialization inside `CaptureGuard` (log.rs).
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-21-QUALITY-WP5-LABEL-CAP-DUPLICATED
+- **Source:** feature-review-quality (M21 WP5, MINOR)
+- **Type:** tech-debt
+- **Summary:** The sheet's `maxLength={64}` repeats Rust's `NETWORK_LABEL_MAX_CHARS` (and counts UTF-16 units vs chars).
+- **Context:** Copies can drift; Rust's cap is the real one.
+- **Suggested action:** Drop the UI copy or derive it from one shared constant.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-21-QUALITY-WP5-OFFLINE-FIRST-OPEN-NOT-LISTENING
+- **Source:** feature-review-quality (M21 WP5, MINOR)
+- **Type:** bug (rough edge)
+- **Summary:** Opening the sheet with the link OFF runs the bind decision before the network is read (`refresh_network_soon` runs after), so on the offline path (no tailnet, a saved trusted network) the first `pairing_open` fails "not listening" and the auto-open latch has fired; the operator clicks New code once the Wi-Fi listener comes up.
+- **Context:** A rough edge on exactly the path WP5 adds.
+- **Suggested action:** Read the network synchronously on a blocking worker BEFORE the bind in the off→on path (an async `pairing_open`), or let the sheet retry the auto-open once when `listening` turns true.
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-21-QUALITY-WP5-NETWORKS-SECTION-INLINE-JSX
+- **Source:** feature-review-quality (M21 WP5, MINOR)
+- **Type:** tech-debt
+- **Summary:** The Trusted networks section is ~155 lines of inline JSX in `PhoneSheet.tsx`, with three similar row shapes.
+- **Context:** Its model is already pure (`phoneSheetModel.ts`); a `NetworksSection` subcomponent keeps the sheet readable as later WPs add to it.
+- **Suggested action:** Extract `NetworksSection`.
 - **Priority:** low
 - **Status:** pending

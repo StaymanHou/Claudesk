@@ -25,6 +25,7 @@
 - [jsdom whole-app boot](whole-app-jsdom-boot-via-tauri-mockipc.md) — Real `main.tsx` via `mockIPC` + `shouldMockEvents` + `mockWindows` (`appBoot.test.tsx`); a document Esc does NOT close Settings there.
 - [mockIPC listen is sync](mockipc-listen-registers-synchronously.md) — A subscribe-then-query race can't occur; wrap the invoke and hold back the `listen` replies.
 - [XtermPane under jsdom](real-xtermpane-mounts-under-jsdom.md) — Fake `@xterm/*`, ResizeObserver, rAF; `useRealTimers()` before teardown.
+- [Await teardownLive in a loop](jsdom-teardownlive-must-be-awaited-in-a-loop.md) — Async; un-awaited, a portaled sheet from the last mount stays in `<body>` and later queries find it.
 - [jsdom listener throws](jsdom-listener-throw-is-silent-in-vitest.md) — Swallowed, test stays green; tap `window` `error`.
 - [Vitest console silence](vitest-console-log-silent-on-passing-tests.md) — No console output on a passing test (stderr.write shows); silence is not a negative.
 - [Widened param hides](ts-arity-flexible-assignability-hides-a-widened-param.md) — Breaks no impl; capture the VALUE in the double, mutate the call site.

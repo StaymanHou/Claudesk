@@ -1,7 +1,7 @@
 ---
 stage: design-priors
 state: active
-updated: 2026-12-18
+updated: 2026-12-21
 ---
 
 # Design Priors — Claudesk
@@ -446,3 +446,20 @@ A basic-tier agent gets **good-enough** versions of what is in scope, not parity
 **Boundary with [[confirm-before-an-irreversible-loss]] (complementary):** this prior forbids gating the trusted actor's *actions*; that one still governs the operator's own destructive controls around the boundary. Unpair deletes the pins (a re-pair needs the QR again), so Unpair confirms; pairing a phone and turning the link on lose nothing, so they don't.
 
 **Origin:** M21 `/util-grill-me` (2026-12-18), the companion link: a paired phone counts as the operator's keyboard (full input into every workspace incl. remote ones, works while the Mac is locked), protected by pinned mutual TLS, default-off with no socket bound, a connected indicator, one-click Unpair, and a Keychain-held key. Related: [[gate-substrate-dependent-feature-class-behind-default-off-opt-in]] (the default-off half), [[escape-hatch-to-the-os-over-in-app-infrastructure]] (its listener tie-breaker was ruled not to apply: phone control is an everyday path, not an edge case).
+
+
+## a-one-off-action-leaves-nothing-to-clean-up
+
+**Axis:** defaults-vs-config (how long the state an action creates should live)
+
+**Lean:** When the operator's need is **temporary** (this session, this network, this once), offer a form of the action that **expires on its own**, instead of making them save something now and remove it later. A permanent form stays available beside it (one click to keep it); the temporary form is not a hidden mode, it is a second, named action.
+
+**Decision rule:** ask **"will the reason for this action still exist after this session, network or task ends?"**
+- **No, or often no** → offer the self-expiring form, and end it at the event that makes it moot (leaving the network, link off, restart), never on a timer the operator must think about.
+- **Yes** → the saved form, with its paired undo ([[paired-actions-need-paired-affordances]]).
+
+**Why (⚠️ INFERRED; accepted as written by the operator 2026-12-21; directional + overridable):** Saved state outlives the reason it was created. Leftovers pile up (one dead hotspot row per hotspot start) and cost attention later, on top of the action itself: a cleanup chore that exists only because the tool could not tell "for now" from "for good".
+
+**Boundary with [[confirm-before-an-irreversible-loss]] (complementary):** a self-expiring action loses nothing when it ends (nothing was saved), so its end needs no confirmation.
+
+**Origin:** M21 WP5 verify-human (2026-12-21). The operator's Pixel 8a hotspot gets a new gateway MAC on every start, so a trusted hotspot showed up as a new, untrusted network each time and left a dead saved row behind. The operator asked for *"a way to just trust a network temporarily without having to forget it afterward"* → **Trust until I leave** (trusted for now, nothing stored, ended when the Mac leaves the network, the link turns off, or Claudesk restarts; **Keep** or a name saves it). Related: [[confirm-before-an-irreversible-loss]], [[paired-actions-need-paired-affordances]].

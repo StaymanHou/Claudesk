@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: M21 WP5 — Trusted Wi-Fi, the offline path
 
 **Workflow:** feature
-**State:** verify-codify (all phases complete)
+**State:** finalize (complete) — Completed 2026-12-21
 **Created:** 2026-12-21
 **Entry:** spec (complex feature)
 **WBS:** `workflow-system/product/wbs.md` → WP5 (5.1–5.5). Design: `arch/companion-link.md` §B (Wi-Fi half), §E delta 12, §G (trusted-networks list).
@@ -300,9 +300,55 @@ Problem statement unchanged (F9b re-entry, 2026-12-21): the identity is still th
     — existing coverage kept (not duplicated): every other behaviour verified live or by the operator already has a test from build / F12 / P2.5 (phoneSheetNetworks ×14, pickerOneRowList ×2, pickerSelectionWiring +1, Rust ×4 for the Forget and temp trust)
     — evidence: `pnpm verify:auto` → EXIT=0 in 85 s; vitest `4577 passed`; cargo lib `1783 passed; 0 failed; 5 ignored`; 13× `test result: ok`
 
+## Retrospect
+- **What changed in our understanding:** The network identity WP1 and the research "verified" (gateway MAC from `route` + `arp`, no permission) was true only from a SHELL: macOS hides the ARP table from a process without Local Network permission, and the shell rides on its host app's permission. The app needed configd's `NetworkSignature` instead. Second, the operator's real hotspot (Pixel 8a) gets a new MAC on every start, so a stored trust can never match it; "Trust until I leave" (the operator's own request) became the hotspot's path.
+- **Assumptions that held:** The design's shape: one listener per address, never a wildcard, a 5 s poll that drops Wi-Fi FIRST, `hello.lan` absent when down, no permission needed to read the gateway MAC (from the right source). Gateway-MAC-only identity (the operator's call at spec) was right; the subnet never mattered.
+- **Assumptions that were wrong:** "routing/ARP data, no permission" (WP1/research); "the hotspot keeps its MAC, or a phone setting fixes it" (no such setting on stock Pixel); that the current network needs no Forget (the operator found the gap at verify-human); a test-only `q<T>` generic and un-awaited `teardownLive` in my own tests (both caught before ship).
+- **Approach delta:** The network read moved from `route`/`arp` to `scutil` at an F9b back-loop (verify-self found the dev app read no network). Phase 2 grew two operator-driven additions after verify-human: Forget on the current network (F12) and "Trust until I leave" (P2.5). The verify-self live legs ran in the orchestrator (the `tauri` bridge does not reach subagents); runner subagents covered the CLI outcomes and caught one over-strict scan rule of my own.
+
+## Communicate
+> **Feature complete:** M21 WP5, trusted Wi-Fi, has shipped (`0a2bff2` + `8644c49`, on `main`, not pushed). Claudesk's phone link now also listens on the Mac's local network while the operator trusts it, so the phone reaches Claudesk on a hotspot or with Tailscale down; the Phone sheet (⌘⇧M) trusts, names and forgets networks, and "Trust until I leave" covers a hotspot whose MAC changes. See it in the dev build's Phone sheet; the companion workspace was told (`outbox/HANDOFF-to-claudesk-companion-2026-12-21-m21-commands-and-trusted-wifi-live.md`).
+
+Requester = operator — closure notice for self-record.
+
+## Code-Quality Review — m21-wp5-trusted-wifi
+
+**Reviewed:** `0c2bee7..8644c49` (2026-12-21), fresh-context `code-quality-reviewer`. **0 CRITICAL, 1 MAJOR, 7 MINOR.** Per drive_mode=autopilot: the MAJOR and the 6 code MINORs auto-backlogged (`backlog-quality-findings.md` → `# m21-wp5-trusted-wifi — 2026-12-21`, pointer in `backlog.md`); the 7th MINOR (record the partial backlog resolutions at finalize) is a finalize task, not debt, so it is in Current Node instead.
+
+### Strengths
+- `net.rs` keeps parsing apart from spawning: pure, placeholder-fixture tested, each `None` case against a positive control, plus one real spawn → stdin → wait test on a non-existent key.
+- `LiveSlot.serving` as a set + `LiveConn.epoch`: stopping a listener closes only its own session; pinned, incl. a handshake in flight at untrust.
+- The no-block discipline holds and is now visible to the guard (production calls `net::read_local_network` by name).
+- The ride-along fixes are structural (`requested_port`, `KeyState::WriteFailed`, one `useMemo` row list), each tested.
+- Log and wire hygiene extended (a positive-controlled capture test over the LAN address, MAC hash, subnet, label; `hello.lan` absent, not null).
+
+### Issues
+**CRITICAL**
+- (none)
+
+**MAJOR**
+- [controller.rs] The trusted-network registry is open-coded: ~7 hand-written row lookups by `gateway_mac_sha256 == id`, and the `temp_trust` lifecycle ended by hand in 5 sites with only a doc comment listing them — the WP's security-relevant rule kept in step by hand. Suggest a small pure `networks` module. → backlogged `SURFACE-2026-12-21-QUALITY-WP5-TRUSTED-NETWORK-RULES-OPEN-CODED`
+
+**MINOR**
+- [controller.rs, commands.rs] three ⚠️ comments still say `route` / `arp` (it is `scutil`) → backlogged
+- [commands.rs] `companion_publish`'s doc now sits on `companion_network_trust` → backlogged
+- [net.rs, commands.rs] `scutil_show` has no timeout; a stuck call stalls the whole poll; `refresh_network_soon` can race the periodic tick (self-corrects) → backlogged
+- [controller.rs tests] `LOG_CAPTURE_SERIAL` belongs inside `CaptureGuard` → backlogged
+- [PhoneSheet.tsx] `maxLength={64}` duplicates `NETWORK_LABEL_MAX_CHARS` → backlogged
+- [controller.rs `pairing_open`] offline path: the first sheet-open with the link off fails "not listening" (the network read lands after the bind) → backlogged
+- [PhoneSheet.tsx] the networks section as ~155 lines of inline JSX → backlogged
+- [WIP] finalize must record the partial backlog resolutions (2 of 3 WP4 MAJORs, 3 of 4 WP2 MINORs) → finalize task (Current Node)
+
+### Assessment
+Well built; leaves the link backend better than it found it. The two-listener split is principled, the ride-along fixes remove debt for real, the repo's load-bearing rules hold (no new `unwrap()`, no main-thread blocking, nothing secret in logs, placeholder fixtures), and the downstream contract changes are scheduled for finalize. The main debt is organizational (the trusted-network rules open-coded in an already large controller); the rest is small.
+
+### If you disagree
+Edit this section and mark a finding `[DISMISSED]` before `feature-finalize` archives the WIP.
+
 ## Current Node
-- **Path:** Feature > ship
-- **Active scope:** ship → verify-human (P2.5 only) → verify-codify (full)
+- **Path:** Feature > DONE (finalize complete; next: session-reflect)
+- **Active scope:** finalize — incl. the PARTIAL backlog resolutions (delete-on-resolve carve-out): WP4 review MAJORs "routed request no overall deadline" + "picker visible rows derived twice" RESOLVED (rewrite the m21-wp4 pointer to the 1 remaining MAJOR + 7 MINORs, delete those 2 finding bodies); WP2 MINORs "port override zero in production check", "key write failure retried every tick", "pairing window opens without a listener" RESOLVED (rewrite the m21-wp2 pointer to the remaining `tls12` MINOR, delete those 3 bodies); one `**Backlog resolved:**` line each
+- **Shipped:** `0a2bff2` (code) + `8644c49` (docs), on `main`, NOT pushed. Full suite reused from the last-phase codify run (`Test scope: full — last phase`, EXIT=0, vitest 4577 / cargo lib 1783); lint, format:check, tsc, cargo fmt --check re-run green at ship; the staged additions passed the public-repo identifier grep (the one hit was the tailnet-suffix pattern matching inside `self.opts.network_source`, a false positive) → verify-human (P2.5 only) → verify-codify (full)
 - **Blocked:** none
 - **Unvisited:** ship → review-quality → finalize (finalize: arch §B "Trusted network identity" revised to gateway MAC only; the note to the companion workspace: WP4 + WP5 on `main`, `lan=` / `hello.lan` live, `ts=` may be absent)
 - **Open discoveries:** SURFACE-2026-12-21-ARP-TABLE-FILTERED-WITHOUT-LOCAL-NETWORK-PERMISSION (arch §B source text, at finalize). For session-reflect: a possible design prior from the operator's P2.5 request ("trust temporarily without having to forget it afterward": a one-off action should not leave state the operator must clean up later) — PROPOSE, do not write.

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-21
+
+- **Feature shipped:** M21 WP5 trusted Wi-Fi — the phone link also listens on the Mac's local network, only while the operator trusts it (identity = the gateway MAC, read from configd because macOS hides the ARP table from the app), with `hello.lan` / `lan=`, the Phone sheet's Trusted networks section, and "Trust until I leave" for a hotspot whose MAC changes every start.
+- **Backlog resolved:** SURFACE-2026-12-19-QUALITY-WP4-ROUTED-REQUEST-NO-OVERALL-DEADLINE — every phone request now has one overall deadline (`Timings.request_deadline`), answering `timeout` and moving on (M21 WP5).
+- **Backlog resolved:** SURFACE-2026-12-19-QUALITY-WP4-PICKER-VISIBLE-ROWS-DERIVED-TWICE — the picker's visible rows are one `useMemo` read by the render and the phone's handle, pinned by a source guard (M21 WP5).
+- **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP2-PORT-OVERRIDE-ZERO-IN-PRODUCTION-CHECK — a listener stores the port it was asked for and the reuse check compares that, with no test-only branch (M21 WP5).
+- **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP2-KEY-WRITE-FAILURE-RETRIED-EVERY-TICK — a failed key write is its own state, retried only on an operator action, never by the 5 s tick (M21 WP5).
+- **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP2-PAIRING-WINDOW-OPENS-WITHOUT-A-LISTENER — the pairing window opens only once a listener is bound (M21 WP5).
+- **Backlog resolved:** SURFACE-2026-12-21-ARP-TABLE-FILTERED-WITHOUT-LOCAL-NETWORK-PERMISSION — the network is read from configd's `NetworkSignature`; arch §B, the WP1 probe note and research corrected; the installed-build check is WBS 6.5(b) (M21 WP5).
+- **Milestone:** M21 WP5: Trusted Wi-Fi — the offline path.
+
 ## 2026-12-19
 
 - **Feature shipped:** M21 WP3 gives the companion link its operator side: ⌘⇧M / Claudesk → Pair Phone… opens a Phone sheet that shows a pairing QR, confirms the phone, unpairs and explains an unreadable link key in plain words; a filmstrip indicator shows the link on and the phone connected; and a snapshot publisher sends the phone the workspace list in filmstrip order (with each workspace's clear/restore availability) and where its keys would land, live and while Claudesk is hidden.

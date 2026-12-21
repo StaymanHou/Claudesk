@@ -775,30 +775,29 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Priority:** low
 - **Status:** pending
 
+## Code-quality findings — m21-wp5-trusted-wifi (2026-12-21)
+
+- **Pointer:** **1 MAJOR + 7 MINOR** from the review of `0c2bee7..8644c49`: MAJOR — the trusted-network rules (row lookups, the temporary-trust lifecycle) open-coded across `controller.rs`; MINOR — stale `route`/`arp` comments, `companion_publish`'s doc on the wrong command, `scutil` with no timeout in the poll, the log-capture lock in the wrong module, the label cap duplicated in the UI, the offline path's first sheet-open not listening yet, the networks section as inline JSX.
+
+  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m21-wp5-trusted-wifi — 2026-12-21`.
+- **Priority:** medium (1 MAJOR), low (7 MINOR)
+- **Status:** pending
+- **Pickup shape:** the MAJOR (a pure `networks` module) and the stale comments / misplaced doc are one small refactor of the same files; the offline first-open and the scutil timeout ride with WP6 or a paydown.
+
 ## Code-quality findings — m21-wp4-input-commands (2026-12-19)
 
-- **Pointer:** **3 MAJOR + 7 MINOR** from the review of `287bc0e^..72eeb0f`: MAJOR — the no-block guard renamed around rather than ledgered, the picker's visible rows derived twice (Mac vs phone), no overall deadline on a Rust-answered request (`activate` waits on the main thread); MINOR — a second blank check, two restore constants, three named-key lists, `ErrorCode::from_wire` untested, token-length words, a placeholder `activate` reading ok, phone input counted as keystrokes.
+- **Pointer:** **1 MAJOR + 7 MINOR** remain from the review of `287bc0e^..72eeb0f` (the picker-rows and request-deadline MAJORs were fixed at M21 WP5, `0a2bff2`; see CHANGELOG 2026-12-21): MAJOR — the no-block guard renamed around rather than ledgered; MINOR — a second blank check, two restore constants, three named-key lists, `ErrorCode::from_wire` untested, token-length words, a placeholder `activate` reading ok, phone input counted as keystrokes.
 
   Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m21-wp4-input-commands — 2026-12-19`.
-- **Priority:** medium (3 MAJOR), low (7 MINOR)
+- **Priority:** medium (1 MAJOR), low (7 MINOR)
 - **Status:** pending
-- **Pickup shape:** the two picker/deadline MAJORs are small and touch WP5's path (the link server and the picker); ride along with WP5, else a paydown sweep.
+- **Pickup shape:** a paydown sweep (the guard ledger + the MINORs are independent of each other).
 
 ## Code-quality findings — m21-wp2-link-backend-core (2026-12-18)
 
-- **Pointer:** **4 MINOR** remain from the review of `0d8a0cd^..2b0001d` (the 3 MAJORs were fixed at M21 WP3, `d34cfa1`; the write deadline / bounded outbound and the phone-label cap at WP4, `287bc0e`; see CHANGELOG 2026-12-19): port-override test branch, key-write retry every tick, pairing window without a listener, `tls12` vs "TLS 1.3 only" comment.
+- **Pointer:** **1 MINOR** remains from the review of `0d8a0cd^..2b0001d` (the 3 MAJORs were fixed at M21 WP3, `d34cfa1`; the write deadline / bounded outbound and the phone-label cap at WP4, `287bc0e`; the port-override branch, the key-write retry and the pairing window without a listener at WP5, `0a2bff2`; see the CHANGELOG): the `tls12` feature vs the "TLS 1.3 only" comment.
 
   Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m21-wp2-link-backend-core — 2026-12-18`.
-- **Priority:** low (4 MINOR)
+- **Priority:** low (1 MINOR)
 - **Status:** pending
-- **Pickup shape:** ride along with WP5 where it touches the same code (the pairing window and the poll), else a paydown sweep.
-
-## SURFACE-2026-12-21-ARP-TABLE-FILTERED-WITHOUT-LOCAL-NETWORK-PERMISSION
-- **Source:** feature:verify-self (m21-wp5-trusted-wifi Phase 1)
-- **Target level:** product:arch
-- **Type:** gap
-- **Summary:** macOS hides the ARP table from a process without Local Network permission: `arp -an` lists nothing and `arp -n <gw>` says "no entry". So arch §B's "gateway MAC from routing/ARP data, no permission" is false for the app itself; WP1 and research verified it only from a shell, which inherits its host's permission.
-- **Context:** The dev Claudesk read no network at all. configd's `State:/Network/Service/<PrimaryService>/IPv4` `NetworkSignature` (`IPv4.RouterHardwareAddress=…`) carries the same MAC (hash-equal to `arp` from a shell) and is readable with no permission. WP5 switches to it (F9b).
-- **Suggested action:** At WP5 finalize, correct arch §B's identity-source text and the WBS probe outcome 1.1 / research.md line on `route` + `arp`. WP6.5(b) should also confirm the installed (Developer-ID) build reads the signature with no prompt.
-- **Priority:** medium
-- **Status:** pending
+- **Pickup shape:** a paydown sweep (a Cargo.toml comment or a test-dependency move).
