@@ -18,5 +18,9 @@ live check of the link runs without the real phone. Design: `workflow-system/pro
 3. `client.py watch --for 30` reconnects with the stored pin and prints everything (it answers
    Claudesk's pings, so the link stays up).
 4. `client.py send '{"type":"keys","req_id":1,"keys":["up"]}'` sends one raw request.
+5. **Trusted Wi-Fi (WP5):** every command takes `--via lan` to dial the Wi-Fi listener instead
+   of the tailnet one (`--via ts`, the default). The `lan` address comes from the QR's `lan=` and
+   is refreshed by every `hello` (gone when a `hello` has no `lan`). `hello.lan` prints as
+   `"<present>"`.
 
 Delete the state dir to start over as a brand-new phone.

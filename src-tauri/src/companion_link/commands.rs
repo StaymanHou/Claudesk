@@ -40,12 +40,24 @@ pub const REQUEST_EVENT: &str = "companion-request";
 /// expired code (arch §B).
 const POLL_EVERY: Duration = Duration::from_secs(5);
 
-/// The pairing QR's payload (the phone side's URI, arch §D).
-pub fn pairing_uri(addr: SocketAddr, fp: &Fingerprint, code: &str) -> String {
-    format!(
-        "claudesk-companion://pair?v=1&ts={addr}&fp={}&code={code}",
-        fingerprint_hex(fp)
-    )
+/// The pairing QR's payload (the phone side's URI, arch §D). `ts=` only while the tailnet
+/// listener is up, `lan=` only while the trusted-Wi-Fi one is (WP5; the phone side is told that
+/// `ts=` may be absent while Tailscale is down).
+pub fn pairing_uri(
+    ts: Option<SocketAddr>,
+    lan: Option<SocketAddr>,
+    fp: &Fingerprint,
+    code: &str,
+) -> String {
+    let mut uri = "claudesk-companion://pair?v=1".to_string();
+    if let Some(ts) = ts {
+        uri.push_str(&format!("&ts={ts}"));
+    }
+    if let Some(lan) = lan {
+        uri.push_str(&format!("&lan={lan}"));
+    }
+    uri.push_str(&format!("&fp={}&code={code}", fingerprint_hex(fp)));
+    uri
 }
 
 /// `text` as a QR code in SVG (black on white with a 4-module quiet zone, for any scanner).
@@ -71,9 +83,9 @@ pub fn qr_svg(text: &str) -> Result<String, String> {
 pub struct PairingQr {
     pub svg: String,
     pub expires_in_secs: u64,
-    /// The `host:port` the QR carries, shown as small text under it (the sheet, spec A4).
-    /// Never logged, like every address.
-    pub address: String,
+    /// Every `host:port` the QR carries (tailnet first, then Wi-Fi), shown as small text under
+    /// it (the sheet, spec A4). Never logged, like every address.
+    pub addresses: Vec<String>,
     /// The URI itself, under the DEV identity only (the stand-in phone reads it). Never logged.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dev_uri: Option<String>,
@@ -101,17 +113,27 @@ pub fn companion_pairing_open(link: State<'_, LinkController>) -> Result<Pairing
 /// The body of [`companion_pairing_open`], extracted so a test drives it without Tauri state.
 pub fn pairing_qr(link: &LinkController) -> Result<PairingQr, String> {
     let ticket = link.pairing_open()?;
-    let Some(addr) = ticket.listen_addr else {
+    let addresses: Vec<String> = [ticket.ts_addr, ticket.lan_addr]
+        .into_iter()
+        .flatten()
+        .map(|a| a.to_string())
+        .collect();
+    if addresses.is_empty() {
         return Err(link
             .state()
             .last_error
             .unwrap_or_else(|| "The phone link is not listening.".to_string()));
-    };
-    let uri = pairing_uri(addr, &ticket.fingerprint, &ticket.code);
+    }
+    let uri = pairing_uri(
+        ticket.ts_addr,
+        ticket.lan_addr,
+        &ticket.fingerprint,
+        &ticket.code,
+    );
     Ok(PairingQr {
         svg: qr_svg(&uri)?,
         expires_in_secs: ticket.expires_in_secs,
-        address: addr.to_string(),
+        addresses,
         dev_uri: (link.identity() == LinkIdentity::Dev).then_some(uri),
     })
 }
@@ -153,6 +175,54 @@ pub fn companion_key_reset(link: State<'_, LinkController>) -> LinkStateView {
 
 /// The webview's latest `workspaces` or `focus` (arch §F). Stores it and forwards it to the
 /// connected phone; nothing waits.
+/// Trust or untrust a network (the sheet's Trust switch; no confirm). Unknown `id` → `Err`.
+#[tauri::command]
+pub fn companion_network_trust(
+    link: State<'_, LinkController>,
+    id: String,
+    trusted: bool,
+) -> Result<LinkStateView, String> {
+    known_network(link.network_trust(&id, trusted))?;
+    Ok(link.state())
+}
+
+/// "Trust until I leave" (the current network, nothing stored).
+#[tauri::command]
+pub fn companion_network_trust_until_leave(
+    link: State<'_, LinkController>,
+    id: String,
+) -> Result<LinkStateView, String> {
+    known_network(link.network_trust_until_leave(&id))?;
+    Ok(link.state())
+}
+
+/// Name a network (the sheet's label field).
+#[tauri::command]
+pub fn companion_network_label(
+    link: State<'_, LinkController>,
+    id: String,
+    label: String,
+) -> Result<LinkStateView, String> {
+    known_network(link.network_label(&id, &label))?;
+    Ok(link.state())
+}
+
+/// Forget a stored network (no confirm).
+#[tauri::command]
+pub fn companion_network_forget(
+    link: State<'_, LinkController>,
+    id: String,
+) -> Result<LinkStateView, String> {
+    known_network(link.network_forget(&id))?;
+    Ok(link.state())
+}
+
+fn known_network(known: bool) -> Result<(), String> {
+    known
+        .then_some(())
+        .ok_or_else(|| "That network is no longer known. Reopen the phone sheet.".to_string())
+}
+
 #[tauri::command]
 pub fn companion_publish(
     link: State<'_, LinkController>,
@@ -227,11 +297,14 @@ pub fn install(app: &App) {
         }
     });
 
+    // The poll spawns `route` / `arp` (WP5), so each tick runs on a BLOCKING worker, never on
+    // a runtime worker or the main thread.
     let poll = link.clone();
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(POLL_EVERY).await;
-            poll.tick();
+            let p = poll.clone();
+            let _ = tokio::task::spawn_blocking(move || p.tick()).await;
         }
     });
 }
@@ -241,17 +314,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pairing_uri_carries_exactly_the_four_fields() {
+    fn pairing_uri_carries_ts_and_lan_exactly_when_each_listener_is_up() {
         let fp = [0xabu8; 32];
-        let uri = pairing_uri("192.0.2.7:47824".parse().expect("addr"), &fp, "CODE123");
+        let ts = Some("100.64.0.7:47824".parse().expect("addr"));
+        let lan = Some("192.0.2.7:47824".parse().expect("addr"));
+        let fps = "ab".repeat(32);
         assert_eq!(
-            uri,
-            format!(
-                "claudesk-companion://pair?v=1&ts=192.0.2.7:47824&fp={}&code=CODE123",
-                "ab".repeat(32)
-            )
+            pairing_uri(ts, None, &fp, "CODE123"),
+            format!("claudesk-companion://pair?v=1&ts=100.64.0.7:47824&fp={fps}&code=CODE123")
         );
-        assert!(!uri.contains("lan="), "no Wi-Fi address before WP5");
+        assert_eq!(
+            pairing_uri(ts, lan, &fp, "CODE123"),
+            format!("claudesk-companion://pair?v=1&ts=100.64.0.7:47824&lan=192.0.2.7:47824&fp={fps}&code=CODE123")
+        );
+        assert_eq!(
+            pairing_uri(None, lan, &fp, "CODE123"),
+            format!("claudesk-companion://pair?v=1&lan=192.0.2.7:47824&fp={fps}&code=CODE123")
+        );
     }
 
     #[test]

@@ -8,6 +8,10 @@ a P-256 client certificate, TLS 1.3, Claudesk's certificate pinned by SHA-256, N
   client.py watch [--for SECONDS]
   client.py send '<json object>' [--for SECONDS]
 
+Every command takes --via ts|lan (M21 WP5): dial the tailnet address (`ts`, the default) or the
+trusted-Wi-Fi one (`lan`). Both come from the QR; `lan` is also refreshed from every `hello` that
+carries it (and dropped when one does not). `hello.lan` is printed as "<present>".
+
 WP4 commands (each sends ONE request, prints its `result` and exits 1 if it was refused):
 
   client.py activate
@@ -115,14 +119,46 @@ def pump(lines, seconds):
         if msg.get("type") == "ping":
             lines.send({"type": "pong"})
             continue
-        print(json.dumps(msg))
+        remember(msg)
+        show(msg)
+
+
+def pick_address(p, via):
+    """The address to dial: the asked-for one; `ts` falls back to `lan` when the QR had no ts."""
+    addr = p.get(via) or (p.get("lan") if via == "ts" else None)
+    if not addr:
+        sys.exit(f"no {via} address stored (the QR or the last hello did not carry one)")
+    return addr
+
+
+def remember(msg):
+    """A `hello` updates the stored Wi-Fi address (present = the listener is up)."""
+    if msg.get("type") != "hello" or not PAIRING.exists():
+        return
+    p = json.loads(PAIRING.read_text())
+    if msg.get("lan"):
+        p["lan"] = msg["lan"]
+    else:
+        p.pop("lan", None)
+    PAIRING.write_text(json.dumps(p))
+
+
+def show(msg):
+    """Print a message with no address in it."""
+    if msg.get("type") == "hello" and "lan" in msg:
+        msg = dict(msg, lan="<present>")
+    print(json.dumps(msg))
 
 
 def cmd_pair(args):
     ensure_identity()
     q = urllib.parse.parse_qs(urllib.parse.urlparse(args.uri).query)
-    ts, fp, code = q["ts"][0], q["fp"][0], q["code"][0]
-    lines = Lines(connect(ts, fp))
+    fp, code = q["fp"][0], q["code"][0]
+    stored = {"fp": fp}
+    for key in ("ts", "lan"):
+        if key in q:
+            stored[key] = q[key][0]
+    lines = Lines(connect(pick_address(stored, args.via), fp))
     lines.send({"type": "pair", "req_id": 1, "code": code, "phone_label": args.label})
     print("[pair sent; confirm on the Mac]")
     deadline = time.monotonic() + 150
@@ -132,33 +168,33 @@ def cmd_pair(args):
     print(json.dumps(reply))
     if not reply.get("ok"):
         sys.exit(1)
-    PAIRING.write_text(json.dumps({"ts": ts, "fp": fp}))
+    PAIRING.write_text(json.dumps(stored))
     os.chmod(PAIRING, 0o600)
     print("[paired; pin stored]")
     pump(lines, args.seconds)
 
 
-def paired_lines():
+def paired_lines(via):
     ensure_identity()
     if not PAIRING.exists():
         sys.exit("not paired: run `pair <uri>` first")
     p = json.loads(PAIRING.read_text())
-    return Lines(connect(p["ts"], p["fp"]))
+    return Lines(connect(pick_address(p, via), p["fp"]))
 
 
 def cmd_watch(args):
-    pump(paired_lines(), args.seconds)
+    pump(paired_lines(args.via), args.seconds)
 
 
 def cmd_send(args):
-    lines = paired_lines()
+    lines = paired_lines(args.via)
     lines.send(json.loads(args.json))
     pump(lines, args.seconds)
 
 
-def request(obj, seconds=8.0):
+def request(obj, via, seconds=8.0):
     """Send one WP4 request and print its result (pushes and pings in between are skipped)."""
-    lines = paired_lines()
+    lines = paired_lines(via)
     obj = dict(obj, req_id=f"standin-{int(time.time() * 1000)}")
     lines.send(obj)
     deadline = time.monotonic() + seconds
@@ -169,6 +205,7 @@ def request(obj, seconds=8.0):
         if msg.get("type") == "ping":
             lines.send({"type": "pong"})
             continue
+        remember(msg)
         if msg.get("type") == "result" and msg.get("req_id") == obj["req_id"]:
             print(json.dumps(msg))
             sys.exit(0 if msg.get("ok") else 1)
@@ -193,12 +230,18 @@ def cmd_request(args):
         req = {"type": t, "workspace_id": args.ws, "panel": args.panel, "lines": args.lines}
     else:
         sys.exit(f"unknown request {t}")
-    request(req)
+    request(req, args.via)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    via = argparse.ArgumentParser(add_help=False)
+    via.add_argument("--via", choices=["ts", "lan"], default="ts",
+                     help="dial the tailnet (ts, default) or the trusted-Wi-Fi (lan) address")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    # Every subcommand takes --via.
+    real_add_parser = sub.add_parser
+    sub.add_parser = lambda *a, **k: real_add_parser(*a, parents=[via], **k)
     p = sub.add_parser("pair")
     p.add_argument("uri")
     p.add_argument("--label", default="stand-in phone")

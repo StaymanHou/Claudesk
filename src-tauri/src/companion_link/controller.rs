@@ -1,9 +1,13 @@
 //! `LinkController`: the one owner of the link's state (arch §B, §C, §D).
 //!
-//! It holds `link.json`, the key-store read outcome, whether the Pair Phone sheet is open, and
-//! the running listener, and it applies THE bind decision ([`net::should_listen`]) every time
-//! any of those changes ([`Inner::apply_bind_decision`]). The server reaches back into it through
+//! It holds `link.json`, the key-store read outcome, whether the Pair Phone sheet is open, the
+//! last local network read, and the running listeners (tailnet + trusted Wi-Fi, WP5), and it
+//! applies THE bind decision ([`net::should_listen`], [`net::should_listen_wifi`]) every time any
+//! of those changes ([`Inner::apply_bind_decision`]). The server reaches back into it through
 //! [`LinkHooks`] (pin on confirm, unpair over the link).
+//!
+//! ⚠️ The local network is read by the POLL ([`LinkController::tick`], on a blocking worker),
+//! never while the state lock is held: sync commands take that lock on the main thread.
 //!
 //! ⚠️ With the link off the controller touches nothing outside `link.json`: no key-store read,
 //! no socket. The key is read only once a listener is actually wanted.
@@ -18,7 +22,7 @@ use tokio::task::JoinHandle;
 use super::bridge::{Bridge, RequestEmit, WebReply};
 use super::identity::LinkIdentity;
 use super::log::event as log;
-use super::net;
+use super::net::{self, LocalNetwork};
 use super::pairing;
 use super::protocol::{ErrorBody, ErrorCode, OutMsg, Request};
 use super::read_side::{status_message, PublishKind, ReadSide, StatusSource};
@@ -26,6 +30,7 @@ use super::server::{accept_loop, LinkHooks, RouteFuture, ServerShared, Timings};
 use super::store::keystore::{ensure_link_key, rotate, EnsuredKey, KeyRead, KeyStore, Unreadable};
 use super::store::{
     link_file_path, read_link_file, write_link_file, LinkFile, PairedPhone, ResetReason,
+    TrustedNetwork,
 };
 use super::tls::{
     fingerprint_hex, parse_fingerprint_hex, server_config, Fingerprint, LinkCert, PinPolicy,
@@ -33,6 +38,13 @@ use super::tls::{
 
 /// Where the listener may bind: the tailnet address in production, loopback in tests.
 pub type AddrSource = Arc<dyn Fn() -> Option<IpAddr> + Send + Sync>;
+/// A stand-in for the local-network reader (tests). Production leaves it `None` and calls
+/// [`net::read_local_network`] BY NAME, so `sync_commands_do_not_block.rs` can follow the poll
+/// down to its `Command::output` (a closure called through a field is invisible to that guard).
+pub type NetworkSource = Arc<dyn Fn() -> Option<LocalNetwork> + Send + Sync>;
+
+/// The most characters a network's label keeps (the phone label's cap).
+pub const NETWORK_LABEL_MAX_CHARS: usize = 64;
 /// Called after every state change (Phase 3: the `companion-link-state` event).
 pub type Emit = Arc<dyn Fn() + Send + Sync>;
 /// Brings the main window to the front (WP4 `activate`, and `focus_workspace`'s window half) and
@@ -42,6 +54,8 @@ pub type Activate = Arc<dyn Fn() -> RouteFuture + Send + Sync>;
 
 pub struct ControllerOptions {
     pub addr_source: AddrSource,
+    /// `None` in production (see [`NetworkSource`]).
+    pub network_source: Option<NetworkSource>,
     /// Tests bind port 0 (an ephemeral port); production uses `link.json`'s port.
     pub port_override: Option<u16>,
     pub timings: Timings,
@@ -57,6 +71,7 @@ impl ControllerOptions {
     pub fn production(claudesk_version: String, status_source: StatusSource) -> Self {
         ControllerOptions {
             addr_source: Arc::new(net::current_tailnet_addr),
+            network_source: None,
             port_override: None,
             timings: Timings::default(),
             claudesk_version,
@@ -76,11 +91,35 @@ enum KeyState {
     Ready(LinkCert),
     NotFound,
     Unreadable(Unreadable),
+    /// A new key could not be saved (the OS code). ⚠️ Retried only on an operator action (link
+    /// on, sheet open, Try again), never on the 5 s tick (WP2 review MINOR: every tick generated
+    /// a key and retried the write).
+    WriteFailed(i32),
+}
+
+/// Which listener (arch §B): each binds one address and runs on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ListenerKind {
+    Tailnet,
+    Wifi,
+}
+
+impl ListenerKind {
+    fn words(self) -> &'static str {
+        match self {
+            ListenerKind::Tailnet => "tailnet",
+            ListenerKind::Wifi => "Wi-Fi",
+        }
+    }
 }
 
 struct Running {
     addr: SocketAddr,
+    /// The port this listener was ASKED to bind (0 in tests = any): the "already listening"
+    /// check compares this, never the bound port (WP2 review MINOR: no test-only branch).
+    requested_port: u16,
     cert_fp: Fingerprint,
+    epoch: u64,
     task: JoinHandle<()>,
 }
 
@@ -89,14 +128,24 @@ struct CtrlState {
     reset_reason: Option<ResetReason>,
     key: KeyState,
     sheet_open: bool,
-    listener: Option<Running>,
-    /// The bind decision's own error (port taken, no tailnet address, …): it clears this one
-    /// whenever it decides again.
-    last_error: Option<String>,
+    tailnet: Option<Running>,
+    wifi: Option<Running>,
+    /// Each listener's bind error (port taken, no tailnet address, …): the bind decision clears
+    /// and re-sets these whenever it decides again.
+    tailnet_error: Option<String>,
+    wifi_error: Option<String>,
+    /// No tailnet address while the Wi-Fi listener is up: a note, not a failure (WP5).
+    tailnet_missing: bool,
+    /// The local network as the poll last read it (`None`: none, or not read: the link is off).
+    network: Option<LocalNetwork>,
     /// The last failed `link.json` write. ⚠️ Its OWN slot so the bind decision can never clear
     /// it (WP2 review MAJOR): a failed save of "link off" would otherwise vanish while the file
     /// still says `enabled: true`. Cleared only by the next successful write.
     persist_error: Option<String>,
+    /// "Trust until I leave" (WP5, operator 2026-12-21): the CURRENT network's id, trusted for
+    /// now WITHOUT a `link.json` row. ⚠️ Never persisted: it ends when the network's id changes
+    /// or the network goes, on link off, on untrust / Keep / a name / Forget, and on restart.
+    temp_trust: Option<String>,
 }
 
 struct Inner {
@@ -120,7 +169,16 @@ pub struct LinkStateView {
     pub paired_label: Option<String>,
     pub paired_at: Option<i64>,
     pub connected: bool,
+    /// Any listener is up.
     pub listening: bool,
+    /// The trusted-Wi-Fi listener is up (WP5).
+    pub wifi_listening: bool,
+    /// No tailnet address, but the Wi-Fi listener is up: shown as a note, not an error.
+    pub tailnet_missing: bool,
+    /// The local network the Mac is on now (`None`: none, or the link is off).
+    pub network: Option<NetworkView>,
+    /// Every other stored network (trusted or labelled once), in stored order.
+    pub networks: Vec<NetworkView>,
     /// `None` when the key is fine (or not needed yet).
     pub key_problem: Option<String>,
     pub key_waiting_for_unlock: bool,
@@ -130,6 +188,21 @@ pub struct LinkStateView {
     pub reset_reason: Option<String>,
     pub sheet_open: bool,
     pub pairing: Option<PairingStateView>,
+}
+
+/// A network as the sheet shows it. `id` is the gateway MAC's hash: an identifier the commands
+/// take back, never shown. ⚠️ Carries no address and no MAC.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct NetworkView {
+    pub id: String,
+    pub label: String,
+    pub subnet: String,
+    pub trusted: bool,
+    /// Stored in `link.json` (the operator trusted or named it once), so it can be forgotten.
+    /// Always true for the other networks; for the current one, false until acted on.
+    pub stored: bool,
+    /// Trusted "until I leave": not stored, ends when the Mac leaves this network.
+    pub temporary: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -148,7 +221,10 @@ pub struct PairingStateView {
 pub struct PairingTicket {
     pub code: String,
     pub fingerprint: Fingerprint,
-    pub listen_addr: Option<SocketAddr>,
+    /// The tailnet listener's address, if it is up (the QR's `ts=`).
+    pub ts_addr: Option<SocketAddr>,
+    /// The trusted-Wi-Fi listener's address, if it is up (the QR's `lan=`).
+    pub lan_addr: Option<SocketAddr>,
     pub expires_in_secs: u64,
 }
 
@@ -309,9 +385,14 @@ impl LinkController {
                     reset_reason,
                     key: KeyState::Unknown,
                     sheet_open: false,
-                    listener: None,
-                    last_error: None,
+                    tailnet: None,
+                    wifi: None,
+                    tailnet_error: None,
+                    wifi_error: None,
+                    tailnet_missing: false,
+                    network: None,
                     persist_error: None,
+                    temp_trust: None,
                 }),
             }
         });
@@ -342,24 +423,43 @@ impl LinkController {
     pub fn set_enabled(&self, enabled: bool) {
         self.change_and_rebind(|inner, st| {
             st.link.enabled = enabled;
-            if !enabled {
+            if enabled {
+                Inner::retry_key_write(st);
+            } else {
                 st.sheet_open = false;
                 inner.server.close_pairing();
+                // Not read while off (AC 4): a stale network must never decide a later bind.
+                st.network = None;
+                st.temp_trust = None;
             }
             st.reset_reason = None;
             Self::persist(inner, st);
         });
+        if enabled {
+            self.refresh_network_soon();
+        }
+    }
+
+    /// Read the local network now on a blocking worker (the link just came on; the 5 s poll
+    /// would otherwise be the first read). Never on the caller's thread.
+    fn refresh_network_soon(&self) {
+        let ctrl = self.clone();
+        // The closure runs on a blocking worker: `sync_commands_do_not_block.rs` cuts the walk
+        // at `spawn_blocking`'s closure argument, and only there.
+        drop(self.inner.rt.spawn_blocking(move || ctrl.tick()));
     }
 
     /// The Pair Phone sheet opened, or "New code": turns the link on (arch §B), makes sure a
     /// key exists, and shows a fresh code. `Err` in plain words when no code can be shown.
     pub fn pairing_open(&self) -> Result<PairingTicket, String> {
         let mut out = Err("The phone link could not start.".to_string());
+        let was_on = lock(&self.inner.st).link.enabled;
         self.change_and_rebind(|inner, st| {
             if !st.link.enabled {
                 st.link.enabled = true;
                 Self::persist(inner, st);
             }
+            Inner::retry_key_write(st);
             st.sheet_open = true;
             st.reset_reason = None;
             // Make sure the key and listener exist before a code is shown.
@@ -367,9 +467,18 @@ impl LinkController {
             let KeyState::Ready(cert) = &st.key else {
                 out = Err(inner
                     .key_problem(st)
+                    .or_else(|| inner.last_error(st))
                     .unwrap_or_else(|| "The link key is not ready.".to_string()));
                 return;
             };
+            // ⚠️ No listener, no window (WP2 review MINOR): a window opened here would admit
+            // unpinned certificates as soon as an address appeared, for a code nobody saw.
+            if st.tailnet.is_none() && st.wifi.is_none() {
+                out = Err(inner
+                    .last_error(st)
+                    .unwrap_or_else(|| "The phone link is not listening.".to_string()));
+                return;
+            }
             let Some(code) = pairing::new_code() else {
                 out = Err("Claudesk could not generate a pairing code.".to_string());
                 return;
@@ -378,12 +487,16 @@ impl LinkController {
             out = Ok(PairingTicket {
                 code,
                 fingerprint: cert.fingerprint,
-                listen_addr: st.listener.as_ref().map(|l| l.addr),
+                ts_addr: st.tailnet.as_ref().map(|l| l.addr),
+                lan_addr: st.wifi.as_ref().map(|l| l.addr),
                 expires_in_secs: expires
                     .saturating_duration_since(std::time::Instant::now())
                     .as_secs(),
             });
         });
+        if !was_on {
+            self.refresh_network_soon();
+        }
         out
     }
 
@@ -425,14 +538,106 @@ impl LinkController {
         self.change_and_rebind(|_, st| st.key = KeyState::Unknown);
     }
 
+    // --- trusted networks (WP5, arch §B / §G) --------------------------------------------
+
+    /// Trust or untrust a network by `id`. A network is STORED only once the operator acts on
+    /// it: trusting (or labelling) the current one adds it. Untrusting drops the Wi-Fi listener
+    /// and its session at once. `false` for an id that is neither stored nor current.
+    pub fn network_trust(&self, id: &str, trusted: bool) -> bool {
+        let mut known = false;
+        self.change_and_rebind(|inner, st| {
+            let was_temporary = Inner::take_temp_trust(st, id);
+            // Unticking a temporary trust only ends it: nothing was stored, nothing is.
+            if !trusted && was_temporary && !Inner::is_stored(st, id) {
+                known = true;
+                return;
+            }
+            if let Some(row) = Inner::network_row(st, id) {
+                row.trusted = trusted;
+                known = true;
+                Self::persist(inner, st);
+            }
+        });
+        known
+    }
+
+    /// Name a network (trimmed, at most [`NETWORK_LABEL_MAX_CHARS`] characters; empty = show
+    /// its subnet). Labelling the current network stores it, untrusted.
+    pub fn network_label(&self, id: &str, label: &str) -> bool {
+        let mut known = false;
+        let label: String = label.trim().chars().take(NETWORK_LABEL_MAX_CHARS).collect();
+        self.change_and_rebind(|inner, st| {
+            // Naming a temporarily trusted network saves it, still trusted.
+            let was_temporary = Inner::take_temp_trust(st, id);
+            if let Some(row) = Inner::network_row(st, id) {
+                row.label = label;
+                if was_temporary {
+                    row.trusted = true;
+                }
+                known = true;
+                Self::persist(inner, st);
+            }
+        });
+        known
+    }
+
+    /// "Trust until I leave": trust the CURRENT network for now, storing nothing. `false` for an
+    /// id that is not the current network, or one already trusted for good.
+    pub fn network_trust_until_leave(&self, id: &str) -> bool {
+        let mut done = false;
+        self.change_and_rebind(|_, st| {
+            let current = st.network.as_ref().is_some_and(|n| n.id == id);
+            let trusted_for_good = st
+                .link
+                .trusted_networks
+                .iter()
+                .any(|t| t.gateway_mac_sha256 == id && t.trusted);
+            if current && !trusted_for_good {
+                st.temp_trust = Some(id.to_string());
+                done = true;
+            }
+        });
+        done
+    }
+
+    /// Forget a stored network (no confirm: one switch brings it back). Forgetting the current
+    /// one untrusts it too. `false` when nothing was stored under `id`.
+    pub fn network_forget(&self, id: &str) -> bool {
+        let mut known = false;
+        self.change_and_rebind(|inner, st| {
+            let was_temporary = Inner::take_temp_trust(st, id);
+            let before = st.link.trusted_networks.len();
+            st.link
+                .trusted_networks
+                .retain(|n| n.gateway_mac_sha256 != id);
+            let removed = st.link.trusted_networks.len() != before;
+            if removed {
+                Self::persist(inner, st);
+            }
+            known = removed || was_temporary;
+        });
+        known
+    }
+
     /// "Reset link key" (arch §C): the way out of a permanent refusal. Same effect as Unpair.
     pub fn key_reset(&self) {
         self.unpair();
     }
 
-    /// The 5 s poll: follow the tailnet address, retry a locked keychain, retire an expired
-    /// code. Cheap when nothing changed.
+    /// The 5 s poll: read the local network (only while the link is on), follow the tailnet
+    /// address, retry a locked keychain, retire an expired code. ⚠️ Spawns `route` / `arp` in
+    /// production: run it on a blocking worker (`commands::install`), never on the main thread.
     pub fn tick(&self) {
+        let on = lock(&self.inner.st).link.enabled;
+        // Read OUTSIDE the lock: sync commands take it on the main thread.
+        let observed = on.then(|| self.inner.read_network());
+        self.tick_with(observed);
+    }
+
+    /// The poll's state half. `observed`: `None` = the network was not read (the link is off);
+    /// `Some(n)` = the network now. On a change the Wi-Fi listener is dropped FIRST, then the
+    /// bind decision runs again (arch §B).
+    fn tick_with(&self, observed: Option<Option<LocalNetwork>>) {
         let changed = {
             let mut st = lock(&self.inner.st);
             if let KeyState::Unreadable(why) = st.key {
@@ -441,10 +646,25 @@ impl LinkController {
                 }
             }
             self.inner.server.expire_pairing_if_due();
-            let before = st.listener.as_ref().map(|l| l.addr);
-            let err_before = st.last_error.clone();
+            let before = self.inner.view_key(&st);
+            if let Some(now) = observed {
+                if st.link.enabled && net::network_changed(st.network.as_ref(), now.as_ref()) {
+                    self.inner.stop_listener(&mut st, ListenerKind::Wifi);
+                    log("network changed");
+                    st.network = now;
+                    // Leaving the network ends a temporary trust (the same network re-read with
+                    // a new address keeps it).
+                    let still_here = st.network.as_ref().map(|n| &n.id) == st.temp_trust.as_ref();
+                    if !still_here {
+                        st.temp_trust = None;
+                    }
+                    if self.inner.refresh_stored_subnet(&mut st) {
+                        Self::persist(&self.inner, &mut st);
+                    }
+                }
+            }
             self.inner.apply_bind_decision(&mut st);
-            before != st.listener.as_ref().map(|l| l.addr) || err_before != st.last_error
+            before != self.inner.view_key(&st)
         };
         if changed {
             (self.inner.emit)();
@@ -459,10 +679,27 @@ impl LinkController {
             paired_label: st.link.phone.as_ref().map(|p| p.label.clone()),
             paired_at: st.link.phone.as_ref().map(|p| p.paired_at),
             connected: self.inner.server.connected(),
-            listening: st.listener.is_some(),
+            listening: st.tailnet.is_some() || st.wifi.is_some(),
+            wifi_listening: st.wifi.is_some(),
+            tailnet_missing: st.tailnet_missing,
+            network: st.network.as_ref().map(|n| Inner::network_view(&st, n)),
+            networks: st
+                .link
+                .trusted_networks
+                .iter()
+                .filter(|t| st.network.as_ref().map(|n| &n.id) != Some(&t.gateway_mac_sha256))
+                .map(|t| NetworkView {
+                    id: t.gateway_mac_sha256.clone(),
+                    label: t.label.clone(),
+                    subnet: t.subnet.clone(),
+                    trusted: t.trusted,
+                    stored: true,
+                    temporary: false,
+                })
+                .collect(),
             key_problem: self.inner.key_problem(&st),
             key_waiting_for_unlock: matches!(st.key, KeyState::Unreadable(w) if w.is_waiting_for_unlock()),
-            last_error: st.last_error.clone(),
+            last_error: self.inner.last_error(&st),
             persist_error: st.persist_error.clone(),
             reset_reason: st.reset_reason.as_ref().map(|r| r.plain_words()),
             sheet_open: st.sheet_open,
@@ -506,9 +743,22 @@ impl LinkController {
         self.inner.identity
     }
 
+    /// The tailnet listener's address (tests).
     #[cfg(test)]
     pub fn listen_addr(&self) -> Option<SocketAddr> {
-        lock(&self.inner.st).listener.as_ref().map(|l| l.addr)
+        lock(&self.inner.st).tailnet.as_ref().map(|l| l.addr)
+    }
+
+    /// The Wi-Fi listener's address (tests).
+    #[cfg(test)]
+    pub fn wifi_addr(&self) -> Option<SocketAddr> {
+        lock(&self.inner.st).wifi.as_ref().map(|l| l.addr)
+    }
+
+    /// Run the poll's state half with a given reading (tests).
+    #[cfg(test)]
+    pub fn tick_observing(&self, network: Option<LocalNetwork>) {
+        self.tick_with(Some(network));
     }
 
     #[cfg(test)]
@@ -572,99 +822,289 @@ impl Inner {
                 Err(_) => KeyState::Unreadable(Unreadable::Corrupt),
             },
             EnsuredKey::Unreadable(why) => KeyState::Unreadable(why),
-            EnsuredKey::WriteFailed(code) => {
-                st.last_error = Some(format!(
-                    "Claudesk could not save a new link key (error {code})."
-                ));
-                KeyState::NotFound
-            }
+            EnsuredKey::WriteFailed(code) => KeyState::WriteFailed(code),
         };
     }
 
-    fn stop_listener(&self, st: &mut CtrlState) {
-        if let Some(r) = st.listener.take() {
-            r.task.abort();
-            self.server.stop_serving();
-            log("listener stopped");
+    /// The local network now. ⚠️ Spawns `route` / `arp` in production: only the poll calls it.
+    fn read_network(&self) -> Option<LocalNetwork> {
+        match &self.opts.network_source {
+            Some(stand_in) => stand_in(),
+            None => net::read_local_network(),
         }
     }
 
-    /// THE bind decision, applied (arch §B).
+    /// An operator action (link on, sheet open) retries a key write that failed.
+    fn retry_key_write(st: &mut CtrlState) {
+        if matches!(st.key, KeyState::WriteFailed(_)) {
+            st.key = KeyState::NotFound;
+        }
+    }
+
+    /// Every error the sheet shows, in plain words, in one line.
+    fn last_error(&self, st: &CtrlState) -> Option<String> {
+        let mut parts: Vec<String> = Vec::new();
+        if let KeyState::WriteFailed(code) = st.key {
+            parts.push(format!(
+                "Claudesk could not save a new link key (error {code})."
+            ));
+        }
+        parts.extend(st.tailnet_error.iter().cloned());
+        parts.extend(st.wifi_error.iter().cloned());
+        (!parts.is_empty()).then(|| parts.join(" "))
+    }
+
+    /// What a tick compares to decide whether the sheet needs an update.
+    fn view_key(
+        &self,
+        st: &CtrlState,
+    ) -> (
+        Option<SocketAddr>,
+        Option<SocketAddr>,
+        Option<String>,
+        Option<LocalNetwork>,
+        bool,
+    ) {
+        (
+            st.tailnet.as_ref().map(|l| l.addr),
+            st.wifi.as_ref().map(|l| l.addr),
+            self.last_error(st),
+            st.network.clone(),
+            st.tailnet_missing,
+        )
+    }
+
+    /// The stored row for `id`, adding the CURRENT network as an untrusted row the first time
+    /// the operator acts on it (AC 13: merely visiting stores nothing). `None` for an id that is
+    /// neither stored nor current.
+    fn network_row<'a>(st: &'a mut CtrlState, id: &str) -> Option<&'a mut TrustedNetwork> {
+        let stored = st
+            .link
+            .trusted_networks
+            .iter()
+            .position(|t| t.gateway_mac_sha256 == id);
+        let at = match stored {
+            Some(i) => i,
+            None => {
+                let current = st.network.as_ref().filter(|n| n.id == id)?;
+                st.link.trusted_networks.push(TrustedNetwork {
+                    gateway_mac_sha256: current.id.clone(),
+                    subnet: current.subnet.clone(),
+                    label: String::new(),
+                    trusted: false,
+                });
+                st.link.trusted_networks.len() - 1
+            }
+        };
+        st.link.trusted_networks.get_mut(at)
+    }
+
+    /// The current network's stored row gets the subnet last seen (shown, never compared).
+    /// `true` when a stored row changed.
+    fn refresh_stored_subnet(&self, st: &mut CtrlState) -> bool {
+        let Some(n) = st.network.clone() else {
+            return false;
+        };
+        match st
+            .link
+            .trusted_networks
+            .iter_mut()
+            .find(|t| t.gateway_mac_sha256 == n.id)
+        {
+            Some(row) if row.subnet != n.subnet => {
+                row.subnet = n.subnet;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// End `id`'s temporary trust; `true` when it was the one trusted for now.
+    fn take_temp_trust(st: &mut CtrlState, id: &str) -> bool {
+        let was = st.temp_trust.as_deref() == Some(id);
+        if was {
+            st.temp_trust = None;
+        }
+        was
+    }
+
+    fn is_stored(st: &CtrlState, id: &str) -> bool {
+        st.link
+            .trusted_networks
+            .iter()
+            .any(|t| t.gateway_mac_sha256 == id)
+    }
+
+    fn current_trusted(st: &CtrlState) -> bool {
+        st.network.as_ref().is_some_and(|n| {
+            st.temp_trust.as_ref() == Some(&n.id)
+                || st
+                    .link
+                    .trusted_networks
+                    .iter()
+                    .any(|t| t.gateway_mac_sha256 == n.id && t.trusted)
+        })
+    }
+
+    fn network_view(st: &CtrlState, n: &LocalNetwork) -> NetworkView {
+        let temporary = st.temp_trust.as_ref() == Some(&n.id);
+        let row = st
+            .link
+            .trusted_networks
+            .iter()
+            .find(|t| t.gateway_mac_sha256 == n.id);
+        NetworkView {
+            id: n.id.clone(),
+            label: row.map(|r| r.label.clone()).unwrap_or_default(),
+            subnet: n.subnet.clone(),
+            trusted: row.is_some_and(|r| r.trusted) || temporary,
+            stored: row.is_some(),
+            temporary,
+        }
+    }
+
+    fn slot(st: &mut CtrlState, kind: ListenerKind) -> &mut Option<Running> {
+        match kind {
+            ListenerKind::Tailnet => &mut st.tailnet,
+            ListenerKind::Wifi => &mut st.wifi,
+        }
+    }
+
+    fn error_slot(st: &mut CtrlState, kind: ListenerKind) -> &mut Option<String> {
+        match kind {
+            ListenerKind::Tailnet => &mut st.tailnet_error,
+            ListenerKind::Wifi => &mut st.wifi_error,
+        }
+    }
+
+    /// Stop one listener: its socket, and the session IT accepted (never the other's).
+    fn stop_listener(&self, st: &mut CtrlState, kind: ListenerKind) {
+        if let Some(r) = Self::slot(st, kind).take() {
+            r.task.abort();
+            self.server.stop_serving(r.epoch);
+            if kind == ListenerKind::Wifi {
+                self.server.set_lan(None);
+            }
+            log(&format!("{} listener stopped", kind.words()));
+        }
+    }
+
+    fn stop_all(&self, st: &mut CtrlState) {
+        self.stop_listener(st, ListenerKind::Tailnet);
+        self.stop_listener(st, ListenerKind::Wifi);
+        st.tailnet_missing = false;
+    }
+
+    /// THE bind decision, applied (arch §B) to both listeners.
     fn apply_bind_decision(&self, st: &mut CtrlState) {
         let paired = st.link.phone.is_some();
         // The cheap half first: with the link off (or nothing to listen for) the key store is
         // never touched.
         if !net::should_listen(st.link.enabled, paired, st.sheet_open, true) {
-            self.stop_listener(st);
-            st.last_error = None;
+            self.stop_all(st);
+            st.tailnet_error = None;
+            st.wifi_error = None;
             return;
         }
         self.read_key(st);
         let key_readable = !matches!(st.key, KeyState::Unreadable(_));
-        if !net::should_listen(st.link.enabled, paired, st.sheet_open, key_readable) {
-            self.stop_listener(st);
+        let listen = net::should_listen(st.link.enabled, paired, st.sheet_open, key_readable);
+        if !listen {
+            self.stop_all(st);
             return;
         }
         self.ensure_key(st);
         let KeyState::Ready(cert) = st.key.clone() else {
-            self.stop_listener(st);
-            return;
-        };
-        let Some(ip) = (self.opts.addr_source)() else {
-            self.stop_listener(st);
-            st.last_error = Some(
-                "No tailnet address: the phone link listens only on Tailscale. Is Tailscale running?"
-                    .to_string(),
-            );
+            self.stop_all(st);
             return;
         };
         let port = self.opts.port_override.unwrap_or(st.link.port);
-        if let Some(r) = &st.listener {
-            let same_port = self.opts.port_override == Some(0) || r.addr.port() == port;
-            if r.addr.ip() == ip && same_port && r.cert_fp == cert.fingerprint {
+
+        let ts_ip = (self.opts.addr_source)();
+        self.place(st, ListenerKind::Tailnet, ts_ip, port, &cert);
+
+        let wifi_ip = net::should_listen_wifi(listen, Self::current_trusted(st))
+            .then(|| st.network.as_ref().map(|n| IpAddr::V4(n.addr)))
+            .flatten();
+        self.place(st, ListenerKind::Wifi, wifi_ip, port, &cert);
+
+        // No tailnet address: a note while Wi-Fi carries the link, the failure otherwise.
+        st.tailnet_missing = ts_ip.is_none() && st.wifi.is_some();
+        if ts_ip.is_none() && st.wifi.is_none() {
+            st.tailnet_error = Some(
+                "No tailnet address, so the phone link is not listening. Is Tailscale running? (Or trust this network below.)"
+                    .to_string(),
+            );
+        }
+    }
+
+    /// One listener to `ip:port` (or none when `ip` is `None`), reusing it when it already
+    /// listens there with this key.
+    fn place(
+        &self,
+        st: &mut CtrlState,
+        kind: ListenerKind,
+        ip: Option<IpAddr>,
+        port: u16,
+        cert: &LinkCert,
+    ) {
+        *Self::error_slot(st, kind) = None;
+        let Some(ip) = ip else {
+            self.stop_listener(st, kind);
+            return;
+        };
+        if let Some(r) = Self::slot(st, kind).as_ref() {
+            if r.addr.ip() == ip && r.requested_port == port && r.cert_fp == cert.fingerprint {
                 return; // already listening where it should
             }
         }
-        self.stop_listener(st);
+        self.stop_listener(st, kind);
+        match self.bind(ip, port, cert) {
+            Ok((addr, epoch, task)) => {
+                *Self::slot(st, kind) = Some(Running {
+                    addr,
+                    requested_port: port,
+                    cert_fp: cert.fingerprint,
+                    epoch,
+                    task,
+                });
+                if kind == ListenerKind::Wifi {
+                    self.server.set_lan(Some(addr));
+                }
+                log(&format!("{} listener started", kind.words()));
+            }
+            Err(words) => *Self::error_slot(st, kind) = Some(words),
+        }
+    }
 
+    /// Bind `ip:port` and start its accept loop. `Err` in plain words naming the port.
+    fn bind(
+        &self,
+        ip: IpAddr,
+        port: u16,
+        cert: &LinkCert,
+    ) -> Result<(SocketAddr, u64, JoinHandle<()>), String> {
         let std_listener = match std::net::TcpListener::bind(SocketAddr::new(ip, port)) {
             Ok(l) => l,
             Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
-                st.last_error = Some(format!(
+                return Err(format!(
                     "Port {port} is already in use, so the phone link cannot listen. Quit the other program using it."
                 ));
-                return;
             }
-            Err(e) => {
-                st.last_error = Some(format!("The phone link could not listen: {e}"));
-                return;
-            }
+            Err(e) => return Err(format!("The phone link could not listen: {e}")),
         };
         let addr = std_listener
             .local_addr()
             .unwrap_or(SocketAddr::new(ip, port));
-        if let Err(e) = std_listener.set_nonblocking(true) {
-            st.last_error = Some(format!("The phone link could not listen: {e}"));
-            return;
-        }
-        let config = match server_config(&cert, self.server.policy.clone()) {
-            Ok(c) => c,
-            Err(e) => {
-                st.last_error = Some(e.to_string());
-                return;
-            }
-        };
+        std_listener
+            .set_nonblocking(true)
+            .map_err(|e| format!("The phone link could not listen: {e}"))?;
+        let config = server_config(cert, self.server.policy.clone()).map_err(|e| e.to_string())?;
         let listener = {
             let _guard = self.rt.enter();
             tokio::net::TcpListener::from_std(std_listener)
-        };
-        let listener = match listener {
-            Ok(l) => l,
-            Err(e) => {
-                st.last_error = Some(format!("The phone link could not listen: {e}"));
-                return;
-            }
-        };
+        }
+        .map_err(|e| format!("The phone link could not listen: {e}"))?;
         // An `async move` block: the accept loop runs on a tokio worker, never on the (possibly
         // main) thread that applied the bind decision. `sync_commands_do_not_block.rs` cuts the
         // walk at a spawn's async-block argument, and only there.
@@ -674,13 +1114,7 @@ impl Inner {
         let task = self
             .rt
             .spawn(async move { accept_loop(listener, acceptor, shared, epoch).await });
-        st.listener = Some(Running {
-            addr,
-            cert_fp: cert.fingerprint,
-            task,
-        });
-        st.last_error = None;
-        log("listener started");
+        Ok((addr, epoch, task))
     }
 }
 
@@ -705,6 +1139,7 @@ mod tests {
             handshake: Duration::from_secs(5),
             reply_timeout: Duration::from_secs(5),
             write_deadline: Duration::from_secs(5),
+            request_deadline: Duration::from_secs(5),
         }
     }
 
@@ -712,6 +1147,10 @@ mod tests {
         ctrl: LinkController,
         store: Arc<FakeKeyStore>,
         dir: tempfile::TempDir,
+        /// What the tailnet finder returns (default 127.0.0.1).
+        ts: Arc<Mutex<Option<IpAddr>>>,
+        /// What the local-network reader returns (default none).
+        net: Arc<Mutex<Option<LocalNetwork>>>,
     }
 
     fn rig_with(timings: Timings, store: Arc<FakeKeyStore>, dir: tempfile::TempDir) -> Rig {
@@ -742,13 +1181,17 @@ mod tests {
         request_emit: RequestEmit,
         activate: Activate,
     ) -> Rig {
+        let ts = Arc::new(Mutex::new(Some(IpAddr::V4(Ipv4Addr::LOCALHOST))));
+        let net: Arc<Mutex<Option<LocalNetwork>>> = Arc::new(Mutex::new(None));
+        let (ts_src, net_src) = (ts.clone(), net.clone());
         let ctrl = LinkController::new(
             "com.claudesk.app.dev",
             dir.path(),
             store.clone(),
             Handle::current(),
             ControllerOptions {
-                addr_source: Arc::new(|| Some(IpAddr::V4(Ipv4Addr::LOCALHOST))),
+                addr_source: Arc::new(move || *lock(&ts_src)),
+                network_source: Some(Arc::new(move || lock(&net_src).clone())),
                 port_override: Some(0),
                 timings,
                 claudesk_version: "0.0.0-test".into(),
@@ -758,7 +1201,13 @@ mod tests {
             },
             Arc::new(|| {}),
         );
-        Rig { ctrl, store, dir }
+        Rig {
+            ctrl,
+            store,
+            dir,
+            ts,
+            net,
+        }
     }
 
     fn rig(timings: Timings) -> Rig {
@@ -776,8 +1225,12 @@ mod tests {
     /// Connect as `who`. `None` when the server refused the handshake (the client sees EOF
     /// before any byte; TLS 1.3 reports a client-cert refusal only on the first read).
     async fn connect(r: &Rig, who: &LinkCert) -> BufReader<Client> {
+        connect_at(r, who, r.ctrl.listen_addr().expect("listening")).await
+    }
+
+    /// [`connect`] to a given listener (the Wi-Fi one, WP5).
+    async fn connect_at(r: &Rig, who: &LinkCert, addr: SocketAddr) -> BufReader<Client> {
         let server_cert = r.ctrl.server_cert().expect("key ready");
-        let addr = r.ctrl.listen_addr().expect("listening");
         let connector = tokio_rustls::TlsConnector::from(client_config(
             &server_cert,
             ClientAuth::Cert(who),
@@ -912,7 +1365,8 @@ mod tests {
         let t = r.ctrl.pairing_open().expect("ticket");
         assert!(r.ctrl.state().enabled);
         assert!(r.ctrl.listen_addr().is_some());
-        assert_eq!(t.listen_addr, r.ctrl.listen_addr());
+        assert_eq!(t.ts_addr, r.ctrl.listen_addr());
+        assert_eq!(t.lan_addr, None, "no trusted network");
         assert_eq!(*r.store.writes.lock().expect("lock"), vec![0]);
         assert_eq!(t.code.len(), 26);
         // Closing the sheet while unpaired stops the listener.
@@ -990,6 +1444,7 @@ mod tests {
             Handle::current(),
             ControllerOptions {
                 addr_source: Arc::new(|| Some(IpAddr::V4(Ipv4Addr::LOCALHOST))),
+                network_source: Some(Arc::new(|| None)),
                 port_override: Some(port),
                 timings: fast(),
                 claudesk_version: "0.0.0-test".into(),
@@ -1015,6 +1470,7 @@ mod tests {
             Handle::current(),
             ControllerOptions {
                 addr_source: Arc::new(|| None),
+                network_source: Some(Arc::new(|| None)),
                 port_override: Some(0),
                 timings: fast(),
                 claudesk_version: "0.0.0-test".into(),
@@ -1168,7 +1624,7 @@ mod tests {
         let r = rig(fast());
         let qr = super::super::commands::pairing_qr(&r.ctrl).expect("qr");
         let addr = r.ctrl.listen_addr().expect("listening");
-        assert_eq!(qr.address, addr.to_string());
+        assert_eq!(qr.addresses, vec![addr.to_string()]);
         assert!(qr.svg.starts_with("<svg"));
         assert!(qr
             .dev_uri
@@ -1927,6 +2383,7 @@ mod tests {
     /// every line for each secret the flow handled.
     #[tokio::test]
     async fn no_address_fingerprint_code_label_or_name_reaches_the_log() {
+        let _serial = LOG_CAPTURE_SERIAL.lock().await;
         let cap = crate::companion_link::log::capture();
         // Positive control: the capture sees a line logged through the funnel.
         crate::companion_link::log::event("planted-control-line");
@@ -2062,6 +2519,561 @@ mod tests {
                     !line.contains(secret.as_str()),
                     "a secret reached the log: {line}"
                 );
+            }
+        }
+    }
+
+    // ---- WP5: trusted Wi-Fi ---------------------------------------------------------------
+
+    /// The log capture is ONE global sink: two capturing tests running at once would clear each
+    /// other's lines (a guard's drop ends the capture). Each capturing test holds this first.
+    static LOG_CAPTURE_SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    const WIFI_MAC: &str = "02:00:5e:00:53:01"; // locally administered: a placeholder
+
+    /// A "local network" the tests can bind: loopback v4 stands in for the Wi-Fi address while
+    /// the tailnet listener sits on loopback v6, so the two listeners are distinct sockets.
+    fn wifi_net(mac: &str, subnet: &str) -> LocalNetwork {
+        LocalNetwork {
+            iface: "lo0".into(),
+            addr: Ipv4Addr::LOCALHOST,
+            subnet: subnet.into(),
+            id: net::network_id(mac),
+        }
+    }
+
+    /// A paired rig with the tailnet on `::1`, the Mac on an UNTRUSTED network, and no
+    /// connection left open.
+    async fn wifi_rig() -> (Rig, LinkCert, String) {
+        let r = rig(fast());
+        *lock(&r.ts) = Some(IpAddr::V6(std::net::Ipv6Addr::LOCALHOST));
+        let p = phone();
+        drop(pair(&r, &p).await);
+        assert!(wait_for(|| !r.ctrl.state().connected).await);
+        let n = wifi_net(WIFI_MAC, "127.0.0.0/8");
+        *lock(&r.net) = Some(n.clone());
+        r.ctrl.tick();
+        (r, p, n.id)
+    }
+
+    fn stored_networks(r: &Rig) -> Vec<TrustedNetwork> {
+        read_link_file(&link_file_path(r.dir.path()), LinkIdentity::Dev)
+            .0
+            .trusted_networks
+    }
+
+    /// True while the session still answers a ping.
+    async fn alive(c: &mut BufReader<Client>) -> bool {
+        send(c, r#"{"type":"ping"}"#).await;
+        loop {
+            match read(c).await {
+                Read::Msg(v) if v["type"] == "pong" => return true,
+                Read::Msg(_) => continue,
+                Read::Closed | Read::Silent => return false,
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_untrusted_network_binds_no_wifi_listener_and_stores_nothing() {
+        let (r, _p, id) = wifi_rig().await;
+        let st = r.ctrl.state();
+        let n = st.network.expect("the current network is shown");
+        assert_eq!(
+            (n.id.as_str(), n.trusted, n.label.as_str()),
+            (id.as_str(), false, "")
+        );
+        assert_eq!(n.subnet, "127.0.0.0/8");
+        assert!(r.ctrl.listen_addr().is_some(), "tailnet up");
+        assert_eq!(r.ctrl.wifi_addr(), None);
+        assert!(!st.wifi_listening);
+        assert!(
+            stored_networks(&r).is_empty(),
+            "visiting a network writes nothing"
+        );
+    }
+
+    #[tokio::test]
+    async fn trusting_binds_the_wifi_address_and_hello_carries_lan_only_while_it_is_up() {
+        let (r, p, id) = wifi_rig().await;
+        // Before: a tailnet hello has no `lan` key at all.
+        let mut c = connect(&r, &p).await;
+        let hello = next_msg(&mut c).await.expect("hello");
+        assert!(hello.get("lan").is_none(), "{hello}");
+        drop(c);
+
+        assert!(r.ctrl.network_trust(&id, true));
+        let wifi = r.ctrl.wifi_addr().expect("the Wi-Fi listener is up");
+        assert_eq!(wifi.ip(), IpAddr::V4(Ipv4Addr::LOCALHOST));
+        assert!(r.ctrl.state().wifi_listening);
+        let rows = stored_networks(&r);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].trusted && rows[0].gateway_mac_sha256 == id);
+        assert!(!rows[0].subnet.is_empty());
+
+        // A tailnet hello now names the Wi-Fi listener; a Wi-Fi connection works too.
+        let mut c = connect(&r, &p).await;
+        let hello = next_msg(&mut c).await.expect("hello");
+        assert_eq!(hello["lan"], wifi.to_string());
+        drop(c);
+        let mut w = connect_at(&r, &p, wifi).await;
+        assert_eq!(next_msg(&mut w).await.expect("hello")["type"], "hello");
+        drop(w);
+
+        // Untrusted again: no listener, and `lan` is gone from the next hello.
+        assert!(r.ctrl.network_trust(&id, false));
+        assert_eq!(r.ctrl.wifi_addr(), None);
+        let mut c = connect(&r, &p).await;
+        let hello = next_msg(&mut c).await.expect("hello");
+        assert!(hello.get("lan").is_none(), "{hello}");
+    }
+
+    #[tokio::test]
+    async fn untrust_closes_a_wifi_session_at_once_but_never_a_tailnet_one() {
+        let (r, p, id) = wifi_rig().await;
+        assert!(r.ctrl.network_trust(&id, true));
+        let wifi = r.ctrl.wifi_addr().expect("wifi");
+
+        // A session that came in over Wi-Fi ends when the network is untrusted (no tick).
+        let mut w = connect_at(&r, &p, wifi).await;
+        next_msg(&mut w).await.expect("hello");
+        assert!(r.ctrl.state().connected);
+        r.ctrl.network_trust(&id, false);
+        assert!(closed(&mut w).await, "the Wi-Fi session closed");
+
+        // A tailnet session survives the Wi-Fi listener stopping.
+        r.ctrl.network_trust(&id, true);
+        let mut c = connect(&r, &p).await;
+        next_msg(&mut c).await.expect("hello");
+        r.ctrl.network_trust(&id, false);
+        assert!(alive(&mut c).await, "the tailnet session is untouched");
+        assert!(r.ctrl.state().connected);
+    }
+
+    #[tokio::test]
+    async fn a_network_change_drops_the_wifi_listener_and_its_session_and_trust_follows_the_mac() {
+        let (r, p, id) = wifi_rig().await;
+        r.ctrl.network_trust(&id, true);
+        let wifi = r.ctrl.wifi_addr().expect("wifi");
+        let mut w = connect_at(&r, &p, wifi).await;
+        next_msg(&mut w).await.expect("hello");
+
+        // The Mac left the network: listener and session gone on the tick.
+        r.ctrl.tick_observing(None);
+        assert_eq!(r.ctrl.wifi_addr(), None);
+        assert!(closed(&mut w).await);
+        assert!(r.ctrl.state().network.is_none());
+
+        // Another gateway: untrusted, nothing bound.
+        r.ctrl
+            .tick_observing(Some(wifi_net("02:00:5e:00:53:02", "127.0.0.0/8")));
+        assert_eq!(r.ctrl.wifi_addr(), None);
+
+        // The same gateway on a NEW subnet (a hotspot restarted) is still trusted, and its
+        // stored subnet follows.
+        r.ctrl
+            .tick_observing(Some(wifi_net(WIFI_MAC, "127.0.0.0/16")));
+        assert!(
+            r.ctrl.wifi_addr().is_some(),
+            "trust is by the gateway MAC alone"
+        );
+        assert_eq!(stored_networks(&r)[0].subnet, "127.0.0.0/16");
+    }
+
+    #[tokio::test]
+    async fn a_changed_network_drops_the_wifi_listener_before_rebinding() {
+        let (r, p, id) = wifi_rig().await;
+        r.ctrl.network_trust(&id, true);
+        let wifi = r.ctrl.wifi_addr().expect("wifi");
+        let mut w = connect_at(&r, &p, wifi).await;
+        next_msg(&mut w).await.expect("hello");
+        // Same gateway, a different reading (the subnet moved): the old listener and its
+        // session go FIRST, even though the network is still trusted and rebinds at once.
+        r.ctrl
+            .tick_observing(Some(wifi_net(WIFI_MAC, "127.0.0.0/24")));
+        assert!(
+            closed(&mut w).await,
+            "the session on the old listener closed"
+        );
+        assert!(
+            r.ctrl.wifi_addr().is_some(),
+            "and the trusted network rebinds"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_handshake_in_flight_on_the_wifi_listener_never_becomes_a_session_after_untrust() {
+        let (r, p, id) = wifi_rig().await;
+        r.ctrl.network_trust(&id, true);
+        let wifi = r.ctrl.wifi_addr().expect("wifi");
+        let server_cert = r.ctrl.server_cert().expect("key ready");
+        let tcp = tokio::net::TcpStream::connect(wifi).await.expect("tcp");
+        tokio::time::sleep(Duration::from_millis(100)).await; // the accept loop spawns its task
+        r.ctrl.network_trust(&id, false);
+        assert!(
+            r.ctrl.listen_addr().is_some(),
+            "the tailnet listener still serves"
+        );
+        let connector = tokio_rustls::TlsConnector::from(client_config(
+            &server_cert,
+            ClientAuth::Cert(&p),
+            false,
+        ));
+        let name = rustls::pki_types::ServerName::try_from("claudesk.invalid").expect("name");
+        // Positive control: the in-flight handshake completes, so the refusal is the epoch's.
+        let tls = connector
+            .connect(name, tcp)
+            .await
+            .expect("the accepted connection finishes its handshake");
+        let mut c = BufReader::new(tls);
+        assert!(closed(&mut c).await, "no hello: the session never began");
+        assert!(!r.ctrl.state().connected);
+    }
+
+    #[tokio::test]
+    async fn no_tailnet_and_a_trusted_network_listens_on_wifi_alone_with_a_note() {
+        let (r, _p, id) = wifi_rig().await;
+        *lock(&r.ts) = None;
+        r.ctrl.tick();
+        let st = r.ctrl.state();
+        assert!(!st.listening);
+        assert!(st.last_error.expect("an error").contains("Tailscale"));
+
+        r.ctrl.network_trust(&id, true);
+        let st = r.ctrl.state();
+        assert!(st.wifi_listening && st.listening);
+        assert_eq!(r.ctrl.listen_addr(), None);
+        assert!(st.tailnet_missing, "a note");
+        assert_eq!(st.last_error, None, "not a failure");
+
+        // The QR carries `lan=` without `ts=`.
+        let qr = super::super::commands::pairing_qr(&r.ctrl).expect("qr");
+        let uri = qr.dev_uri.expect("dev identity");
+        assert!(uri.contains("&lan=") && !uri.contains("ts="), "{uri}");
+        assert_eq!(
+            qr.addresses,
+            vec![r.ctrl.wifi_addr().expect("wifi").to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_pairing_qr_carries_both_addresses_tailnet_first() {
+        let (r, _p, id) = wifi_rig().await;
+        r.ctrl.network_trust(&id, true);
+        let ts = r.ctrl.listen_addr().expect("ts").to_string();
+        let lan = r.ctrl.wifi_addr().expect("lan").to_string();
+        let qr = super::super::commands::pairing_qr(&r.ctrl).expect("qr");
+        assert_eq!(qr.addresses, vec![ts.clone(), lan.clone()]);
+        let uri = qr.dev_uri.expect("dev identity");
+        assert!(uri.contains(&format!("ts={ts}&lan={lan}&fp=")), "{uri}");
+    }
+
+    #[tokio::test]
+    async fn label_and_forget_store_only_what_the_operator_acted_on() {
+        let (r, _p, id) = wifi_rig().await;
+        let long = format!("  {}  ", "n".repeat(100));
+        assert!(r.ctrl.network_label(&id, &long));
+        let rows = stored_networks(&r);
+        assert_eq!(rows.len(), 1, "labelling stores the current network");
+        assert_eq!(rows[0].label.chars().count(), NETWORK_LABEL_MAX_CHARS);
+        assert!(!rows[0].trusted, "labelled, not trusted");
+        assert_eq!(r.ctrl.wifi_addr(), None);
+
+        // Off this network, it is listed among the others.
+        r.ctrl
+            .tick_observing(Some(wifi_net("02:00:5e:00:53:02", "127.0.0.0/8")));
+        let st = r.ctrl.state();
+        assert_eq!(st.networks.len(), 1);
+        assert_eq!(st.networks[0].id, id);
+        assert!(
+            stored_networks(&r).len() == 1,
+            "the new current network is not stored"
+        );
+
+        assert!(!r.ctrl.network_trust("not-a-known-id", true));
+        assert!(!r.ctrl.network_label("not-a-known-id", "x"));
+        assert!(r.ctrl.network_forget(&id));
+        assert!(stored_networks(&r).is_empty());
+        assert!(r.ctrl.state().networks.is_empty());
+        assert!(!r.ctrl.network_forget(&id), "nothing left to forget");
+    }
+
+    #[tokio::test]
+    async fn the_current_network_is_forgettable_once_stored_and_forgetting_it_untrusts_it() {
+        // WP5 verify-human (operator): the network you are on must be forgettable too, not only
+        // the others; the sheet shows Forget on it exactly when `stored`.
+        let (r, _p, id) = wifi_rig().await;
+        let cur = |r: &Rig| r.ctrl.state().network.expect("current");
+        assert!(!cur(&r).stored, "visiting stores nothing");
+        assert!(r.ctrl.network_trust(&id, true));
+        assert!(cur(&r).stored && cur(&r).trusted);
+        assert!(r.ctrl.wifi_addr().is_some());
+        assert!(r.ctrl.network_forget(&id));
+        let now = cur(&r);
+        assert!(!now.stored && !now.trusted, "forgotten: back to unknown");
+        assert_eq!(r.ctrl.wifi_addr(), None, "and the listener is gone at once");
+        assert!(stored_networks(&r).is_empty());
+        // Named (not trusted) is stored too.
+        assert!(r.ctrl.network_label(&id, "placeholder-home"));
+        assert!(cur(&r).stored && !cur(&r).trusted);
+    }
+
+    #[tokio::test]
+    async fn trust_until_i_leave_listens_stores_nothing_and_ends_when_the_mac_leaves() {
+        // WP5 (operator, 2026-12-21): a Pixel hotspot gets a new MAC every start, so a stored
+        // trust would never match again; "trust until I leave" leaves nothing to forget.
+        let (r, _p, id) = wifi_rig().await;
+        let cur = |r: &Rig| r.ctrl.state().network.expect("current");
+        assert!(r.ctrl.network_trust_until_leave(&id));
+        let n = cur(&r);
+        assert!(n.trusted && n.temporary && !n.stored, "{n:?}");
+        assert!(r.ctrl.wifi_addr().is_some(), "the Wi-Fi listener is up");
+        assert!(
+            stored_networks(&r).is_empty(),
+            "nothing written to link.json"
+        );
+        // The same network re-read with a new subnet: still here, still trusted for now.
+        r.ctrl
+            .tick_observing(Some(wifi_net(WIFI_MAC, "127.0.0.0/16")));
+        assert!(cur(&r).temporary && r.ctrl.wifi_addr().is_some());
+        // The Mac leaves: it ends, and coming back finds the network untrusted.
+        r.ctrl.tick_observing(None);
+        assert_eq!(r.ctrl.wifi_addr(), None);
+        r.ctrl
+            .tick_observing(Some(wifi_net(WIFI_MAC, "127.0.0.0/8")));
+        let back = cur(&r);
+        assert!(!back.trusted && !back.temporary, "{back:?}");
+        assert_eq!(r.ctrl.wifi_addr(), None);
+        // A different network in between ends it too.
+        assert!(r.ctrl.network_trust_until_leave(&id));
+        r.ctrl
+            .tick_observing(Some(wifi_net("02:00:5e:00:53:02", "127.0.0.0/8")));
+        r.ctrl
+            .tick_observing(Some(wifi_net(WIFI_MAC, "127.0.0.0/8")));
+        assert!(!cur(&r).trusted);
+        assert!(stored_networks(&r).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_temporary_trust_ends_on_link_off_or_untrust_and_keep_or_a_name_saves_it() {
+        let (r, _p, id) = wifi_rig().await;
+        let cur = |r: &Rig| r.ctrl.state().network.expect("current");
+        // Link off ends it (the network is re-read on the next enable, untrusted).
+        assert!(r.ctrl.network_trust_until_leave(&id));
+        r.ctrl.set_enabled(false);
+        r.ctrl.set_enabled(true);
+        r.ctrl
+            .tick_observing(Some(wifi_net(WIFI_MAC, "127.0.0.0/8")));
+        assert!(!cur(&r).trusted && !cur(&r).temporary);
+        assert_eq!(r.ctrl.wifi_addr(), None);
+        // Untick ends it early, and stores nothing.
+        assert!(r.ctrl.network_trust_until_leave(&id));
+        assert!(r.ctrl.network_trust(&id, false));
+        assert!(!cur(&r).trusted && !cur(&r).stored);
+        assert_eq!(r.ctrl.wifi_addr(), None);
+        assert!(stored_networks(&r).is_empty(), "unticking stored nothing");
+        // Keep saves it as a normal trusted network.
+        assert!(r.ctrl.network_trust_until_leave(&id));
+        assert!(r.ctrl.network_trust(&id, true));
+        let kept = cur(&r);
+        assert!(kept.trusted && kept.stored && !kept.temporary, "{kept:?}");
+        assert!(stored_networks(&r)[0].trusted);
+        // Already trusted for good: nothing to do "for now".
+        assert!(!r.ctrl.network_trust_until_leave(&id));
+        // A name saves a temporary trust, still trusted.
+        assert!(r.ctrl.network_forget(&id));
+        assert!(r.ctrl.network_trust_until_leave(&id));
+        assert!(r.ctrl.network_label(&id, "placeholder-temp"));
+        let named = cur(&r);
+        assert!(
+            named.trusted && named.stored && !named.temporary,
+            "{named:?}"
+        );
+        assert_eq!(stored_networks(&r)[0].label, "placeholder-temp");
+        // Only the network the Mac is on can be trusted for now.
+        assert!(!r.ctrl.network_trust_until_leave("not-the-current-network"));
+    }
+
+    #[tokio::test]
+    async fn turning_the_link_off_forgets_the_reading_and_binds_nothing() {
+        let (r, _p, id) = wifi_rig().await;
+        r.ctrl.network_trust(&id, true);
+        r.ctrl.set_enabled(false);
+        assert_eq!((r.ctrl.listen_addr(), r.ctrl.wifi_addr()), (None, None));
+        assert!(r.ctrl.state().network.is_none());
+        // While off, the tick does not read the network at all.
+        *lock(&r.net) = Some(wifi_net(WIFI_MAC, "127.0.0.0/8"));
+        r.ctrl.tick();
+        assert!(r.ctrl.state().network.is_none());
+        assert_eq!(r.ctrl.wifi_addr(), None);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn turning_the_link_on_reads_the_network_at_once_not_at_the_next_poll() {
+        // Live-verified at WP5 verify-self: re-enabling logged "network changed" with no tick.
+        // No `tick()` is called here: only the read `set_enabled(true)` schedules can fill it.
+        let r = rig(fast());
+        *lock(&r.net) = Some(wifi_net(WIFI_MAC, "127.0.0.0/8"));
+        r.ctrl.set_enabled(true);
+        assert!(
+            wait_for(|| r.ctrl.state().network.is_some()).await,
+            "the enable itself read the network"
+        );
+        // Opening the sheet from OFF is the same operator action.
+        let r = rig(fast());
+        *lock(&r.net) = Some(wifi_net(WIFI_MAC, "127.0.0.0/8"));
+        r.ctrl.pairing_open().expect("ticket");
+        assert!(wait_for(|| r.ctrl.state().network.is_some()).await);
+    }
+
+    // ---- WP5 ride-alongs: the WP2 MINORs and the WP4 request-deadline MAJOR ----------------
+
+    #[tokio::test]
+    async fn a_listener_is_reused_across_ticks_when_asked_for_the_same_port() {
+        let r = rig(fast());
+        r.ctrl.pairing_open().expect("ticket");
+        let first = r.ctrl.listen_addr().expect("listening");
+        r.ctrl.tick();
+        r.ctrl.tick();
+        assert_eq!(r.ctrl.listen_addr(), Some(first), "same socket, no rebind");
+    }
+
+    #[tokio::test]
+    async fn a_failed_key_write_is_retried_on_an_operator_action_never_on_the_tick() {
+        let r = rig(fast());
+        *lock(&r.store.refuse_write) = Some(-61);
+        let err = r.ctrl.pairing_open().expect_err("no key, no code");
+        assert!(err.contains("could not save a new link key"), "{err}");
+        assert_eq!(r.store.writes.lock().expect("lock").len(), 1);
+        for _ in 0..3 {
+            r.ctrl.tick();
+        }
+        assert_eq!(
+            r.store.writes.lock().expect("lock").len(),
+            1,
+            "the tick retries nothing"
+        );
+        assert!(r.ctrl.state().last_error.expect("shown").contains("-61"));
+        // Try again (an operator action): one more write, which now succeeds.
+        *lock(&r.store.refuse_write) = None;
+        r.ctrl.key_retry();
+        assert_eq!(r.store.writes.lock().expect("lock").len(), 2);
+        assert!(r.ctrl.listen_addr().is_some());
+        assert_eq!(r.ctrl.state().last_error, None);
+        // Opening the sheet is an operator action too.
+        let r = rig(fast());
+        *lock(&r.store.refuse_write) = Some(-61);
+        let _ = r.ctrl.pairing_open();
+        *lock(&r.store.refuse_write) = None;
+        r.ctrl.tick();
+        assert_eq!(r.store.writes.lock().expect("lock").len(), 1);
+        r.ctrl
+            .pairing_open()
+            .expect("ticket after reopening the sheet");
+        assert_eq!(r.store.writes.lock().expect("lock").len(), 2);
+    }
+
+    #[tokio::test]
+    async fn pairing_with_no_listener_opens_no_window_even_if_an_address_appears_later() {
+        let r = rig(fast());
+        *lock(&r.ts) = None;
+        let err = r.ctrl.pairing_open().expect_err("nothing listens");
+        assert!(err.contains("Tailscale"), "{err}");
+        assert!(!r.ctrl.server().policy.pairing_open(), "no window");
+        // The tailnet comes up on the tick: a listener, but still no window (no code was seen).
+        *lock(&r.ts) = Some(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        r.ctrl.tick();
+        assert!(r.ctrl.listen_addr().is_some());
+        assert!(!r.ctrl.server().policy.pairing_open());
+        assert!(r.ctrl.state().pairing.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_request_past_the_overall_deadline_answers_timeout_and_the_next_one_runs() {
+        let mut t = fast();
+        t.request_deadline = Duration::from_millis(300);
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let c2 = calls.clone();
+        // The first `activate` never finishes (a hung main thread); the second answers.
+        let activate: Activate = Arc::new(move || {
+            if c2.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                Box::pin(std::future::pending())
+            } else {
+                Box::pin(async { Ok(()) })
+            }
+        });
+        let r = rig_routed(
+            t,
+            Arc::new(FakeKeyStore::new()),
+            tempfile::tempdir().expect("tempdir"),
+            Arc::new(Vec::new),
+            Arc::new(|_| false),
+            activate,
+        );
+        let p = phone();
+        let mut c = pair(&r, &p).await;
+        send(&mut c, r#"{"type":"activate","req_id":"a1"}"#).await;
+        send(&mut c, r#"{"type":"activate","req_id":"a2"}"#).await;
+        let first = next_result(&mut c).await.expect("a1");
+        assert_eq!(first["req_id"], "a1");
+        assert_eq!(first["ok"], false);
+        assert_eq!(first["error"]["code"], "timeout", "{first}");
+        let second = next_result(&mut c).await.expect("a2");
+        assert_eq!(
+            (second["req_id"].clone(), second["ok"].clone()),
+            ("a2".into(), true.into())
+        );
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn no_lan_address_mac_hash_subnet_or_network_label_reaches_the_log() {
+        let _serial = LOG_CAPTURE_SERIAL.lock().await;
+        let cap = crate::companion_link::log::capture();
+        crate::companion_link::log::event("planted-control-line");
+        assert!(cap
+            .take()
+            .iter()
+            .any(|l| l.contains("planted-control-line")));
+
+        let (r, p, id) = wifi_rig().await;
+        r.ctrl.network_label(&id, "secret-network-label");
+        r.ctrl.network_trust(&id, true);
+        let wifi = r.ctrl.wifi_addr().expect("wifi");
+        let mut c = connect(&r, &p).await;
+        assert_eq!(
+            next_msg(&mut c).await.expect("hello")["lan"],
+            wifi.to_string()
+        );
+        drop(c);
+        let mut w = connect_at(&r, &p, wifi).await;
+        next_msg(&mut w).await.expect("hello");
+        r.ctrl
+            .tick_observing(Some(wifi_net(WIFI_MAC, "127.0.0.0/16")));
+        r.ctrl.network_trust(&id, false);
+        r.ctrl.network_forget(&id);
+
+        let lines = cap.take();
+        assert!(
+            lines.iter().any(|l| l.contains("Wi-Fi listener started"))
+                && lines.iter().any(|l| l.contains("network changed")),
+            "the Wi-Fi flow's own lines were captured: {lines:?}"
+        );
+        let secrets = [
+            WIFI_MAC.to_string(),
+            WIFI_MAC.replace(":0", ":"),
+            id.clone(),
+            id[..16].to_string(),
+            "127.0.0.0/8".to_string(),
+            "127.0.0.0/16".to_string(),
+            "secret-network-label".to_string(),
+            wifi.to_string(),
+            "127.0.0.1".to_string(),
+            "::1".to_string(),
+        ];
+        for line in &lines {
+            for s in &secrets {
+                assert!(!line.contains(s.as_str()), "log line carries {s:?}: {line}");
             }
         }
     }

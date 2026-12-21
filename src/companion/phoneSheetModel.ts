@@ -2,7 +2,7 @@
 // in, and the confirm dialogs it raises. React-free, so the precedence is tested directly.
 
 import type { ConfirmSpec } from "../components/workspace/editor/confirmDialog";
-import type { LinkStateView } from "./linkState";
+import type { LinkStateView, NetworkView } from "./linkState";
 
 /**
  * What the sheet's body shows. Precedence, first match wins:
@@ -32,6 +32,66 @@ export function phoneSheetMode(state: LinkStateView | null): PhoneSheetMode {
   if (!state.enabled) return "off";
   if (state.paired_label !== null) return "paired";
   return "unpaired";
+}
+
+/**
+ * WP5 — the Trusted networks section (arch §G), or `null` when it is absent. It shows only while
+ * the link is on and the key is readable (the `paired` and `unpaired` modes): with the link off,
+ * or the key unreadable, a Trust switch would be a dead control (Core Principle 7).
+ */
+export interface NetworksSection {
+  /** The network the Mac is on now, or `null` ("Not on a local network": no switch). */
+  current: NetworkView | null;
+  /** Every other stored network, each with Trust + Forget. */
+  others: NetworkView[];
+  /** Whether this network carries a listener, in words; `null` when there is no network. */
+  listening: string | null;
+  /** The tailnet is missing while Wi-Fi carries the link: a note, not an error. */
+  tailnetNote: string | null;
+}
+
+export const NOT_ON_A_NETWORK = "Not on a local network";
+export const LISTENING_HERE = "Listening on this network";
+export const NOT_LISTENING_HERE = "Not listening on this network";
+export const TRUSTED_UNTIL_LEAVE = "Trusted until you leave this network";
+export const TAILNET_MISSING_NOTE =
+  "No tailnet address: the phone can reach Claudesk on this network only.";
+
+export function networksSection(
+  state: LinkStateView | null,
+): NetworksSection | null {
+  const mode = phoneSheetMode(state);
+  if (state === null || (mode !== "paired" && mode !== "unpaired")) return null;
+  return {
+    current: state.network,
+    others: state.networks,
+    listening:
+      state.network === null
+        ? null
+        : state.wifi_listening
+          ? LISTENING_HERE
+          : NOT_LISTENING_HERE,
+    tailnetNote: state.tailnet_missing ? TAILNET_MISSING_NOTE : null,
+  };
+}
+
+/** A network's name on the sheet: the operator's label, else its subnet. */
+export function networkName(n: NetworkView): string {
+  return n.label.trim() !== "" ? n.label : n.subnet;
+}
+
+/**
+ * Does a Trust change make the QR on screen stale? A live code carries `lan=` only while the
+ * Wi-Fi listener is up, so trusting or untrusting the CURRENT network while a code shows in the
+ * unpaired sheet asks for a new one (the old code was never scanned). Another network's switch
+ * changes no address, so it never does.
+ */
+export function trustChangeNeedsNewCode(
+  mode: PhoneSheetMode,
+  codeLive: boolean,
+  isCurrent: boolean,
+): boolean {
+  return mode === "unpaired" && codeLive && isCurrent;
 }
 
 /** The label of the phone waiting for Confirm / Cancel, or `null`. */

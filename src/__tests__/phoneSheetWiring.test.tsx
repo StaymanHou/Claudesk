@@ -110,4 +110,61 @@ describe("App opens the Phone sheet", () => {
     // does not close Settings even with no sheet ever opened (a throwaway control, 2026-12-19), so
     // that step would test the harness, not the sheet.
   });
+
+  it("M21 WP5: the backend's live link-state event reaches the sheet's Trusted networks section, and Trust calls the command", async () => {
+    // Close whatever the previous test left open (Settings).
+    await key({ key: "Escape", metaKey: false, shiftKey: false });
+    // The backend pushes a new state (link on, paired, on an untrusted network) on its own
+    // event channel, as `LinkController`'s `emit` does after every change.
+    await act(async () => {
+      await emit("companion-link-state", {
+        enabled: true,
+        paired_label: "placeholder-phone",
+        paired_at: 1,
+        connected: false,
+        listening: true,
+        key_problem: null,
+        key_waiting_for_unlock: false,
+        last_error: null,
+        persist_error: null,
+        reset_reason: null,
+        sheet_open: false,
+        pairing: null,
+        wifi_listening: false,
+        tailnet_missing: false,
+        network: {
+          id: "a".repeat(64),
+          label: "",
+          subnet: "192.0.2.0/24",
+          trusted: false,
+          stored: false,
+          temporary: false,
+        },
+        networks: [],
+      });
+    });
+    await act(async () => {
+      await emit("menu", "app.pairPhone");
+    });
+    const s = await waitFor(sheet, "the sheet from the menu");
+    expect(s.dataset.mode).toBe("paired");
+    const trust = await waitFor(
+      () =>
+        q(
+          '[data-testid="phone-sheet-network-trust"]',
+        ) as HTMLInputElement | null,
+      "the Trusted networks section",
+    );
+    expect(q('[data-testid="phone-sheet-network-trust-temp"]')).not.toBeNull();
+    const before = commands.length;
+    await act(async () => trust.click());
+    await waitFor(
+      () =>
+        commands.slice(before).includes("companion_network_trust")
+          ? true
+          : null,
+      "the Trust command",
+    );
+    await closeSheet();
+  });
 });

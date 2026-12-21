@@ -320,6 +320,8 @@ pub struct FakeKeyStore {
     pub refuse_delete: Mutex<std::collections::BTreeMap<u64, i32>>,
     pub writes: Mutex<Vec<u64>>,
     pub deletes: Mutex<Vec<u64>>,
+    /// When set, every write is refused with this code (after being counted in `writes`).
+    pub refuse_write: Mutex<Option<i32>>,
 }
 
 #[cfg(test)]
@@ -331,6 +333,7 @@ impl FakeKeyStore {
             refuse_delete: Mutex::new(Default::default()),
             writes: Mutex::new(Vec::new()),
             deletes: Mutex::new(Vec::new()),
+            refuse_write: Mutex::new(None),
         }
     }
 
@@ -358,6 +361,9 @@ impl KeyStore for FakeKeyStore {
 
     fn write(&self, generation: u64, blob: &[u8]) -> Result<(), i32> {
         Self::lock(&self.writes).push(generation);
+        if let Some(code) = *Self::lock(&self.refuse_write) {
+            return Err(code);
+        }
         Self::lock(&self.items).insert(generation, blob.to_vec());
         Ok(())
     }

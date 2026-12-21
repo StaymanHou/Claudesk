@@ -2874,6 +2874,53 @@ body,
   color: #f6f6f6;
 }
 
+/* M21 WP5 — the Trusted networks section (`PhoneSheet.tsx`). Same literals as the sheet. */
+.phone-sheet-networks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid #3c3c3c;
+}
+
+.phone-sheet-section-title {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #f6f6f6;
+}
+
+.phone-sheet-network {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.phone-sheet-network-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.phone-sheet-network-kind,
+.phone-sheet-network-name {
+  flex: 1;
+  font-size: 0.8rem;
+  color: #c4c4c4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-sheet-network-label {
+  padding: 4px 6px;
+  font-size: 0.8rem;
+  color: #f6f6f6;
+  background-color: #1e1e1e;
+  border: 1px solid #3c3c3c;
+  border-radius: 4px;
+}
+
 .phone-sheet-error {
   margin: 0;
   font-size: 0.76rem;

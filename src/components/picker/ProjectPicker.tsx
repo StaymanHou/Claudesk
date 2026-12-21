@@ -16,7 +16,7 @@
 // mocked folder stub). The opened workspace is still the WP5 mock workspace until
 // WP7 swaps in a PTY-backed CC session.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -705,6 +705,18 @@ export function ProjectPicker({
   // row's own click path (`handleOpenRecent(path)`, the default intent a click uses). The index is
   // over the visible rows in display order (`pickerHighlight.ts`).
   const [highlight, setHighlight] = useState(0);
+  // THE visible rows, derived ONCE (M21 WP5, the WP4 review MAJOR): the render's list (Mac
+  // ↑/↓/⏎, the rows on screen) and the phone's handle below both read this one value, so the
+  // phone's `enter` can never open a row other than the highlighted one. A `useMemo` keeps the
+  // hook section contiguous (a plain const between hooks makes the React Compiler skip the
+  // component).
+  const rows = useMemo(() => {
+    const ordered = orderPickerRows(
+      recents.filter((r) => matchesFilter(r, filter)),
+      openProjectPaths,
+    );
+    return { ordered, list: [...ordered.available, ...ordered.open] };
+  }, [recents, filter, openProjectPaths]);
   // What the phone's handle needs at request time, refreshed after every render (read through a
   // ref so the handle registers once).
   const pickRef = useRef<{ paths: string[]; open: (path: string) => void }>({
@@ -712,12 +724,8 @@ export function ProjectPicker({
     open: () => {},
   });
   useEffect(() => {
-    const o = orderPickerRows(
-      recents.filter((r) => matchesFilter(r, filter)),
-      openProjectPaths,
-    );
     pickRef.current = {
-      paths: [...o.available, ...o.open].map((r) => r.project_path),
+      paths: rows.list.map((r) => r.project_path),
       open: (path) => void handleOpenRecent(path),
     };
   });
@@ -756,9 +764,8 @@ export function ProjectPicker({
     }
   }
 
-  const visible = recents.filter((r) => matchesFilter(r, filter));
   // M16.5 WP5 (5.7): not-open projects by last CLOSED, then the open ones in their own group.
-  const ordered = orderPickerRows(visible, openProjectPaths);
+  const ordered = rows.ordered;
   const pickerItems: (
     | { kind: "row"; r: RecentProject; isOpen: boolean }
     | { kind: "open-label" }
@@ -771,7 +778,7 @@ export function ProjectPicker({
     ...(ordered.open.length > 0 ? [{ kind: "open-label" as const }] : []),
     ...ordered.open.map((r) => ({ kind: "row" as const, r, isOpen: true })),
   ];
-  const rowList = [...ordered.available, ...ordered.open];
+  const rowList = rows.list;
   const highlighted = rowList[clampHighlight(highlight, rowList.length)];
 
   return (

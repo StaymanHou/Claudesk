@@ -19,7 +19,7 @@
 //! ⚠️ Log lines carry message TYPES and counts only: never an address, a fingerprint, a code, a
 //! phone label or any request text (arch §H).
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -56,6 +56,12 @@ pub struct Timings {
     pub reply_timeout: Duration,
     /// How long one write to the phone may take before the session is dropped.
     pub write_deadline: Duration,
+    /// The OVERALL deadline on one routed request, whoever answers it (WP4 review MAJOR):
+    /// the bridge's `reply_timeout` covers only the webview's answer, while `activate` and
+    /// `focus_workspace`'s window half wait on the main thread. Requests are serial, so without
+    /// this a busy main thread would hold every later phone command. ≥ `reply_timeout` + the
+    /// activation's settles (`window.rs`).
+    pub request_deadline: Duration,
 }
 
 impl Default for Timings {
@@ -68,6 +74,7 @@ impl Default for Timings {
             handshake: Duration::from_secs(10),
             reply_timeout: Duration::from_secs(5),
             write_deadline: Duration::from_secs(10),
+            request_deadline: Duration::from_secs(7),
         }
     }
 }
@@ -110,20 +117,24 @@ pub const REQUEST_QUEUE_CAP: usize = 64;
 
 struct LiveConn {
     id: u64,
+    /// The epoch of the listener that accepted it: stopping THAT listener closes it.
+    epoch: u64,
     tx: mpsc::Sender<OutMsg>,
     close: Option<oneshot::Sender<()>>,
 }
 
-/// The live connection slot and the listener it may come from, under ONE lock.
+/// The live connection slot and the listeners it may come from, under ONE lock.
 ///
-/// ⚠️ `serving` is the epoch of the listener that is up right now (`None` when none is). A
-/// connection carries the epoch of the listener that accepted it, and is installed only while
-/// that epoch is still serving, checked under the same lock [`ServerShared::stop_serving`]
-/// takes. So a handshake still in flight when the link turns off can never become a session
-/// after the stop (WP2 review MAJOR: "off" closed the sockets but not a late session).
+/// ⚠️ `serving` holds the epoch of every listener that is up right now (WP5: the tailnet one
+/// and the trusted-Wi-Fi one). A connection carries the epoch of the listener that accepted it,
+/// and is installed only while that epoch is still serving, checked under the same lock
+/// [`ServerShared::stop_serving`] takes. So a handshake still in flight when its listener stops
+/// can never become a session after the stop (WP2 review MAJOR), and stopping one listener
+/// closes only a session THAT listener accepted (WP5: untrusting a network never drops the
+/// tailnet session).
 #[derive(Default)]
 struct LiveSlot {
-    serving: Option<u64>,
+    serving: HashSet<u64>,
     conn: Option<LiveConn>,
 }
 
@@ -134,6 +145,9 @@ pub struct ServerShared {
     pairing: Mutex<Option<PairingWindow>>,
     hooks: Arc<dyn LinkHooks>,
     live: Mutex<LiveSlot>,
+    /// The trusted-Wi-Fi listener's `host:port` while it is up (`hello.lan`, arch §E delta 12).
+    /// Set by the controller; never logged.
+    lan: Mutex<Option<String>>,
     next_id: AtomicU64,
     claudesk_version: String,
     identity: &'static str,
@@ -157,6 +171,7 @@ impl ServerShared {
             pairing: Mutex::new(None),
             hooks,
             live: Mutex::new(LiveSlot::default()),
+            lan: Mutex::new(None),
             next_id: AtomicU64::new(1),
             claudesk_version,
             identity,
@@ -223,19 +238,31 @@ impl ServerShared {
     /// A listener is starting: its epoch, which every connection it accepts carries.
     pub fn start_serving(&self) -> u64 {
         let epoch = self.next_id.fetch_add(1, Ordering::Relaxed);
-        lock(&self.live).serving = Some(epoch);
+        lock(&self.live).serving.insert(epoch);
         epoch
     }
 
-    /// The listener stopped: no connection it accepted may become (or stay) a session.
-    pub fn stop_serving(&self) {
+    /// `epoch`'s listener stopped: no connection it accepted may become (or stay) a session.
+    /// A session another listener accepted is left alone.
+    pub fn stop_serving(&self, epoch: u64) {
         let mut g = lock(&self.live);
-        g.serving = None;
-        if let Some(mut l) = g.conn.take() {
-            if let Some(c) = l.close.take() {
-                let _ = c.send(());
+        g.serving.remove(&epoch);
+        if g.conn.as_ref().map(|l| l.epoch) == Some(epoch) {
+            if let Some(mut l) = g.conn.take() {
+                if let Some(c) = l.close.take() {
+                    let _ = c.send(());
+                }
             }
         }
+    }
+
+    /// The Wi-Fi listener's address for `hello.lan`, or `None` while it is down.
+    pub fn set_lan(&self, lan: Option<std::net::SocketAddr>) {
+        *lock(&self.lan) = lan.map(|a| a.to_string());
+    }
+
+    fn lan(&self) -> Option<String> {
+        lock(&self.lan).clone()
     }
 
     /// `None` when `epoch`'s listener is no longer serving (the link went off mid-handshake).
@@ -247,11 +274,12 @@ impl ServerShared {
         let (tx, rx) = mpsc::channel(OUTBOUND_CAP);
         let (close_tx, close_rx) = oneshot::channel();
         let mut g = lock(&self.live);
-        if g.serving != Some(epoch) {
+        if !g.serving.contains(&epoch) {
             return None;
         }
         let old = g.conn.replace(LiveConn {
             id,
+            epoch,
             tx,
             close: Some(close_tx),
         });
@@ -549,11 +577,31 @@ enum Step {
     Unpair(serde_json::Value),
 }
 
+const DEADLINE_WORDS: &str = "Claudesk did not finish that in time.";
+
+/// `fut` under the overall request deadline: past it the phone gets `timeout` (its one answer;
+/// the work may still finish on the main thread, and its result is dropped).
+fn within_deadline(fut: RouteFuture, deadline: Duration) -> RouteFuture {
+    Box::pin(async move {
+        match tokio::time::timeout(deadline, fut).await {
+            Ok(r) => r,
+            Err(_) => {
+                log("request answered timeout: the overall deadline passed");
+                Err(ErrorBody {
+                    code: ErrorCode::Timeout,
+                    message: DEADLINE_WORDS.to_string(),
+                })
+            }
+        }
+    })
+}
+
 fn take_line(shared: &ServerShared, line: &[u8]) -> Step {
     match parse_line(line) {
         InMsg::Request { req_id, req } => {
             log(&format!("request: {}", req.kind()));
-            Step::Wait((req_id, shared.hooks.route(req)))
+            let fut = within_deadline(shared.hooks.route(req), shared.timings.request_deadline);
+            Step::Wait((req_id, fut))
         }
         InMsg::Refused {
             req_id,
@@ -585,6 +633,7 @@ async fn authenticated(reader: Reader, mut writer: Writer, shared: Arc<ServerSha
         protocol: PROTOCOL_VERSION,
         claudesk_version: shared.claudesk_version.clone(),
         identity: shared.identity.to_string(),
+        lan: shared.lan(),
     };
     let mut ok = write_within(&mut writer, &hello, t.write_deadline).await;
     for m in shared.hooks.connect_snapshot() {

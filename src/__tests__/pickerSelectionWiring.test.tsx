@@ -264,6 +264,22 @@ describe("the picker model, codified", () => {
     expect(highlightedName()).toBe("alpha");
   });
 
+  it("after a filter, the phone's enter opens exactly the row highlighted on screen (one row list, M21 WP5)", async () => {
+    await mountApp();
+    // "ha" keeps alpha and charlie (the filter matches paths too).
+    await typeFilter("ha");
+    expect(rowNames()).toEqual(["alpha", "charlie"]);
+    expect(await request({ type: "picker", action: "down" })).toEqual({
+      ok: true,
+    });
+    expect(highlightedName()).toBe("charlie");
+    expect(await request({ type: "picker", action: "enter" })).toEqual({
+      ok: true,
+    });
+    await settle();
+    expect(opened()).toEqual(["/tmp/scratch/charlie"]);
+  });
+
   it("the phone's up moves the highlight back up", async () => {
     await mountApp();
     await request({ type: "picker", action: "down" });

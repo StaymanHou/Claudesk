@@ -17,13 +17,39 @@ export interface PairingStateView {
   expires_in_secs: number;
 }
 
+/**
+ * A local network as the sheet shows it (WP5). `id` is the gateway MAC's hash: handed back to
+ * the commands, never shown. No address and no MAC reach the webview.
+ */
+export interface NetworkView {
+  id: string;
+  /** The operator's name for it; `""` = show the subnet. */
+  label: string;
+  /** `a.b.c.d/len`. */
+  subnet: string;
+  trusted: boolean;
+  /** Stored (trusted or named once), so it can be forgotten. Always true for other networks. */
+  stored: boolean;
+  /** Trusted "until I leave": not stored, ends when the Mac leaves this network. */
+  temporary: boolean;
+}
+
 export interface LinkStateView {
   enabled: boolean;
   paired_label: string | null;
   /** Unix seconds. */
   paired_at: number | null;
   connected: boolean;
+  /** Any listener is up (tailnet or trusted Wi-Fi). */
   listening: boolean;
+  /** WP5: the trusted-Wi-Fi listener is up. */
+  wifi_listening: boolean;
+  /** WP5: no tailnet address while Wi-Fi carries the link (a note, not an error). */
+  tailnet_missing: boolean;
+  /** WP5: the network the Mac is on now; `null` = none (or the link is off). */
+  network: NetworkView | null;
+  /** WP5: every other stored network (trusted or labelled once). */
+  networks: NetworkView[];
   /** "Claudesk could not read the link key (…)." — `null` when the key is fine. */
   key_problem: string | null;
   key_waiting_for_unlock: boolean;
@@ -40,8 +66,8 @@ export interface LinkStateView {
 export interface PairingQr {
   svg: string;
   expires_in_secs: number;
-  /** The `host:port` the QR carries, shown under it. */
-  address: string;
+  /** Every `host:port` the QR carries (tailnet first, then trusted Wi-Fi), shown under it. */
+  addresses: string[];
   /** Dev identity only: the URI itself, for the stand-in phone. */
   dev_uri?: string;
 }
@@ -62,6 +88,18 @@ export const companionLink = {
   unpair: () => invoke<LinkStateView>("companion_unpair"),
   keyRetry: () => invoke<LinkStateView>("companion_key_retry"),
   keyReset: () => invoke<LinkStateView>("companion_key_reset"),
+  /** WP5: the Trust switch (no confirm). Rejects for an id no longer known. */
+  networkTrust: (id: string, trusted: boolean) =>
+    invoke<LinkStateView>("companion_network_trust", { id, trusted }),
+  /** WP5: "Trust until I leave" — the current network, nothing stored. */
+  networkTrustUntilLeave: (id: string) =>
+    invoke<LinkStateView>("companion_network_trust_until_leave", { id }),
+  /** WP5: the label field (trimmed and capped at 64 characters in Rust). */
+  networkLabel: (id: string, label: string) =>
+    invoke<LinkStateView>("companion_network_label", { id, label }),
+  /** WP5: Forget (no confirm). */
+  networkForget: (id: string) =>
+    invoke<LinkStateView>("companion_network_forget", { id }),
 };
 
 /**

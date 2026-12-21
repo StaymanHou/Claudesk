@@ -747,6 +747,10 @@ pub fn run() {
             companion_link::commands::companion_unpair,
             companion_link::commands::companion_key_retry,
             companion_link::commands::companion_key_reset,
+            companion_link::commands::companion_network_trust,
+            companion_link::commands::companion_network_trust_until_leave,
+            companion_link::commands::companion_network_label,
+            companion_link::commands::companion_network_forget,
             companion_link::commands::companion_publish,
             companion_link::commands::companion_reply,
             // QoL-WP0: start/stop a per-workspace filesystem watcher. The frontend

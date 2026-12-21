@@ -29,12 +29,16 @@ const base: LinkStateView = {
   reset_reason: null,
   sheet_open: true,
   pairing: null,
+  wifi_listening: false,
+  tailnet_missing: false,
+  network: null,
+  networks: [],
 };
 
 const QR: PairingQr = {
   svg: '<svg xmlns="http://www.w3.org/2000/svg" data-qr="yes"><rect/></svg>',
   expires_in_secs: 120,
-  address: "<tailnet-host>:47824",
+  addresses: ["<tailnet-host>:47824"],
 };
 
 const q = <T extends Element = HTMLElement>(id: string) =>

@@ -63,6 +63,10 @@ pub enum OutMsg {
         protocol: u32,
         claudesk_version: String,
         identity: String,
+        /// The trusted-Wi-Fi listener's `host:port` (arch §E delta 12), present ONLY while it
+        /// is up: absent from the line otherwise, never `null`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        lan: Option<String>,
     },
     Result {
         req_id: Value,
@@ -436,11 +440,22 @@ mod tests {
             protocol: 1,
             claudesk_version: "0.0.0".into(),
             identity: "dev".into(),
+            lan: None,
         };
         let v: Value = serde_json::from_str(hello.to_line().trim()).expect("json");
         assert_eq!(v["type"], "hello");
         assert_eq!(v["identity"], "dev");
         assert_eq!(v["protocol"], 1);
+        // `lan` is ABSENT (not null) while the Wi-Fi listener is down, present while up.
+        assert!(v.as_object().expect("obj").get("lan").is_none(), "{v}");
+        let with_lan = OutMsg::Hello {
+            protocol: 1,
+            claudesk_version: "0.0.0".into(),
+            identity: "dev".into(),
+            lan: Some("192.0.2.10:47824".into()),
+        };
+        let v: Value = serde_json::from_str(with_lan.to_line().trim()).expect("json");
+        assert_eq!(v["lan"], "192.0.2.10:47824");
 
         let err = OutMsg::err(Value::from(7), ErrorCode::PairingDeclined, "no");
         let v: Value = serde_json::from_str(err.to_line().trim()).expect("json");
