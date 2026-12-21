@@ -23,6 +23,7 @@ use super::bridge::{Bridge, RequestEmit, WebReply};
 use super::identity::LinkIdentity;
 use super::log::event as log;
 use super::net::{self, LocalNetwork};
+use super::networks::{self, NetworkView};
 use super::pairing;
 use super::protocol::{ErrorBody, ErrorCode, OutMsg, Request};
 use super::read_side::{status_message, PublishKind, ReadSide, StatusSource};
@@ -30,7 +31,6 @@ use super::server::{accept_loop, LinkHooks, RouteFuture, ServerShared, Timings};
 use super::store::keystore::{ensure_link_key, rotate, EnsuredKey, KeyRead, KeyStore, Unreadable};
 use super::store::{
     link_file_path, read_link_file, write_link_file, LinkFile, PairedPhone, ResetReason,
-    TrustedNetwork,
 };
 use super::tls::{
     fingerprint_hex, parse_fingerprint_hex, server_config, Fingerprint, LinkCert, PinPolicy,
@@ -43,8 +43,6 @@ pub type AddrSource = Arc<dyn Fn() -> Option<IpAddr> + Send + Sync>;
 /// down to its `Command::output` (a closure called through a field is invisible to that guard).
 pub type NetworkSource = Arc<dyn Fn() -> Option<LocalNetwork> + Send + Sync>;
 
-/// The most characters a network's label keeps (the phone label's cap).
-pub const NETWORK_LABEL_MAX_CHARS: usize = 64;
 /// Called after every state change (Phase 3: the `companion-link-state` event).
 pub type Emit = Arc<dyn Fn() + Send + Sync>;
 /// Brings the main window to the front (WP4 `activate`, and `focus_workspace`'s window half) and
@@ -143,8 +141,8 @@ struct CtrlState {
     /// still says `enabled: true`. Cleared only by the next successful write.
     persist_error: Option<String>,
     /// "Trust until I leave" (WP5, operator 2026-12-21): the CURRENT network's id, trusted for
-    /// now WITHOUT a `link.json` row. ⚠️ Never persisted: it ends when the network's id changes
-    /// or the network goes, on link off, on untrust / Keep / a name / Forget, and on restart.
+    /// now WITHOUT a `link.json` row. ⚠️ Never persisted (so it ends on restart), and changed
+    /// ONLY through [`networks::Networks`] (via [`Inner::networks`]), which owns its exits.
     temp_trust: Option<String>,
 }
 
@@ -188,21 +186,6 @@ pub struct LinkStateView {
     pub reset_reason: Option<String>,
     pub sheet_open: bool,
     pub pairing: Option<PairingStateView>,
-}
-
-/// A network as the sheet shows it. `id` is the gateway MAC's hash: an identifier the commands
-/// take back, never shown. ⚠️ Carries no address and no MAC.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct NetworkView {
-    pub id: String,
-    pub label: String,
-    pub subnet: String,
-    pub trusted: bool,
-    /// Stored in `link.json` (the operator trusted or named it once), so it can be forgotten.
-    /// Always true for the other networks; for the current one, false until acted on.
-    pub stored: bool,
-    /// Trusted "until I leave": not stored, ends when the Mac leaves this network.
-    pub temporary: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -429,8 +412,9 @@ impl LinkController {
                 st.sheet_open = false;
                 inner.server.close_pairing();
                 // Not read while off (AC 4): a stale network must never decide a later bind.
+                // No network ends a temporary trust too.
                 st.network = None;
-                st.temp_trust = None;
+                Inner::networks(st).follow_current();
             }
             st.reset_reason = None;
             Self::persist(inner, st);
@@ -540,81 +524,43 @@ impl LinkController {
 
     // --- trusted networks (WP5, arch §B / §G) --------------------------------------------
 
-    /// Trust or untrust a network by `id`. A network is STORED only once the operator acts on
-    /// it: trusting (or labelling) the current one adds it. Untrusting drops the Wi-Fi listener
-    /// and its session at once. `false` for an id that is neither stored nor current.
+    /// Trust or untrust a network by `id` ([`networks::Networks::trust`]). Untrusting drops the
+    /// Wi-Fi listener and its session at once. `false` for an id that is neither stored nor
+    /// current.
     pub fn network_trust(&self, id: &str, trusted: bool) -> bool {
-        let mut known = false;
-        self.change_and_rebind(|inner, st| {
-            let was_temporary = Inner::take_temp_trust(st, id);
-            // Unticking a temporary trust only ends it: nothing was stored, nothing is.
-            if !trusted && was_temporary && !Inner::is_stored(st, id) {
-                known = true;
-                return;
-            }
-            if let Some(row) = Inner::network_row(st, id) {
-                row.trusted = trusted;
-                known = true;
-                Self::persist(inner, st);
-            }
-        });
-        known
+        self.network_action(|n| n.trust(id, trusted))
     }
 
-    /// Name a network (trimmed, at most [`NETWORK_LABEL_MAX_CHARS`] characters; empty = show
-    /// its subnet). Labelling the current network stores it, untrusted.
+    /// Name a network ([`networks::Networks::label`]).
     pub fn network_label(&self, id: &str, label: &str) -> bool {
-        let mut known = false;
-        let label: String = label.trim().chars().take(NETWORK_LABEL_MAX_CHARS).collect();
-        self.change_and_rebind(|inner, st| {
-            // Naming a temporarily trusted network saves it, still trusted.
-            let was_temporary = Inner::take_temp_trust(st, id);
-            if let Some(row) = Inner::network_row(st, id) {
-                row.label = label;
-                if was_temporary {
-                    row.trusted = true;
-                }
-                known = true;
-                Self::persist(inner, st);
-            }
-        });
-        known
+        self.network_action(|n| n.label(id, label))
     }
 
-    /// "Trust until I leave": trust the CURRENT network for now, storing nothing. `false` for an
-    /// id that is not the current network, or one already trusted for good.
+    /// "Trust until I leave" ([`networks::Networks::trust_until_leave`]). `false` for an id that
+    /// is not the current network, or one already trusted for good.
     pub fn network_trust_until_leave(&self, id: &str) -> bool {
-        let mut done = false;
-        self.change_and_rebind(|_, st| {
-            let current = st.network.as_ref().is_some_and(|n| n.id == id);
-            let trusted_for_good = st
-                .link
-                .trusted_networks
-                .iter()
-                .any(|t| t.gateway_mac_sha256 == id && t.trusted);
-            if current && !trusted_for_good {
-                st.temp_trust = Some(id.to_string());
-                done = true;
-            }
-        });
-        done
+        self.network_action(|n| n.trust_until_leave(id))
     }
 
-    /// Forget a stored network (no confirm: one switch brings it back). Forgetting the current
-    /// one untrusts it too. `false` when nothing was stored under `id`.
+    /// Forget a stored network (no confirm: one switch brings it back;
+    /// [`networks::Networks::forget`]). `false` when nothing was stored or trusted under `id`.
     pub fn network_forget(&self, id: &str) -> bool {
+        self.network_action(|n| n.forget(id))
+    }
+
+    /// One operator action on the networks: apply it, save when the stored rows changed, then
+    /// run the bind decision again. Answers whether the id was known.
+    fn network_action(
+        &self,
+        act: impl FnOnce(&mut networks::Networks<'_>) -> networks::Outcome,
+    ) -> bool {
         let mut known = false;
         self.change_and_rebind(|inner, st| {
-            let was_temporary = Inner::take_temp_trust(st, id);
-            let before = st.link.trusted_networks.len();
-            st.link
-                .trusted_networks
-                .retain(|n| n.gateway_mac_sha256 != id);
-            let removed = st.link.trusted_networks.len() != before;
-            if removed {
+            let outcome = act(&mut Inner::networks(st));
+            if outcome.save {
                 Self::persist(inner, st);
             }
-            known = removed || was_temporary;
+            known = outcome.known;
         });
         known
     }
@@ -625,7 +571,7 @@ impl LinkController {
     }
 
     /// The 5 s poll: read the local network (only while the link is on), follow the tailnet
-    /// address, retry a locked keychain, retire an expired code. ⚠️ Spawns `route` / `arp` in
+    /// address, retry a locked keychain, retire an expired code. ⚠️ Spawns `scutil` in
     /// production: run it on a blocking worker (`commands::install`), never on the main thread.
     pub fn tick(&self) {
         let on = lock(&self.inner.st).link.enabled;
@@ -652,13 +598,8 @@ impl LinkController {
                     self.inner.stop_listener(&mut st, ListenerKind::Wifi);
                     log("network changed");
                     st.network = now;
-                    // Leaving the network ends a temporary trust (the same network re-read with
-                    // a new address keeps it).
-                    let still_here = st.network.as_ref().map(|n| &n.id) == st.temp_trust.as_ref();
-                    if !still_here {
-                        st.temp_trust = None;
-                    }
-                    if self.inner.refresh_stored_subnet(&mut st) {
+                    // Leaving the network ends a temporary trust; its stored row takes the subnet.
+                    if Inner::networks(&mut st).follow_current() {
                         Self::persist(&self.inner, &mut st);
                     }
                 }
@@ -672,8 +613,12 @@ impl LinkController {
     }
 
     pub fn state(&self) -> LinkStateView {
-        let st = lock(&self.inner.st);
+        let mut st = lock(&self.inner.st);
         let now = std::time::Instant::now();
+        let (network, networks) = {
+            let n = Inner::networks(&mut st);
+            (n.current_view(), n.other_views())
+        };
         LinkStateView {
             enabled: st.link.enabled,
             paired_label: st.link.phone.as_ref().map(|p| p.label.clone()),
@@ -682,21 +627,8 @@ impl LinkController {
             listening: st.tailnet.is_some() || st.wifi.is_some(),
             wifi_listening: st.wifi.is_some(),
             tailnet_missing: st.tailnet_missing,
-            network: st.network.as_ref().map(|n| Inner::network_view(&st, n)),
-            networks: st
-                .link
-                .trusted_networks
-                .iter()
-                .filter(|t| st.network.as_ref().map(|n| &n.id) != Some(&t.gateway_mac_sha256))
-                .map(|t| NetworkView {
-                    id: t.gateway_mac_sha256.clone(),
-                    label: t.label.clone(),
-                    subnet: t.subnet.clone(),
-                    trusted: t.trusted,
-                    stored: true,
-                    temporary: false,
-                })
-                .collect(),
+            network,
+            networks,
             key_problem: self.inner.key_problem(&st),
             key_waiting_for_unlock: matches!(st.key, KeyState::Unreadable(w) if w.is_waiting_for_unlock()),
             last_error: self.inner.last_error(&st),
@@ -826,7 +758,7 @@ impl Inner {
         };
     }
 
-    /// The local network now. ⚠️ Spawns `route` / `arp` in production: only the poll calls it.
+    /// The local network now. ⚠️ Spawns `scutil` in production: only the poll calls it.
     fn read_network(&self) -> Option<LocalNetwork> {
         match &self.opts.network_source {
             Some(stand_in) => stand_in(),
@@ -874,92 +806,13 @@ impl Inner {
         )
     }
 
-    /// The stored row for `id`, adding the CURRENT network as an untrusted row the first time
-    /// the operator acts on it (AC 13: merely visiting stores nothing). `None` for an id that is
-    /// neither stored nor current.
-    fn network_row<'a>(st: &'a mut CtrlState, id: &str) -> Option<&'a mut TrustedNetwork> {
-        let stored = st
-            .link
-            .trusted_networks
-            .iter()
-            .position(|t| t.gateway_mac_sha256 == id);
-        let at = match stored {
-            Some(i) => i,
-            None => {
-                let current = st.network.as_ref().filter(|n| n.id == id)?;
-                st.link.trusted_networks.push(TrustedNetwork {
-                    gateway_mac_sha256: current.id.clone(),
-                    subnet: current.subnet.clone(),
-                    label: String::new(),
-                    trusted: false,
-                });
-                st.link.trusted_networks.len() - 1
-            }
-        };
-        st.link.trusted_networks.get_mut(at)
-    }
-
-    /// The current network's stored row gets the subnet last seen (shown, never compared).
-    /// `true` when a stored row changed.
-    fn refresh_stored_subnet(&self, st: &mut CtrlState) -> bool {
-        let Some(n) = st.network.clone() else {
-            return false;
-        };
-        match st
-            .link
-            .trusted_networks
-            .iter_mut()
-            .find(|t| t.gateway_mac_sha256 == n.id)
-        {
-            Some(row) if row.subnet != n.subnet => {
-                row.subnet = n.subnet;
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// End `id`'s temporary trust; `true` when it was the one trusted for now.
-    fn take_temp_trust(st: &mut CtrlState, id: &str) -> bool {
-        let was = st.temp_trust.as_deref() == Some(id);
-        if was {
-            st.temp_trust = None;
-        }
-        was
-    }
-
-    fn is_stored(st: &CtrlState, id: &str) -> bool {
-        st.link
-            .trusted_networks
-            .iter()
-            .any(|t| t.gateway_mac_sha256 == id)
-    }
-
-    fn current_trusted(st: &CtrlState) -> bool {
-        st.network.as_ref().is_some_and(|n| {
-            st.temp_trust.as_ref() == Some(&n.id)
-                || st
-                    .link
-                    .trusted_networks
-                    .iter()
-                    .any(|t| t.gateway_mac_sha256 == n.id && t.trusted)
-        })
-    }
-
-    fn network_view(st: &CtrlState, n: &LocalNetwork) -> NetworkView {
-        let temporary = st.temp_trust.as_ref() == Some(&n.id);
-        let row = st
-            .link
-            .trusted_networks
-            .iter()
-            .find(|t| t.gateway_mac_sha256 == n.id);
-        NetworkView {
-            id: n.id.clone(),
-            label: row.map(|r| r.label.clone()).unwrap_or_default(),
-            subnet: n.subnet.clone(),
-            trusted: row.is_some_and(|r| r.trusted) || temporary,
-            stored: row.is_some(),
-            temporary,
+    /// The networks, borrowed from `st` for one operation: the ONE way the stored rows, the
+    /// temporary trust and the current network are read or changed together.
+    fn networks(st: &mut CtrlState) -> networks::Networks<'_> {
+        networks::Networks {
+            rows: &mut st.link.trusted_networks,
+            temporary: &mut st.temp_trust,
+            current: st.network.as_ref(),
         }
     }
 
@@ -1023,7 +876,7 @@ impl Inner {
         let ts_ip = (self.opts.addr_source)();
         self.place(st, ListenerKind::Tailnet, ts_ip, port, &cert);
 
-        let wifi_ip = net::should_listen_wifi(listen, Self::current_trusted(st))
+        let wifi_ip = net::should_listen_wifi(listen, Self::networks(st).is_current_trusted())
             .then(|| st.network.as_ref().map(|n| IpAddr::V4(n.addr)))
             .flatten();
         self.place(st, ListenerKind::Wifi, wifi_ip, port, &cert);
@@ -1121,7 +974,9 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::companion_link::networks::NETWORK_LABEL_MAX_CHARS;
     use crate::companion_link::store::keystore::FakeKeyStore;
+    use crate::companion_link::store::TrustedNetwork;
     use crate::companion_link::tls::test_support::{client_config, ClientAuth};
     use serde_json::Value;
     use std::net::Ipv4Addr;

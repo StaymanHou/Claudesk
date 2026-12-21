@@ -173,8 +173,6 @@ pub fn companion_key_reset(link: State<'_, LinkController>) -> LinkStateView {
     link.state()
 }
 
-/// The webview's latest `workspaces` or `focus` (arch §F). Stores it and forwards it to the
-/// connected phone; nothing waits.
 /// Trust or untrust a network (the sheet's Trust switch; no confirm). Unknown `id` → `Err`.
 #[tauri::command]
 pub fn companion_network_trust(
@@ -223,6 +221,8 @@ fn known_network(known: bool) -> Result<(), String> {
         .ok_or_else(|| "That network is no longer known. Reopen the phone sheet.".to_string())
 }
 
+/// The webview's latest `workspaces` or `focus` (arch §F). Stores it and forwards it to the
+/// connected phone; nothing waits.
 #[tauri::command]
 pub fn companion_publish(
     link: State<'_, LinkController>,
@@ -297,7 +297,7 @@ pub fn install(app: &App) {
         }
     });
 
-    // The poll spawns `route` / `arp` (WP5), so each tick runs on a BLOCKING worker, never on
+    // The poll spawns `scutil` (WP5), so each tick runs on a BLOCKING worker, never on
     // a runtime worker or the main thread.
     let poll = link.clone();
     tauri::async_runtime::spawn(async move {
