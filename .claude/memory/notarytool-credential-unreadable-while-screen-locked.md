@@ -29,3 +29,10 @@ App Store Connect → Business). Retrying does nothing until then, and it cleare
 accepted. On the next check the locked-screen error above appeared separately: two different errors, two different
 fixes, and a pass on one says nothing about the other. Poll `notarytool history` once a minute instead of asking the
 operator to retry by hand.
+
+**It can also be transient with the screen UNLOCKED (v0.12.0 cut, 2026-12-21).** The preflight `history` passed at
+12:49; the `submit` at 13:01 failed with the same "No Keychain password item" while `ioreg` showed no
+`CGSSessionScreenIsLocked` and `security show-keychain-info` showed the login keychain unlocked. A background loop
+polling `notarytool history` once a minute passed on its first try 14 s later, and the submit was Accepted. So: start
+that poll loop at once (in the background, harness-notified) before asking the operator anything; ask about the
+screen only if it is still failing after a few minutes. Still never re-run `store-credentials` on this error.
