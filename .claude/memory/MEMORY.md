@@ -57,6 +57,7 @@
 ## verify-self: what the agent can and cannot observe
 
 - [Stub hides the boundary](verify-self-stub-cannot-cross-subprocess-boundary.md) — A stubbed check passes exactly where it can't reach.
+- [ARP hidden without LN permission](macos-arp-table-hidden-without-local-network-permission.md) — `arp` from the app (or a Python child) sees an EMPTY table; zsh passes on its host's permission. Gateway MAC permission-free: configd `NetworkSignature` via `scutil`.
 - [PTY via ps/screencapture](verify-native-pty-via-ps-screencapture-stderr.md) — When Playwright can't see the WKWebView.
 - [Space membership via SkyLight](read-window-space-membership-via-skylight.md) — Which desktops any window is on, no Space switch; Finder desktop = control; cross-process window tags are a false zero.
 - [Main-thread freeze](verify-main-thread-freeze-via-sample.md) — `sample` during a fire-then-poll invoke, plus a HEAD positive control.

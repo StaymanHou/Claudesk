@@ -792,3 +792,13 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Priority:** low (4 MINOR)
 - **Status:** pending
 - **Pickup shape:** ride along with WP5 where it touches the same code (the pairing window and the poll), else a paydown sweep.
+
+## SURFACE-2026-12-21-ARP-TABLE-FILTERED-WITHOUT-LOCAL-NETWORK-PERMISSION
+- **Source:** feature:verify-self (m21-wp5-trusted-wifi Phase 1)
+- **Target level:** product:arch
+- **Type:** gap
+- **Summary:** macOS hides the ARP table from a process without Local Network permission: `arp -an` lists nothing and `arp -n <gw>` says "no entry". So arch §B's "gateway MAC from routing/ARP data, no permission" is false for the app itself; WP1 and research verified it only from a shell, which inherits its host's permission.
+- **Context:** The dev Claudesk read no network at all. configd's `State:/Network/Service/<PrimaryService>/IPv4` `NetworkSignature` (`IPv4.RouterHardwareAddress=…`) carries the same MAC (hash-equal to `arp` from a shell) and is readable with no permission. WP5 switches to it (F9b).
+- **Suggested action:** At WP5 finalize, correct arch §B's identity-source text and the WBS probe outcome 1.1 / research.md line on `route` + `arp`. WP6.5(b) should also confirm the installed (Developer-ID) build reads the signature with no prompt.
+- **Priority:** medium
+- **Status:** pending

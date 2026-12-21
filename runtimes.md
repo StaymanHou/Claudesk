@@ -1,6 +1,6 @@
 ---
 shape: runtime-registry
-updated: 2026-12-19
+updated: 2026-12-21
 ---
 
 # Runtime Registry
@@ -31,7 +31,14 @@ real chronology.
 
 ## pnpm verify:auto
 
-- **Last:** 73s (2026-12-19, m21-wp4 Phase 3 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Last:** 85s (2026-12-21, m21-wp5 Phase 2 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 81s (2026-12-21, m21-wp5 Phase 2 P2.5 build (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 78s (2026-12-21, m21-wp5 Phase 2 verify-auto after F12 (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 65s (2026-12-21, m21-wp5 Phase 2 build/verify-auto (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 75s (2026-12-21, m21-wp5 Phase 1 verify-codify (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 79s (2026-12-21, m21-wp5 Phase 1 verify-auto after F9b (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 85s (2026-12-21, m21-wp5 Phase 1 build/verify-auto (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 73s (2026-12-19, m21-wp4 Phase 3 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 64s (2026-12-19, m21-wp4 Phase 3 verify-auto (full), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 65s (2026-12-19, m21-wp4 Phase 2 verify-codify (full), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 68s (2026-12-19, m21-wp4 Phase 2 verify-auto re-run after F9b (full), EXIT=0; incremental, timeout kept at the cold-run value)
