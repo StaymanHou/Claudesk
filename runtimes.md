@@ -370,7 +370,8 @@ real chronology.
 
 ## pnpm tauri build
 
-- **Last:** 108s (2026-12-16, /release v0.11.3: cargo clean removed 18099 files / 9.4 GiB + cold build, timed together; Apple-signed + minisign-signed; notarization a separate notarytool round-trip, not counted)
+- **Last:** 154s (2026-12-21, /release v0.12.0: cargo clean removed 149315 files / 66.4 GiB + cold build, timed together; Apple-signed + minisign-signed; notarization a separate 28s notarytool round-trip, not counted; the first submit hit the transient "No Keychain password item" error and passed one minute later)
+- **Prior:** 108s (2026-12-16, /release v0.11.3: cargo clean removed 18099 files / 9.4 GiB + cold build, timed together; Apple-signed + minisign-signed; notarization a separate notarytool round-trip, not counted)
 - **Prior:** 111s (2026-12-15, /release v0.11.2: cargo clean removed 19674 files / 10.4 GiB + cold build, timed together; Apple-signed + minisign-signed; notarization a separate notarytool round-trip, not counted)
 - **Prior:** 110s (2026-12-04, /release v0.11.1: cargo clean removed 4667 files / 1.7 GiB + cold build, timed together; Apple-signed + minisign-signed; notarization a separate notarytool round-trip, not counted; a first cut as v0.12.0 built in 112s after removing 13.4 GiB, then was re-versioned to 0.11.1 before publishing)
 - **Prior:** 165s (2026-12-03, /release v0.11.0: cargo clean removed 165684 files / 64.4 GiB + cold build, timed together; Apple-signed + minisign-signed; notarization a separate notarytool round-trip, not counted; the first submit failed on a locked screen and was retried)
