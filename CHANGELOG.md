@@ -3,6 +3,7 @@
 ## 2026-12-23
 
 - **Product cycle complete:** M21 (companion link) closed after five shipped work packages: a paired phone sees every workspace and drives Claudesk over a pinned mutual-TLS link on the tailnet or a trusted Wi-Fi network, released in v0.12.0; the installed-build acceptance (WP6) was waived by the operator in favour of dogfooding, not passed.
+- **Task closed:** the phone's scroll on the Docs tab now moves the rendered document and never the document list above it, and the exact "nothing to scroll" text the phone relies on is pinned by a test.
 
 ## 2026-12-21
 
