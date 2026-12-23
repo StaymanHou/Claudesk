@@ -1,7 +1,7 @@
 ---
 stage: wbs
 state: complete
-updated: 2026-12-21  # WP5 shipped (0a2bff2); WP6 next; was: WP4 shipped
+updated: 2026-12-23  # WP6 waived by the operator (2026-12-23); was: WP5 shipped
 ---
 
 # WBS — Milestone 21: Companion link (a paired phone controls Claudesk directly)
@@ -114,7 +114,9 @@ updated: 2026-12-21  # WP5 shipped (0a2bff2); WP6 next; was: WP4 shipped
 
 ---
 
-### WP6: Installed-build acceptance with the real phone
+### WP6: Installed-build acceptance with the real phone ⏭ WAIVED 2026-12-23
+⚠️ **WAIVED, not passed (operator: "skip this whole WP. I'll dogfood it and give you feedback").** The boxes below stay open on purpose: none was verified on the installed build, except the link-off half of 6.3 (v0.12.0 with the link never enabled: no TCP listener, no Keychain item, no `link.json`). A phone-link problem found in use is a new task or incident. Record: `state/archive/m21-wp6-installed-acceptance.md`.
+
 **Description:** the roadmap's exit criteria on a release (Keychain, firewall, TCC and the GUI launch differ from `tauri:dev`; a release is a verification prerequisite). The release itself is the operator's `/release` (manual-only).
 **Milestone:** M21
 **Dependencies:** WP5, a release containing WP2–WP5
@@ -126,7 +128,7 @@ updated: 2026-12-21  # WP5 shipped (0a2bff2); WP6 next; was: WP4 shipped
 - [ ] 6.4 **No regressions:** with the link unused, the Bluetooth-HID hotkeys (⌘⇧1–9, ⌘⇧O, ⌘↵, ⌘⇧N) work as before.
 - [ ] 6.5 **What WP1 could not observe** (each held only where it was observable): (a) turn the application firewall **on**, enable the link on the installed build, record whether the "Accept incoming network connections?" prompt appears and that an approval survives the next self-update, then **restore the operator's firewall setting**; (b) the real phone on a trusted Wi-Fi connects to the **Developer-ID-signed** build's Wi-Fi address with no Local Network prompt (WP1 used an ad-hoc spike and a Mac client), AND the installed build reads the network from configd's `NetworkSignature` with no prompt (WP5 verified it on the dev build only); on the phone's hotspot, "Trust until I leave" (a Pixel hotspot changes its MAC every start); (c) a real ⌘⇧M keystroke with text selected in the terminal and in the Prompt editor opens the Phone sheet, not Terminal's "Open man Page" Service.
 - [ ] 6.6 **The real phone pairs (moved from WP3.7, operator 2026-12-19):** once the companion app ships its own M5 WP5 (QR scan + `PairingFlow`; it had no scan at WP3), the real phone scans Claudesk's QR, the operator confirms, and the pinned TLS 1.3 handshake completes on the phone's own stack (Conscrypt/BoringSSL; WP1 proved only OpenSSL 3.6 / 4.1 and LibreSSL 3.3); its tiles + dots match the filmstrip. The dev-build note (`outbox/HANDOFF-to-claudesk-companion-2026-12-19-m21-dev-build-reachable.md`) asks the phone side to pair against the dev build as soon as it can, so this may land before WP6.
-  - **Handshake half ✅ on the dev build (2026-12-21, inbox `2026-12-21-claudesk-companion-m21-dev-pairing-works.md`):** the operator's Pixel 8a (the companion debug app) scanned the dev QR, the operator confirmed, and the pinned TLS 1.3 handshake completed on Android's Conscrypt with a StrongBox P-256 key, both unpinned while pairing and on the link that followed (`result ok`, then `hello` with `lan`, `workspaces`, `focus` on the same connection, no reconnect). **Still open for WP6:** the same on the INSTALLED build (v0.12.0), and the tiles + dots matching the filmstrip (the phone side's own WP6).
+  - **Handshake half ✅ on the dev build (2026-12-21, inbox `2026-12-21-claudesk-companion-m21-dev-pairing-works.md`):** the operator's Pixel 8a (the companion debug app) scanned the dev QR, the operator confirmed, and the pinned TLS 1.3 handshake completed on Android's Conscrypt with a StrongBox P-256 key, both unpinned while pairing and on the link that followed (`result ok`, then `hello` with `lan`, `workspaces`, `focus` on the same connection, no reconnect). **Tiles half ✅ on the dev build (2026-12-21, inbox `2026-12-21-claudesk-companion-m21-tiles-match-and-one-connection.md`):** tiles, order and dot colours match the filmstrip through open, close and reorder, and the commands the phone uses work with Claudesk behind another app. **Never checked on the INSTALLED build** (WP6 waived).
 
 ---
 
