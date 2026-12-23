@@ -1,8 +1,9 @@
 // M21 WP4 — the phone's `scroll {panel: "right"}` on a CM6 or plain right-panel tab (arch §F).
 //
 // The front tab's slot is found by its id (`panel-<kind>-<workspaceId>`); a CM6 surface (Editor,
-// Diff) scrolls its own `scrollDOM` by whole lines of its own line height, anything else (Docs)
-// scrolls its first scrollable element by a nominal line. The Prompt and the right-panel
+// Diff) scrolls its own `scrollDOM` by whole lines of its own line height, Docs scrolls its rendered
+// document (never the list above it), and anything else its first scrollable element, both by a
+// nominal line. The Prompt and the right-panel
 // terminal are scrolled by their owners' handles, not here.
 //
 // ⚠️ A slot with no layout (a background workspace is `display:none`) cannot scroll: setting
@@ -10,7 +11,11 @@
 
 import { EditorView } from "@codemirror/view";
 
-/** What a scroll that moved nothing answers (already at the top/bottom, or nothing overflows). */
+/**
+ * What a scroll that moved nothing answers (already at the top/bottom, or nothing overflows).
+ * ⚠️ The phone matches this EXACT text as the end of the content and stops silently; a reword
+ * needs a message to the claudesk-companion inbox first.
+ */
 export const NOTHING_TO_SCROLL = "Nothing to scroll in that direction.";
 
 /** Pixels per line where no editor says otherwise. */
@@ -34,6 +39,12 @@ export function scrollSlot(slot: Element | null, lines: number): boolean {
   const cm = slot.querySelector(".cm-editor");
   const view = cm ? EditorView.findFromDOM(cm as HTMLElement) : null;
   if (view) return scrollBy(view.scrollDOM, lines * view.defaultLineHeight);
+  // Docs has two scroll boxes and the list comes first. Only the document answers the phone: at its
+  // end, or with no document shown, nothing moves (a flick must not run on into the list).
+  if (slot.querySelector(".docs-panel")) {
+    const doc = slot.querySelector<HTMLElement>(".docs-content");
+    return doc !== null && scrollBy(doc, lines * NOMINAL_LINE_PX);
+  }
   const all = [slot, ...slot.querySelectorAll("*")] as HTMLElement[];
   const scroller = all.find((el) => el.scrollHeight > el.clientHeight + 1);
   if (!scroller) return false;

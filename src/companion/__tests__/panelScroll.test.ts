@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { EditorView } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
-import { scrollBy, scrollSlot } from "../panelScroll";
+import { NOTHING_TO_SCROLL, scrollBy, scrollSlot } from "../panelScroll";
 import "../../test-support/cm6JsdomShims";
 
 // M21 WP4 Phase 2 — the right-panel scroll for the Editor / Diff (CM6) and Docs (plain) tabs, and
@@ -65,7 +65,7 @@ describe("scrollSlot", () => {
     expect(view.scrollDOM.scrollTop).toBe(3 * view.defaultLineHeight);
   });
 
-  it("a plain front tab (Docs) scrolls its first overflowing element", () => {
+  it("a plain front tab scrolls its first overflowing element", () => {
     const slot = document.createElement("div");
     const inner = document.createElement("div");
     slot.appendChild(inner);
@@ -75,10 +75,24 @@ describe("scrollSlot", () => {
     expect(inner.scrollTop).toBeGreaterThan(0);
   });
 
+  it("Docs with no document shown moves nothing: the list is not a fallback", () => {
+    const slot = document.createElement("div");
+    slot.innerHTML =
+      '<div class="docs-panel"><ul class="docs-list"></ul></div>';
+    const list = slot.querySelector<HTMLElement>(".docs-list")!;
+    box(list, 100, 900);
+    expect(scrollSlot(slot, 2)).toBe(false);
+    expect(list.scrollTop).toBe(0);
+  });
+
   it("nothing to scroll, or no slot, is false (the caller answers surface_absent)", () => {
     const slot = document.createElement("div");
     box(slot, 100, 100);
     expect(scrollSlot(slot, 2)).toBe(false);
     expect(scrollSlot(null, 2)).toBe(false);
+  });
+
+  it("the refusal text is EXACTLY what the phone matches (a reword must be told to the companion)", () => {
+    expect(NOTHING_TO_SCROLL).toBe("Nothing to scroll in that direction.");
   });
 });

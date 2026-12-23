@@ -26,6 +26,8 @@ import {
   resetCompanionStoreForTests,
 } from "../companionStore";
 import "../../test-support/cm6JsdomShims";
+import { NOTHING_TO_SCROLL } from "../panelScroll";
+import type { DocEntry } from "../../components/workspace/docsOrder";
 import type {
   TerminalScrollResult,
   XtermPaneHandle,
@@ -40,8 +42,10 @@ import type {
 // The workspace's own handle (Workspace.tsx) is a stand-in here: it is driven for real in
 // `linkBridgeWiring.test.tsx` and `linkBridgeTerminalLive.test.tsx`.
 
+// Off by default; the Docs tests turn it on (the Docs tab exists only under the gate).
+const gate = vi.hoisted(() => ({ on: false }));
 vi.mock("../../state/useWorkflowFeaturesEnabled", () => ({
-  useWorkflowFeaturesEnabled: () => false,
+  useWorkflowFeaturesEnabled: () => gate.on,
 }));
 
 // The second terminal is stubbed (xterm cannot run in jsdom): its handle answers `scroll` with what
@@ -76,6 +80,15 @@ const SEED = "first thought";
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
+const DOCS: DocEntry[] = [
+  {
+    rel_path: "workflow-system/product/vision.md",
+    kind: "vision",
+    file_name: "vision.md",
+    mtime_ms: 1,
+  },
+];
+const docs = { list: [] as DocEntry[] };
 const injects: { sessionId: string; data: string; purpose: string }[] = [];
 
 async function settle(ms = 30) {
@@ -109,10 +122,13 @@ async function mount({
           return null;
         case "fs_tree":
         case "fs_index":
-        case "docs_list":
         case "git_changed_files":
         case "git_recent_commits":
           return [];
+        case "docs_list":
+          return docs.list;
+        case "docs_read":
+          return "# A long document";
         case "git_file_statuses":
           return {};
         default:
@@ -171,6 +187,8 @@ afterEach(async () => {
   host = null;
   resetHostSubstrateStoreForTests();
   resetCompanionTargetsForTests();
+  gate.on = false;
+  docs.list = [];
   clearDraft(PATH);
   localStorage.removeItem(PROMPT_DICTATED_WRAP_KEY);
   clearMocks();
@@ -442,5 +460,71 @@ describe("scroll right on the right-panel TERMINAL", () => {
     expect(res.error?.code).toBe("surface_absent");
     expect(res.error?.message).toMatch(words);
     expect(injects).toEqual([]);
+  });
+});
+
+describe("scroll right on the DOCS tab", () => {
+  /** A layout box jsdom does not compute, with a browser's clamp on `scrollTop`. */
+  function box(el: HTMLElement, client: number, content: number) {
+    let top = 0;
+    Object.defineProperties(el, {
+      clientHeight: { configurable: true, value: client },
+      scrollHeight: { configurable: true, value: content },
+      scrollTop: {
+        configurable: true,
+        get: () => top,
+        set: (v: number) => {
+          top = Math.max(0, Math.min(content - client, v));
+        },
+      },
+    });
+  }
+
+  const scroll = (lines: number) =>
+    ask({ type: "scroll", workspace_id: ID, panel: "right", lines });
+  const el = (testid: string) =>
+    host!.querySelector<HTMLElement>(`[data-testid="${testid}"]`);
+
+  async function mountDocs() {
+    gate.on = true;
+    await mount({ visible: true, center: true });
+    for (let i = 0; i < 100 && !el("docs-list"); i++) await settle(20);
+    await settle();
+    expect(
+      el("panel-tab-docs")?.getAttribute("aria-selected"),
+      "positive control: Docs is the front tab",
+    ).toBe("true");
+    const list = el("docs-list")!;
+    box(list, 176, 900); // longer than its strip, and first in the DOM
+    return list;
+  }
+
+  it("moves the document, and at its end refuses with the exact text; the list never moves", async () => {
+    docs.list = DOCS;
+    const list = await mountDocs();
+    const content = el("docs-content")!;
+    expect(content, "a document is shown").not.toBeNull();
+    box(content, 400, 1000);
+
+    expect(await scroll(20)).toEqual({ ok: true });
+    expect(content.scrollTop).toBeGreaterThan(0);
+    expect(await scroll(500)).toEqual({ ok: true });
+    expect(content.scrollTop).toBe(600);
+
+    const end = await scroll(20);
+    expect(end.ok).toBe(false);
+    expect(end.error).toEqual({
+      code: "surface_absent",
+      message: NOTHING_TO_SCROLL,
+    });
+    expect(list.scrollTop).toBe(0);
+  });
+
+  it("a document that fits is refused too, and the list still does not move", async () => {
+    docs.list = DOCS;
+    const list = await mountDocs();
+    box(el("docs-content")!, 400, 400);
+    expect((await scroll(5)).error?.message).toBe(NOTHING_TO_SCROLL);
+    expect(list.scrollTop).toBe(0);
   });
 });
