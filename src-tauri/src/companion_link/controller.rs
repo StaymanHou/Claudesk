@@ -1741,6 +1741,27 @@ mod tests {
         assert_eq!(rt.activations.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
+    /// The phone sends this right after a prompt, with another app in front.
+    #[tokio::test]
+    async fn show_docs_is_routed_to_the_webview_and_never_activates_the_window() {
+        let mut rt = routed(fast());
+        let mut c = pair(&rt.r, &phone()).await;
+        send(
+            &mut c,
+            r#"{"type":"run_command","req_id":"p-10","workspace_id":"ws-2","command":"show_docs"}"#,
+        )
+        .await;
+        let asked = next_asked(&mut rt).await;
+        assert_eq!(
+            serde_json::to_value(&asked.request).expect("json"),
+            serde_json::json!({"type":"run_command","workspace_id":"ws-2","command":"show_docs"}),
+        );
+        assert!(rt.r.ctrl.reply(asked.req_id, web_ok()));
+        let res = next_result(&mut c).await.expect("result");
+        assert_eq!(res["ok"], true);
+        assert_eq!(rt.activations.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
     #[tokio::test]
     async fn a_webview_refusal_reaches_the_phone_with_its_code_and_words() {
         let mut rt = routed(fast());

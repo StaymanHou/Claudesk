@@ -18,7 +18,11 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { useTauriListen } from "../useTauriListen";
-import { focusRecordFor, noteFocus } from "./companionStore";
+import {
+  focusRecordFor,
+  noteFocus,
+  type CompanionCommand,
+} from "./companionStore";
 import {
   appTargets,
   panelTargetsFor,
@@ -40,7 +44,7 @@ export type LinkRequest =
   | {
       type: "run_command";
       workspace_id: string;
-      command: "clear" | "session_restore";
+      command: CompanionCommand;
     }
   | {
       type: "scroll";
@@ -136,6 +140,7 @@ export async function answerRequest(req: LinkRequest): Promise<LinkReply> {
         return OK;
       }
       case "run_command":
+        if (req.command === "show_docs") break; // the right half's, below
         return fromRefusal(await ws.runCommand(req.command));
       case "keys":
         // Where the keys land is the workspace's FOCUS RECORD, never `document.activeElement`
@@ -167,6 +172,10 @@ export async function answerRequest(req: LinkRequest): Promise<LinkReply> {
       }
       case "keys":
         return fromRefusal(panel.promptKeys(req.keys));
+      case "run_command":
+        // Only `show_docs` gets here. Like ⌘⇧K it leaves the focus record alone, and it neither
+        // promotes the workspace nor activates the window: another app may be in front.
+        return fromRefusal(panel.showDocs());
       case "send_prompt":
         return fromRefusal(await panel.sendPrompt());
       case "scroll":

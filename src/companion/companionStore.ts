@@ -2,9 +2,10 @@
 //
 // Two facts per workspace id, both written BY the workspace (the only place they are known):
 //
-// - `commands`: the subset of `clear` / `session_restore` its header shows RIGHT NOW. Written by
-//   `Workspace.tsx` from the very booleans that decide whether those buttons render
-//   (`showClearButton`, `showSkillButtons`), so the phone's keys and the header cannot disagree.
+// - `commands`: the subset of `clear` / `session_restore` / `show_docs` it offers RIGHT NOW.
+//   Written by `Workspace.tsx` from the very booleans that decide whether the two header buttons
+//   and the Docs tab render (`showClearButton`, `showSkillButtons`, the workflow funnel), so the
+//   phone's keys and the Mac cannot disagree.
 //   ⚠️ Never recomputed elsewhere: the restore button depends on four per-workspace inputs (the
 //   gate, the profile, the host substrate, the agent), only the workspace holds them.
 // - the FOCUS RECORD (`record`, "terminal" | "prompt", default "terminal"): where keys for this
@@ -18,7 +19,7 @@
 // A workspace's entry is dropped when it closes (Workspace unmounts; all workspaces otherwise stay
 // mounted). A tiny external store: the app-level publisher subscribes; React reads nothing here.
 
-export type CompanionCommand = "clear" | "session_restore";
+export type CompanionCommand = "clear" | "session_restore" | "show_docs";
 export type FocusRecord = "terminal" | "prompt";
 export type FocusSurface = FocusRecord | "other";
 
@@ -46,14 +47,16 @@ function entry(id: string): Entry {
   return e;
 }
 
-/** The phone-facing command list from the header's own two render decisions. Pure. */
+/** The phone-facing command list from the workspace's own render decisions. Pure. */
 export function companionCommands(shown: {
   clear: boolean;
   restore: boolean;
+  docs: boolean;
 }): CompanionCommand[] {
   const out: CompanionCommand[] = [];
   if (shown.clear) out.push("clear");
   if (shown.restore) out.push("session_restore");
+  if (shown.docs) out.push("show_docs");
   return out;
 }
 

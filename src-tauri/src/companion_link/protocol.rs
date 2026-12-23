@@ -149,6 +149,8 @@ pub enum KeyEntry {
 pub enum RunCommandName {
     Clear,
     SessionRestore,
+    /// Front the workspace's Docs tab (what ⌘⇧K does there). Never activates the window.
+    ShowDocs,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -336,6 +338,7 @@ pub fn parse_line(line: &[u8]) -> InMsg {
                     let command = match obj.get("command").and_then(Value::as_str) {
                         Some("clear") => RunCommandName::Clear,
                         Some("session_restore") => RunCommandName::SessionRestore,
+                        Some("show_docs") => RunCommandName::ShowDocs,
                         _ => return bad(req_id),
                     };
                     Request::RunCommand {

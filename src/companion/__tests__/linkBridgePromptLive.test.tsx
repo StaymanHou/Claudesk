@@ -346,6 +346,54 @@ describe("send_prompt", () => {
   });
 });
 
+describe("run_command show_docs", () => {
+  const show = () =>
+    ask({ type: "run_command", workspace_id: ID, command: "show_docs" });
+  const front = () =>
+    host!
+      .querySelector('[role="tab"][aria-selected="true"]')
+      ?.getAttribute("data-testid");
+  const pick = async (tab: string) => {
+    await act(async () =>
+      host!
+        .querySelector<HTMLElement>(`[data-testid="panel-tab-${tab}"]`)!
+        .click(),
+    );
+    expect(front(), "positive control: another tab is in front").toBe(
+      `panel-tab-${tab}`,
+    );
+  };
+
+  it.each([
+    ["the center stage", true],
+    ["a BACKGROUND workspace", false],
+  ])(
+    "on %s: fronts Docs, selects and never toggles, record unchanged",
+    async (_w, on) => {
+      gate.on = true;
+      await mount({ visible: on, center: on });
+      await pick("prompt");
+      noteFocus(ID, "prompt");
+      expect(await show()).toEqual({ ok: true });
+      expect(front()).toBe("panel-tab-docs");
+      expect(await show()).toEqual({ ok: true });
+      expect(front(), "a second one keeps it in front").toBe("panel-tab-docs");
+      expect(focusRecordFor(ID)).toBe("prompt");
+      expect(injects, "shows a tab, sends nothing").toEqual([]);
+    },
+  );
+
+  it("with workflow features off there is no Docs tab: surface_absent, and the front tab stays", async () => {
+    await mount({ visible: true, center: true });
+    await pick("prompt");
+    const res = await show();
+    expect(res.ok).toBe(false);
+    expect(res.error?.code).toBe("surface_absent");
+    expect(res.error?.message).toMatch(/no Docs tab/);
+    expect(front()).toBe("panel-tab-prompt");
+  });
+});
+
 describe("scroll right", () => {
   it("a background workspace's right panel cannot scroll, and says so", async () => {
     await mount({ visible: false, center: false });

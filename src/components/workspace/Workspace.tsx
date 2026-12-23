@@ -984,14 +984,19 @@ export function Workspace({
     };
   }, [visible, workspaceId]);
 
-  // M21 WP3 — tell the companion link which header commands exist here, from the SAME two
-  // booleans that render the clear / restore buttons above (never a copy of their conditions).
+  // M21 WP3 — tell the companion link which commands exist here, from the SAME booleans that
+  // render the clear / restore buttons above and gate the Docs tab (never a copy of their
+  // conditions; `RightPanelHost` renders the tab from this same funnel and inputs).
   useEffect(() => {
     setWorkspaceCommands(
       workspaceId,
-      companionCommands({ clear: clearShown, restore: skillRowShown }),
+      companionCommands({
+        clear: clearShown,
+        restore: skillRowShown,
+        docs: workflowFeaturesEnabled,
+      }),
     );
-  }, [workspaceId, clearShown, skillRowShown]);
+  }, [workspaceId, clearShown, skillRowShown, workflowFeaturesEnabled]);
   // ...and forget this workspace when it closes (workspaces otherwise stay mounted).
   useEffect(() => () => dropWorkspace(workspaceId), [workspaceId]);
 

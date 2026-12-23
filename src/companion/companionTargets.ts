@@ -16,6 +16,9 @@
 import type { CompanionCommand } from "./companionStore";
 import type { KeyEntry } from "./linkBridge";
 
+/** The commands with a header button; `show_docs` is the right panel's (`PanelTargets`). */
+export type HeaderCommand = Exclude<CompanionCommand, "show_docs">;
+
 /** What a refused handle says, in plain words for the phone. */
 export interface Refusal {
   code: "surface_absent" | "internal";
@@ -30,7 +33,7 @@ export interface WorkspaceTargets {
    * Run a header command through the button's own path. Resolves `null` once the command was
    * sent, or a refusal (the button is not shown here, or the session refused the injection).
    */
-  runCommand(command: CompanionCommand): Promise<Refusal | null>;
+  runCommand(command: HeaderCommand): Promise<Refusal | null>;
   /** `keys` whose focus record is the terminal: the VT bytes into the CC session (WP4 Phase 2). */
   terminalKeys(keys: readonly KeyEntry[]): Promise<Refusal | null>;
   /**
@@ -54,6 +57,8 @@ export interface PanelTargets {
   sendPrompt(): Promise<Refusal | null>;
   /** Front the Prompt tab and focus its editor: what ⌘⇧O does. */
   frontPrompt(): void;
+  /** Front the Docs tab: what ⌘⇧K does. Refused while this workspace has no Docs tab. */
+  showDocs(): Refusal | null;
   /** Scroll the front right-panel tab by `lines`. */
   scrollRight(lines: number): Refusal | null;
 }

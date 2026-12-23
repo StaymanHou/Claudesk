@@ -60,6 +60,7 @@ import {
 import { NOTHING_TO_SCROLL, scrollSlot } from "../../companion/panelScroll";
 import type { PromptCompanionHandle } from "./prompt/PromptPanel";
 import {
+  availablePanels,
   panelForChord,
   defaultPanel,
   reconcilePanel,
@@ -693,6 +694,22 @@ export function RightPanelHost({
         return why === null ? null : { code: "surface_absent", message: why };
       },
       frontPrompt: () => showPanel("prompt"),
+      showDocs: () => {
+        // `selectPanel`'s own availability question, asked first so a refusal is spoken: a
+        // no-op select would otherwise answer ok with nothing shown.
+        if (
+          !availablePanels(
+            workflowFeaturesEnabledRef.current,
+            surfacesRef.current,
+          ).includes("docs")
+        )
+          return {
+            code: "surface_absent",
+            message: "This workspace has no Docs tab right now.",
+          };
+        showPanel("docs");
+        return null;
+      },
       scrollRight: (lines) => {
         const off: Refusal = {
           code: "surface_absent",

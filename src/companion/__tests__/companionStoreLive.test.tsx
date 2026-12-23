@@ -44,7 +44,10 @@ afterEach(async () => {
   resetCompanionStoreForTests();
 });
 
-/** The commands the header actually shows, read from the DOM. */
+/**
+ * The commands the header actually shows, read from the DOM. `show_docs` has no header button and
+ * the right half is stubbed here: `docsTabMatchesCommands.test.tsx` holds it against the real tab.
+ */
 function rendered(el: Element): string[] {
   const out: string[] = [];
   if (el.querySelector(`[data-testid="${CLEAR_TESTID}"]`)) out.push("clear");
@@ -70,7 +73,9 @@ describe("a workspace reports its header commands", () => {
       shown,
       "positive control: the expected number rendered",
     ).toHaveLength(n);
-    expect(commandsFor(MOUNTED_ID)).toEqual(shown);
+    expect(commandsFor(MOUNTED_ID).filter((c) => c !== "show_docs")).toEqual(
+      shown,
+    );
   });
 
   it("drops the workspace when it closes", async () => {
