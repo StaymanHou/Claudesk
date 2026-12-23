@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23
+
+- **Product cycle complete:** M21 (companion link) closed after five shipped work packages: a paired phone sees every workspace and drives Claudesk over a pinned mutual-TLS link on the tailnet or a trusted Wi-Fi network, released in v0.12.0; the installed-build acceptance (WP6) was waived by the operator in favour of dogfooding, not passed.
+
 ## 2026-12-21
 
 - **Feature shipped:** M21 WP5 trusted Wi-Fi — the phone link also listens on the Mac's local network, only while the operator trusts it (identity = the gateway MAC, read from configd because macOS hides the ARP table from the app), with `hello.lan` / `lan=`, the Phone sheet's Trusted networks section, and "Trust until I leave" for a hotspot whose MAC changes every start.

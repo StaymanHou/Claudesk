@@ -1,14 +1,14 @@
 ---
 stage: roadmap
 state: complete
-updated: 2026-12-21  # M21 WP5 shipped; was: M21 WP4 shipped
+updated: 2026-12-23  # M21 closed (product-finalize): Shipped row, entry archived; was: M21 WP5 shipped
 ---
 
 # Roadmap
 
 Claudesk grows in increments you can dogfood, and each one is usable on its own. **Every milestone
-through M18 has shipped** (M1–M18, both Group F asks, and the features inserted after them); M19 is
-next. This file holds three things: a one-line index of what shipped, the rulings that still bind
+through M21 has shipped** (M1–M21, both Group F asks, and the features inserted after them); none is
+scheduled next. This file holds three things: a one-line index of what shipped, the rulings that still bind
 future work, and what comes next.
 
 ⚠️ **The full milestone and revision text (1,202 lines) is archived VERBATIM at
@@ -57,7 +57,8 @@ record is `arch/<subsystem>.md`** (indexed by `arch.md`). Where the two disagree
 | M17 | Remote workspaces (one SSH host first) | 2026-11-17 | A workspace whose CC runs on another Mac over SSH + tmux: one ControlMaster per host, the hook over the link with `(origin, cwd)` routing, lifecycle R-1–R-4 (reconnect, Detach, dialogs, the remote two-signal rule), OUT rows absent through one `workspaceSurfaces` funnel, remote Docs with an on-screen-only poller. Released in `v0.9.0` and accepted on the installed build against the mini. Known gap: remote Recycle never respawns CC (backlogged); drop / quit / live dev+prod waived on the installed build (dev-build basis). Entry: `archive/milestone-17-remote-workspaces/roadmap-entry.md` |
 | M18 | Remote workflow substrate | 2026-11-20 | The workflow system per remote host account: the host as `workflow_applicable`'s third input (unknown fails closed; a skill-less host shows the absent-host note), Settings → Remote hosts (state + drift vs GitHub), in-app Install / Update / Uninstall over the master with provenance on the host behind a remote refuse-guard (a Developer host is offered nothing), plus remote Recycle, the bypass-dialog withhold + `claude` PATH fallback, and remote copy to the Mac clipboard (OSC 52). ⚠️ Released AFTER the milestone: the installed-build acceptance goes with the release (operator, 2026-11-20). Entry archived to `archive/milestone-18-remote-workflow-substrate/roadmap-entry.md` |
 | M19 | A second agent CLI, basic tier (`agy`) | 2026-12-03 | A per-project agent line on the picker row (`claude` / `agy`, shown when `agy` is available); a parameterized spawn (no second `CcSession`), resume by the exact `last_conversations.json` key (never `--continue`); `agy` workspaces get the core shell only, with every CC/workflow surface absent through `agent_caps` and the funnel's fourth input; a status dot from `agy`'s official hooks (a named `hooks.json` entry, root-conversation filter, agy arm first). Released in `v0.11.0` |
-| M20 | New-project settings at first open | 2026-12-04 | Open Folder… on an UNLISTED folder shows a settings sheet (agent, profile, model, drive mode; Cancel / Open, Enter = the defaults) before the first spawn, its lines derived from the picker row's own funnels; one atomic insert-only write (`add_project(path, initial)`, `check_agent_invariants`), so a listed folder is never reset; the drive-mode line is arm 4's third OFF-guard subject (6 arms / 12 subjects). Not yet released |
+| M20 | New-project settings at first open | 2026-12-04 | Open Folder… on an UNLISTED folder shows a settings sheet (agent, profile, model, drive mode; Cancel / Open, Enter = the defaults) before the first spawn, its lines derived from the picker row's own funnels; one atomic insert-only write (`add_project(path, initial)`, `check_agent_invariants`), so a listed folder is never reset; the drive-mode line is arm 4's third OFF-guard subject (6 arms / 12 subjects). Released in `v0.11.1` |
+| M21 | Companion link (a paired phone) | 2026-12-23 | The operator's phone sees every workspace's name + dot and drives Claudesk over a pinned mutual-TLS 1.3 link Claudesk owns: QR pairing from the Phone sheet (⌘⇧M), a tailnet listener plus one on trusted Wi-Fi only, OFF by default with no socket bound; every command acts through the function its Mac control calls, with Claudesk behind another app or the Mac locked. Released in `v0.12.0`. ⚠️ Installed-build acceptance (WP6) WAIVED to dogfooding |
 
 **Carried forward from shipped work. These are not complete, so read them before reading any `[x]` as "done":**
 - ⚠️ **M15's live half: firing IS observed on an installed build** (`v0.7.1`, four fires on
@@ -72,6 +73,7 @@ record is `arch/<subsystem>.md`** (indexed by `arch.md`). Where the two disagree
 - ⚠️ **F-b has two checks deferred to the release gate:** an installed-`.app` profile spawn with its
   status dot, and whether `trash::delete` needs a Finder Automation grant.
 - ⚠️ **M16 has two checks deferred, NOT passed:** hardened runtime for the media transport and player (a notarized release build; deferred to `/release`), and the operator's `scripture-reading` dogfood review pass (AC-21, deferred 2026-10-20). The installed-origin tier passed on a debug bundle only.
+- ⚠️ **M21's installed-build acceptance was WAIVED, NOT passed** (operator, 2026-12-23): the Keychain across relaunch / self-update, the firewall prompt, the Developer-ID build's Local Network behaviour, a real ⌘⇧M with text selected, and the real phone on the installed app are unverified. → `archive/milestone-21-companion-link/wbs.md` WP6.
 - ⚠️ **M13's dynamic skill registry was NEVER BUILT, and that was deliberate.** The fixed five shipped
   instead. A registry would need an enumerator plus a YAML parser, which reverses the §4c decision
   (the command name is the only stable cross-repo coupling). M15 R-7 declined it. It re-enters only
@@ -104,35 +106,9 @@ Each ruling is one line here. Its full text is in the archive, under the heading
 
 ## Next
 
-### Milestone 21: Companion link (a paired phone controls Claudesk directly)
+✅ **M21 (companion link) closed 2026-12-23** (WP1–WP5 shipped, released in `v0.12.0`). ⚠️ **WP6, the installed-build acceptance, was WAIVED by the operator, not passed** ("I'll dogfood it and give you feedback"): the exit criteria hold on dev builds only (stand-in phone; the real phone's pairing, tiles and commands against the dev build). As built: `arch/companion-link.md`; its WBS, research and roadmap entry: `archive/milestone-21-companion-link/`. ⏭ **Next: no milestone scheduled.** Start the next one with `/product-vision` or a `/util-grill-me` pass.
 
-⏭ **Next, scheduled 2026-12-18.** Source: the accepted claudesk-companion inbox request (`inbox/archive/2026-12-18-claudesk-companion-m5-companion-link.md`); its filmstrip-divider part already shipped as a task (`4ff4850`). **Scoped at a `/util-grill-me` pass + `/product-vision` revisit, 2026-12-18** (vision → "The direction from here: a paired phone"). It sits on the phone app's critical path: the phone's own M5 exit criterion is tiles that match the filmstrip. ✅ **WP1 (platform probes) shipped 2026-12-18 (`7aaa9d3`): GO**, every assumption held where observable; arch revised (`arch/companion-link.md` ⚙️ WP1 notes). ✅ **WP2 (backend core) shipped 2026-12-18 (`2b0001d`)**: keys, the pinned verifier, pairing, the tailnet listener and the read side, live-verified on `tauri:dev` with the stand-in phone (`tooling/companion-client/`); 3 review MAJORs are WP3's first task. ✅ **WP3 (Phone sheet + publisher) shipped 2026-12-19 (`8909034`, review refactor `18c3535`)**: Pair Phone… ⌘⇧M, the Phone sheet, the filmstrip indicator, the snapshot publisher; the 3 WP2 MAJORs fixed (`d34cfa1`); the stand-in pairs and sees tiles = filmstrip live. The real phone's pairing moved to WBS 6.6 (the phone app has no QR scan until its own M5 WP5). ✅ **WP4 (input commands) shipped 2026-12-19 (`287bc0e`)**: every phone command acts on Claudesk directly (hidden, behind another app, locked) through the function its Mac control calls; the picker gained ONE keyboard + phone selection model; `activate` hides then unhides to come forward. ✅ **WP5 (trusted Wi-Fi) shipped 2026-12-21 (`0a2bff2`)**: a second listener on the Mac's local network, only while the operator trusts it (identity = the gateway MAC from configd, not the ARP table, which macOS hides from the app); `hello.lan` / `lan=`; the Phone sheet's Trusted networks section with "Trust until I leave" for a hotspot whose MAC changes every start. ⏭ Next: WP6 (installed-build acceptance with the real phone, after a `/release`).
-
-**Goal:** the operator's phone (Claudesk Companion) sees every workspace's name + status dot and drives Claudesk **directly over a link Claudesk owns**: never through macOS keystrokes, whether Claudesk is in front or not, the Mac locked or not.
-
-**Rulings (operator, 2026-12-18):**
-- **Core feature, OFF by default, no socket bound** until the link is enabled and a phone is paired; Unpair closes every listener. `[PRIOR: gate-substrate-dependent-feature-class-behind-default-off-opt-in]` agrees (the default-off half). `escape-hatch-to-the-os-over-in-app-infrastructure`'s listener tie-breaker was ruled not to apply (an everyday path, not an edge case).
-- **A paired phone counts as the operator's keyboard:** full input into every workspace incl. remote ones, works while locked; protection at the boundary (pinned mutual TLS, connected indicator, one-click Unpair, Keychain-held key, phone-unlock requirement asked of the phone side). No per-command confirm, allow-list or locked-screen refusal. `[PRIOR: guard-the-trust-boundary-not-each-action]` (recorded at this scoping).
-- **"Pair Phone…" in the app menu with a key combo** (chosen at arch, clash-checked against ⌘⇧1–9 / O / N / A / E).
-- **Transport and pairing as the operator designed them:** always on the tailnet address; on Wi-Fi only on networks marked trusted (gateway MAC + subnet), closed on a network change; never `0.0.0.0`; QR with a single-use 2-minute code, a confirm on the Mac, one phone ↔ one Claudesk.
-
-**Deliverables:**
-- A pairing sheet (QR + countdown + confirm), Unpair, and a "phone connected" indicator; Claudesk's certificate and key generated on first pairing, the key in the Keychain.
-- The listener: mutual TLS 1.3 with pinned certificates, on the tailnet address (and trusted Wi-Fi), newline-delimited JSON, ping/pong liveness.
-- **Read side:** `hello`, `workspaces` (ordered snapshot, by `workspace_id`, on every open/close/reorder/rename), `status` (the `display_state` funnel + the remote-link overlay), `focus` (center stage, panel, frontmost).
-- **Input side:** `focus_workspace`, `activate`, `deliver_text` (UTF-8, ≤16 KB, appends to the Prompt draft, never sends), `send_prompt`, `run_command` (clear; restore through the workflow gate), `scroll`, `keys`, `new_workspace`, `picker`.
-- A trusted-networks setting (per-network switch, default off) and, if the probe says it is needed, Bonjour `_claudesk-link._tcp` on trusted networks only.
-- One reply to the companion inbox once arch settles the protocol (take/when, any protocol or pairing changes, the dot colours confirmed).
-
-**Exit criteria:**
-- **Conformance:** the phone app, built against its stand-in listener (`probes/m5wp3/fake-claudesk` in the phone repo), works against Claudesk unchanged: tiles match the filmstrip through open, close, reorder, rename and a verify-human pause; text lands in a named workspace's Prompt panel; ↑/↓/⏎ answer an `AskUserQuestion` in its terminal; tokens land in the Prompt; send, clear, restore, scroll, the picker and `activate` work, all with Claudesk behind another app.
-- **Security:** a TLS client with no certificate, or the wrong one, is refused at the handshake on the tailnet and on a trusted Wi-Fi address (`openssl s_client`); nothing listens on the Wi-Fi address of an untrusted network; nothing listens anywhere with the link off; a used or expired pairing code is refused; no address, fingerprint, code or delivered text appears in any log.
-- **No regressions:** with the link unused, Claudesk behaves exactly as today, and the hotkeys the phone sends over Bluetooth HID still work.
-- Accepted on an installed build (a release is a verification prerequisite: Keychain, TCC and network behaviour differ from `tauri:dev`).
-
-**Defaults taken at the grilling (correct any at arch/WBS):** restore over the link follows the workflow gate and is refused in plain words when it is OFF; the phone's status mirrors the filmstrip exactly (incl. `agy`'s partial dots and the remote-link overlay); WBS order is pairing + read-only status → input commands → trusted Wi-Fi + Bonjour; protocol v1 as proposed, any change decided at arch; dev and prod builds pair separately (own port, pin and Keychain item), the dev link off by default; logs carry counts only.
-
-✅ **M20 (choose a new project's settings when it is first opened) closed 2026-12-04** (WP1–WP2), on `main` and not yet released. Operator at WP2 verify-human: "all good"; the real-keystroke check (Enter / Esc / the native folder dialog) was WAIVED, so it rides the next `/release`'s installed-build smoke test. As built: `arch/session-resumption.md` §S; its WBS and roadmap entry: `archive/milestone-20-new-project-sheet/`. ⏭ Next: **M21** (above). 6 low MINOR review findings from WP2 are backlogged.
+✅ **M20 (choose a new project's settings when it is first opened) closed 2026-12-04** (WP1–WP2), released in `v0.11.1`. Operator at WP2 verify-human: "all good"; the real-keystroke check (Enter / Esc / the native folder dialog) was WAIVED, so it rides the next `/release`'s installed-build smoke test. As built: `arch/session-resumption.md` §S; its WBS and roadmap entry: `archive/milestone-20-new-project-sheet/`. 6 low MINOR review findings from WP2 are backlogged.
 
 ✅ **M19 (a second agent CLI, basic tier: `agy`) closed 2026-12-03** (WP1–WP7), released in `v0.11.0` and accepted on that installed build (the `agy` dot on a real turn waived to dogfooding). As built: `arch/agent-clis.md`; its WBS and roadmap entry: `archive/milestone-19-agy-basic-tier/`.
 
@@ -145,6 +121,7 @@ Each ruling is one line here. Its full text is in the archive, under the heading
 
 ## Revisions
 
+- **2026-12-23** — **M21 closed** at `/product-finalize` (WP1–WP5; `v0.12.0`), moved to Shipped, its entry archived verbatim to `archive/milestone-21-companion-link/roadmap-entry.md`. WP6 (installed-build acceptance) waived by the operator in favour of dogfooding. No milestone is scheduled next.
 - **2026-12-18** — **M21 (companion link) added and scoped**, scheduled next: a `/util-grill-me` pass ruled the network listener in scope as a core, default-off feature (no socket until paired) and a paired phone as the operator's keyboard (prior `guard-the-trust-boundary-not-each-action` recorded); `/product-vision` revisit recorded it. The request's filmstrip-divider part shipped separately as a task (`4ff4850`).
 - **2026-12-04 (b)** — **M20 closed** at `/product-finalize` (WP1–WP2), moved to Shipped, its entry archived verbatim to `archive/milestone-20-new-project-sheet/roadmap-entry.md`. Exit: the sheet is live on `main` (not yet released); the real-keystroke check was waived to the next release's smoke test. No milestone is scheduled next.
 - **2026-12-04** — **M20 scoped** at a `/util-grill-me` pass: a settings sheet before the first spawn of an unlisted folder (operator ruling); the defaults taken are listed under the M20 entry.

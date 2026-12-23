@@ -1,7 +1,7 @@
 ---
 stage: arch
 state: complete
-updated: 2026-12-18  # /product-arch M21: companion-link row (designed) + its warnings; was: M20 product-finalize
+updated: 2026-12-23  # M21 product-finalize: companion-link row to BUILT; was: /product-arch M21 (designed)
 shape: index
 archive-root: workflow-system/product/archive/
 ---
@@ -31,7 +31,7 @@ subsystem you need.
 | [Workflow supervisor](arch/workflow-supervisor.md) | the typed policy graph (⚠️ only feature/task/session-ops edges chain), turn-end detection (the emitted-token rule), the `claude -p` adjudicator (full-id pin + resolved-model check; question re-measured and kept at M16.5 WP3), context-pressure recycle (on the F15 edge only since M16.5 WP9), observability (activity record + failure alarm), the mccc ownership boundary |
 | [Agent CLIs (M19, ✅ built 2026-12-03)](arch/agent-clis.md) | the agent axis (`claude` / `agy`): the row field + `agent_caps` funnel, the parameterized spawn (no second `CcSession` impl), `agy` hooks into the same socket (agy arm first, agent-matched routing), per-agent resume (`agy`: `--conversation=<id>` from the exact cache key, never `-c`), `workspaceSurfaces`' `AGY` object, the funnel's fourth input, `agentTierGuard`, the time-analytics exclusion, probes P1–P3 |
 | [Remote workspaces (M17)](arch/remote-workspaces.md) | a workspace whose CC runs on another Mac: the per-host SSH master link + hook forward, `SpawnTarget::Remote`, the `(origin, cwd)` hook match, R-1–R-4 lifecycle, `remote_fs` polling, the `workspaceSurfaces` funnel |
-| [Companion link (M21, 🛠 designed 2026-12-18)](arch/companion-link.md) | the paired phone: listener only while on + paired (tailnet + trusted Wi-Fi, never `0.0.0.0`), the pinned mTLS verifier + the pairing bootstrap, Keychain (prod) vs file (dev) key store, protocol v1 + the reply's deltas, webview-routed commands + the per-workspace focus record, the Phone sheet + ⌘⇧M |
+| [Companion link (M21, ✅ built 2026-12-21; ⚠️ installed build unaccepted)](arch/companion-link.md) | the paired phone: listener only while on + paired (tailnet + trusted Wi-Fi, never `0.0.0.0`), the pinned mTLS verifier + the pairing bootstrap, Keychain (prod) vs file (dev) key store, protocol v1 + the reply's deltas, webview-routed commands + the per-workspace focus record, the Phone sheet + ⌘⇧M |
 
 **Writing here:** add to the **subsystem** file — never a new milestone section; that append habit is
 what grew the old file monotonically. A superseded design survives only as a `⚠️ do not reinstate` note

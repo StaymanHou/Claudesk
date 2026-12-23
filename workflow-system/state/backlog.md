@@ -563,7 +563,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Suggested action:** Reproduce under load (e.g. `vitest run` with the whole suite, or `--pool=forks --poolOptions.forks.singleFork`); check that each boot case awaits its mount and unmounts before `clearMocks()`, and that the `pip_get_layout` assertion waits for the call instead of reading the log once. Mutation-prove the fixed test still fails when the PiP entry skips `pip_get_layout`.
 - **Recurrence (2026-12-02, M19 WP6 Phase 3 verify-auto):** the same signature again (`expected [ 'agent_availability', …(18) ] to include 'pip_get_layout'` + 8 unhandled `transformCallback is not a function`), in a 34 s full gate with no frontend file changed (a Rust-only phase). 5/5 green alone. Second sighting in a week, so it now recurs at roughly one gate in ~15.
 - **Priority:** low
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 
 ## SURFACE-2026-11-20-INSTALL-SH-RERUN-DELETES-AN-EXISTING-CLAUDE-MD-BAK
 - **Source:** feature:build (M18 WP3 probe, P1.3, after verify-self caught the first record's gap)
@@ -574,39 +574,40 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Suggested action:** upstream (mccc): write the backup to a fresh name (`CLAUDE.md.bak.<timestamp>`), or only `cp` to `.bak` when the result differs, and keep the original file's mode (`cat "$updated_tmp" > "$GLOBAL_CLAUDE_MD"` instead of `mv`). Send it in the next mccc handoff. Claudesk side: no change; WP7's Update stays as designed (the probe found no duplicate block and no prompt).
 - **Priority:** low
 - **Status:** open — upstream (mccc); **sent 2026-11-27** (`HANDOFF-to-mccc-2026-11-27-f10b-classifier-and-install-sh-backup.md`, §2; re-checked present at mccc `f8e8873`). Claudesk only re-runs the script. Stays open until mccc applies or declines it.
+
 ## Code-quality findings — paydown-2026-11-27-wp5-input-and-listeners (2026-11-27)
 
 - **Pointer:** **2 MAJOR + 5 MINOR** from the review of `bc161e8`. MAJOR: the `restoreFocus` fallback selects the CC pane by a test hook + xterm class, and both its tests hand-build that DOM; the StrictMode test fakes a sync throw, so the async-rejection branch that fixes the live symptom is unpinned. MINOR: a redundant `workflowFeaturesEnabled` + stale comment; the host-store retry needs a later subscriber; the listener-count regex misses inferred calls; two over-wide doc lines; uneven "origin" wording. Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp5-input-and-listeners — 2026-11-27`.
 - **Priority:** medium (the 2 MAJORs), low (the rest)
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 - **Pickup shape:** one small test-precision follow-up task; the two MAJORs are both "test against the real shape" fixes.
 
 ## Code-quality findings — hook-listener-read-timeout (2026-11-27)
 
 - **Pointer:** **1 MAJOR + 5 MINOR** from the review of `e96e3b4`. MAJOR: the 2 s timeout caps one stall, but a byte-every-2-s client holds the loop and stalls add up on a bad shared `ssh -R` link (the backlog can fill again); why the forwarded channel never closed is still unknown. MINOR: a per-connection `try_clone` the doc says is free; the EINVAL check's call site is unpinned; a third `now_ms`; a stale writer list in the `status_log` doc; `lines=` counts garbage lines. Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# hook-listener-read-timeout — 2026-11-27`.
 - **Priority:** medium (the MAJOR), low (the rest)
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 - **Pickup shape:** the MAJOR waits for the next stall's `HOOKSOCK` line (evidence first); the MINORs fit one small cleanup task.
 
 ## Code-quality findings — paydown-2026-11-27-wp6-rust-small-correctness (2026-11-27)
 
 - **Pointer:** **3 MINOR** open from the review of `7f14181` (its MAJOR, the §H doc drift, was resolved at the feature's finalize): the `remote_fs` const assertion is weaker than its comment; `CheckResult.name`'s doc omits the zsh-127 → `tools` exception; an article + over-long doc lines left by the rename. Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp6-rust-small-correctness — 2026-11-27`.
 - **Priority:** low (all)
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 - **Pickup shape:** one small comments-only task.
 
 ## Code-quality findings — paydown-2026-11-27-wp8-workspace-notices (2026-11-27)
 
 - **Pointer:** **7 MINOR** from the review of `53bac5a`: the toast stack's empty area blocks clicks to the pane (CSS `pointer-events`); OSC 52's failure sink is optional; `osc52Text` is a test-only wrapper; `OpenTimeNotice` duplicates the toast types; `FireRun.inject` was widened to `unknown`; `project_label` derives the project name separately from the picker's `display_name`; the close-not-ended mirror's new TS checks match the whole file. Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp8-workspace-notices — 2026-11-27`.
 - **Priority:** low (all)
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 - **Pickup shape:** one small task. The CSS click-through fix is the only one a person would notice; the rest are typing, duplication and guard precision.
 
 ## Code-quality findings — paydown-2026-11-27-wp9-cc-session-shape (2026-11-27)
 
 - **Pointer:** **5 MINOR** from the review of `ee37ae3`: a third `DriveMode` → wire-string conversion (with failure handling that differs from the other two); the env's drive-mode lookup is written twice; `SessionRegistry::spawn` has four parallel `match &target` blocks; some re-spelled guards' failure messages dump the whole body; arch §C's `SpawnTarget` parent line is stale. Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp9-cc-session-shape — 2026-11-27`.
 - **Priority:** low (all)
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 - **Pickup shape:** one small task. The arch line is a doc fix; the other four are duplication and guard precision inside `cc_session`, best taken together (two of them re-spell the same caller guards).
 
 ## Code-quality findings — paydown-2026-11-27-wp10-remote-link-lifecycle (2026-11-27)
@@ -615,7 +616,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 
   Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp10-remote-link-lifecycle — 2026-11-27`.
 - **Priority:** low (all)
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 - **Pickup shape:** one cleanup task (the guard forms + the two doc fixes + the drain-loop handle).
 
 ## Code-quality findings — m19-wp3-agy-session (2026-12-02)
@@ -635,7 +636,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Context:** Both failures were the first runs after new modules appeared (a cold vite transform cache); the test mounts only RightPanelHost + PromptPanel (not `Workspace`, so not the change being built) and waits a fixed `settle(30)` for CM6 focus. A red gate on a timing race trains re-runs.
 - **Suggested action:** Replace the fixed settle before `expectPromptFocusedAtEnd` with a bounded wait-for (poll ≤1 s for the Prompt editor to hold focus); reproduce by clearing vite's cache (`node_modules/.vite`) before a run.
 - **Priority:** low
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 
 ## SURFACE-2026-11-27-UNIDENTIFIED-RUST-LIB-TEST-FLAKE
 - **Source:** task:verify (hook-socket-closed-peer-test-flaky)
@@ -646,7 +647,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Suggested action:** Next time a `cargo test` step goes red, capture the `^test .* FAILED` line and the panic. Or loop the lib binary ~50× printing only failing test names, then de-flake whatever turns up.
 - **Sighting 2026-12-19 (m21-wp3 Phase 3 codify, full gate):** a red `cargo test` step, now NAMED: `tests/agy_hook_pl_output.rs` › `every_fixture_payload_forwards_the_section_c_shape_and_nothing_private`, panic at line 239 `SessionStart: exit ExitStatus(unix_wait_status(14))` (wait status 14 = SIGALRM: the agy hook script hit its own alarm while the machine was loaded by the parallel test run); it passed on both re-runs. Not a lib test (an integration binary), so the title's "lib" may be wrong; check whether earlier unnamed reds were this one. Suggested: give that fixture run a longer alarm, or run the script with a test-only timeout env.
 - **Priority:** low
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 
 ## Code-quality findings — m19-wp4-agy-surfaces-picker (2026-12-02)
 
@@ -743,17 +744,17 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Context:** Present since `92aea81` (M19 WP3, 2026-12-02). Not fatal (`eslint .` has no `--max-warnings 0`), but a standing warning trains readers to skip lint output, and the comment claims a suppression that is not in effect.
 - **Suggested action:** Move the disable to the line the rule reports on (or use a block `eslint-disable`/`enable` pair around the dep array), then confirm `pnpm lint` prints 0 problems. Consider `--max-warnings 0` on `lint` so a new warning fails the gate.
 - **Priority:** low
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 
 ## SURFACE-2026-12-18-PIP-STUCK-ON-ONE-DESKTOP
 - **Source:** operator report (2026-12-18, during M21 WP1); fixed in code by task `pip-stuck-on-one-desktop` (2026-12-18), archived in `workflow-system/state/archive/`.
 - **Target level:** task (verification only)
 - **Type:** bug
-- **Summary:** Remaining open work: confirm the fix in an INSTALLED build. The code fix (re-join a shown PiP stranded on another desktop, on every desktop switch) is dev-verified live but is not in any release yet, so the installed 0.11.3 still has the bug.
+- **Summary:** Remaining open work: confirm the fix in an INSTALLED build. The code fix (re-join a shown PiP stranded on another desktop, on every desktop switch) is dev-verified live and shipped in `v0.12.0`, installed on this Mac (seen 2026-12-23).
 - **Context:** The macOS-side trigger that drops the panel to one Space was never reproduced; the fix heals it at the next desktop switch whatever the cause. Installed-build stderr is not visible, so the `re-joined all Spaces` log line cannot be the evidence there.
-- **Suggested action:** After the next `/release` is installed: with PiP mode On and a workspace open, switch desktops several times over a working day, then read the installed PiP's Space membership with SkyLight `SLSCopySpacesForWindows` (the task's `spaces.swift` recipe is in the archived WIP): all 4 user Spaces = PASS. A positive observable, not "no complaints".
+- **Suggested action:** On the installed `v0.12.0`: with PiP mode On and a workspace open, switch desktops several times over a working day, then read the installed PiP's Space membership with SkyLight `SLSCopySpacesForWindows` (the task's `spaces.swift` recipe is in the archived WIP): all 4 user Spaces = PASS. A positive observable, not "no complaints".
 - **Priority:** medium
-- **Status:** pending (release-gated)
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*: runnable now, waiting on ordinary use with PiP on
 
 ## SURFACE-2026-12-19-CC-ALTERNATE-SCREEN-VS-XTERM-VIEWPORT-FEATURES
 - **Source:** feature:verify-self (m21-wp4-input-commands Phase 2)
@@ -763,7 +764,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Context:** WP4's phone `scroll left` was built on `scrollLines` and answered ok while nothing moved; fixed by sending wheel ticks. Turn navigation was not checked.
 - **Suggested action:** check M13.5 turn navigation (⌘↑/⌘↓ turn steps) against a live CC pane in the alternate screen; if it no longer moves, decide whether CC's own scroll keys/wheel replace it.
 - **Priority:** medium
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 
 ## SURFACE-2026-12-19-PROMPT-EXTERNAL-VALUE-DEFERRED-BY-UIW-TYPING-LATCH
 - **Source:** feature:build (m21-wp4-input-commands Phase 2)
@@ -773,7 +774,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Context:** found writing WP4's send test (the clear landed ~200 ms later). Benign in normal use (dictation and typing are slower than 200 ms), but the view and the stored draft can disagree after such a burst.
 - **Suggested action:** clear the view directly in `send` (a CM6 transaction emptying the doc, which also resets the latch) instead of relying on the `value` prop; pin it with a test that sends, then delivers within 50 ms.
 - **Priority:** low
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 
 ## Code-quality findings — m21-wp5-trusted-wifi (2026-12-21)
 
@@ -781,8 +782,8 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 
   Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m21-wp5-trusted-wifi — 2026-12-21`.
 - **Priority:** low (5 MINOR)
-- **Status:** pending
-- **Pickup shape:** the offline first-open and the scutil timeout ride with WP6 or a paydown; the rest are one small cleanup.
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
+- **Pickup shape:** the offline first-open and the scutil timeout ride with a paydown (WP6 was waived); the rest are one small cleanup.
 
 ## Code-quality findings — m21-wp4-input-commands (2026-12-19)
 
@@ -790,7 +791,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 
   Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m21-wp4-input-commands — 2026-12-19`.
 - **Priority:** medium (1 MAJOR), low (7 MINOR)
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 - **Pickup shape:** a paydown sweep (the guard ledger + the MINORs are independent of each other).
 
 ## Code-quality findings — m21-wp2-link-backend-core (2026-12-18)
@@ -799,7 +800,7 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 
   Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m21-wp2-link-backend-core — 2026-12-18`.
 - **Priority:** low (1 MINOR)
-- **Status:** pending
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 - **Pickup shape:** a paydown sweep (a Cargo.toml comment or a test-dependency move).
 
 ## SURFACE-2026-12-21-RUSTDOC-47-BROKEN-INTRA-DOC-LINKS
@@ -810,5 +811,4 @@ WIP-file convention lives in this project. Fixing it in one repo alone will not 
 - **Context:** The memory `rustdoc-link-to-a-nonexistent-test-fails-no-gate` records the class; this is its size. A doc link that names a test or a moved item tells the next reader something false, and new ones keep landing unseen. The companion_link module is clean (checked with a planted-link positive control).
 - **Suggested action:** One task: fix or unlink the 47 (a `tests::` link becomes backticked plain text naming the test), then decide whether `verify:auto` gains a `cargo doc` step with `-D rustdoc::broken_intra_doc_links` (cost: one doc build, ~a minute incremental).
 - **Priority:** low
-- **Status:** pending
-
+- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
