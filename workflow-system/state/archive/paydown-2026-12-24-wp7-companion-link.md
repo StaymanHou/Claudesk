@@ -1,6 +1,6 @@
 ---
 workflow: feature
-state: ship (complete)
+state: Completed 2026-12-24
 created: 2026-12-24
 drive_mode: autopilot
 ---
@@ -8,7 +8,7 @@ drive_mode: autopilot
 # Feature: Paydown 2026-12-24 WP7 — Companion link
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** Completed 2026-12-24
 **Created:** 2026-12-24
 **Source:** `workflow-system/product/backlog-paydown-wbs.md` §WP7
 
@@ -86,8 +86,8 @@ oversized component.
     Test scope: full — last phase (the verify-auto run; no code changed since)
 
 ## Current Node
-- **Path:** Feature > review-quality
-- **Active scope:** review-quality
+- **Path:** Feature > closed
+- **Active scope:** none
 - **Blocked:** none
 - **Unvisited:** none
 - **Open discoveries:** none
@@ -95,3 +95,18 @@ oversized component.
 ## Discoveries
 <!-- Format: [SURFACED-<date>] <target node> — <summary>
      Each entry is also logged to workflow-system/state/backlog.md -->
+
+## Code-Quality Review — 2026-12-24 (`3ad5901..632ab38`)
+0 CRITICAL, 1 MAJOR, 2 MINOR, all FIXED in the finalize commit:
+- **MAJOR (fixed)** a `scutil` timeout became "no network", so one slow read dropped the phone's Wi-Fi session and ended "Trust until I leave". A failed read is now `NetworkUnread`: the last reading stands, and 3 failures in a row fail closed. Test over a real TLS session + 3 mutants killed.
+- **MINOR (fixed)** `arch/companion-link.md`'s WP5 note named `wait_with_output` and lacked the limit and the tick order.
+- **MINOR (fixed)** `captured.rs`'s caller list lacked `companion_link::net`.
+Re-gate: 9/9 exit 0, vitest 4624, cargo 1885.
+
+## Retrospect
+- **What changed in our understanding:** bounding a call creates a new outcome, and "gave up" needs its own value; folding it into an existing "nothing there" gave the timeout the power to drop a session.
+- **Assumptions that held:** the sheet could retry on its own; Rust's "no listener, no pairing window" rule stayed intact.
+- **Assumptions that were wrong:** that `None` was a safe answer for a timed-out read.
+- **Approach delta:** the offline first open was reproduced without touching Tailscale, by holding the tailnet port from another process.
+
+**Closure:** Requester = operator; closure notice for self-record.

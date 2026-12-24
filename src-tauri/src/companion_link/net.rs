@@ -172,14 +172,21 @@ fn show_with(cmd: Command, key: &str, timeout_ms: u64) -> Option<String> {
     run_captured(cmd, &format!("show {key}\n"), timeout_ms).ok()
 }
 
-/// The local network now. ⚠️ Spawns `scutil` twice: call it on a blocking worker, never on the
-/// main thread and never while holding the controller's lock (`commands::install`'s poll).
-pub fn read_local_network() -> Option<LocalNetwork> {
-    let global = scutil_show("State:/Network/Global/IPv4")?;
-    let service = parse_primary_service(&global)?;
-    local_network_from(&scutil_show(&format!(
-        "State:/Network/Service/{service}/IPv4"
-    ))?)
+/// The network could not be read: `scutil` failed or hit [`SCUTIL_TIMEOUT_MS`]. ⚠️ NOT "no
+/// network": acting on it as one would drop the phone's Wi-Fi session and end a temporary trust.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NetworkUnread;
+
+/// The local network now (`Ok(None)`: the Mac is on none). ⚠️ Spawns `scutil` twice: call it on a
+/// blocking worker, never on the main thread and never while holding the controller's state lock
+/// (`commands::install`'s poll).
+pub fn read_local_network() -> Result<Option<LocalNetwork>, NetworkUnread> {
+    let global = scutil_show("State:/Network/Global/IPv4").ok_or(NetworkUnread)?;
+    let Some(service) = parse_primary_service(&global) else {
+        return Ok(None);
+    };
+    let service = scutil_show(&format!("State:/Network/Service/{service}/IPv4"));
+    Ok(local_network_from(&service.ok_or(NetworkUnread)?))
 }
 
 /// THE Wi-Fi half of the bind decision: the Wi-Fi listener exists iff the link would listen at
@@ -449,7 +456,10 @@ mod tests {
     #[ignore = "reads THIS Mac's live configd state; run by hand: cargo test --lib live_local_network -- --ignored"]
     fn live_local_network_reads_with_no_permission() {
         // Prints only whether a network was found, never its values (public repo).
-        eprintln!("local network found: {}", read_local_network().is_some());
+        eprintln!(
+            "local network found: {}",
+            matches!(read_local_network(), Ok(Some(_)))
+        );
     }
 
     #[test]

@@ -75,6 +75,19 @@
 - **Backlog resolved:** SURFACE-2026-12-02-QUALITY-RIGHTPANEL-SURFACES-UNDEFINED-AGENT — the right panel passes the agent it holds.
 - **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WORKSPACE-REDUNDANT-WORKFLOW-DERIVATION — `Workspace` derives the workflow gate once, under one name.
 - **Backlog resolved:** SURFACE-2026-11-27-QUALITY-DRIFT-COPY-UNEVEN-ORIGIN-WORDING — every drift line says "the clone's origin".
+- **Feature shipped:** Opening the Phone sheet with the link off and no tailnet now shows a pairing code by itself once the trusted Wi-Fi is listening, and a stuck network check can no longer freeze the phone link or drop the phone.
+- **Backlog resolved:** SURFACE-2026-12-19-QUALITY-WP4-NO-BLOCK-GUARD-RENAME-NOT-LEDGERED — the no-block guard exempts a fully written `tokio::time::sleep`, says why, and `window.rs` uses it plainly.
+- **Backlog resolved:** SURFACE-2026-12-21-QUALITY-WP5-OFFLINE-FIRST-OPEN-NOT-LISTENING — the Phone sheet asks for its first code once more when a listener comes up, so the code appears without a click.
+- **Backlog resolved:** SURFACE-2026-12-21-QUALITY-WP5-SCUTIL-NO-TIMEOUT-STALLS-POLL — each `scutil` run is stopped at 2 s, a failed read leaves the link alone until three fail in a row, and an older reading never lands after a newer one.
+- **Backlog resolved:** SURFACE-2026-12-21-QUALITY-WP5-LOG-CAPTURE-SERIAL-IN-WRONG-MODULE — the log capture holds its own lock, so any capturing test is serialized.
+- **Backlog resolved:** SURFACE-2026-12-21-QUALITY-WP5-LABEL-CAP-DUPLICATED — the sheet's name limit is one constant, and a test keeps it equal to Rust's.
+- **Backlog resolved:** SURFACE-2026-12-21-QUALITY-WP5-NETWORKS-SECTION-INLINE-JSX — the Trusted networks section is its own component.
+- **Backlog resolved:** SURFACE-2026-12-19-QUALITY-WP4-SEND-PROMPT-SECOND-BLANK-CHECK — the phone's send takes "empty" from the panel's own send.
+- **Backlog resolved:** SURFACE-2026-12-19-QUALITY-WP4-RESTORE-COMMAND-TWO-CONSTANTS — the restore button, Recycle and the phone share one constant.
+- **Backlog resolved:** SURFACE-2026-12-19-QUALITY-WP4-NAMED-KEYS-THREE-LISTS — the frontend has one named-key list, and a test keeps it equal to Rust's.
+- **Backlog resolved:** SURFACE-2026-12-19-QUALITY-WP4-ERRORCODE-FROM-WIRE-UNTESTED — error codes are parsed through serde's own names, with a round-trip test.
+- **Backlog resolved:** SURFACE-2026-12-19-QUALITY-WP4-TOKEN-TOO-LONG-WORDS — an over-long key text is refused in words that name its own limit.
+- **Backlog resolved:** SURFACE-2026-12-19-QUALITY-WP4-PLACEHOLDER-ACTIVATE-READS-OK — the placeholder `activate` answers an internal error.
 
 ## 2026-12-23
 

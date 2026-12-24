@@ -22,7 +22,7 @@ use tokio::task::JoinHandle;
 use super::bridge::{Bridge, RequestEmit, WebReply};
 use super::identity::LinkIdentity;
 use super::log::event as log;
-use super::net::{self, LocalNetwork};
+use super::net::{self, LocalNetwork, NetworkUnread};
 use super::networks::{self, NetworkView};
 use super::pairing;
 use super::protocol::{ErrorBody, ErrorCode, OutMsg, Request};
@@ -41,7 +41,12 @@ pub type AddrSource = Arc<dyn Fn() -> Option<IpAddr> + Send + Sync>;
 /// A stand-in for the local-network reader (tests). Production leaves it `None` and calls
 /// [`net::read_local_network`] BY NAME, so `sync_commands_do_not_block.rs` can follow the poll
 /// down to its subprocess wait (a closure called through a field is invisible to that guard).
-pub type NetworkSource = Arc<dyn Fn() -> Option<LocalNetwork> + Send + Sync>;
+pub type NetworkSource = Arc<dyn Fn() -> Result<Option<LocalNetwork>, NetworkUnread> + Send + Sync>;
+
+/// How many network reads in a row may fail before the network counts as gone. Below it the last
+/// reading stands (one slow `scutil` must not drop the phone); at it the link fails CLOSED, since
+/// trust on a network nobody can read any more cannot be checked.
+const MAX_FAILED_READS: u32 = 3;
 
 /// Called after every state change (Phase 3: the `companion-link-state` event).
 pub type Emit = Arc<dyn Fn() + Send + Sync>;
@@ -158,10 +163,11 @@ struct Inner {
     read_side: Arc<ReadSide>,
     bridge: Arc<Bridge>,
     st: Mutex<CtrlState>,
-    /// Held by [`LinkController::tick`] from its network read until that reading is applied, so
-    /// the poll and an on-demand read never apply an older reading over a newer one. ⚠️ Only a
-    /// blocking worker may take it: it is held while `scutil` runs.
-    tick_serial: Mutex<()>,
+    /// The network reads failed in a row ([`MAX_FAILED_READS`]). Held by [`LinkController::tick`]
+    /// from its network read until that reading is applied, so the poll and an on-demand read
+    /// never apply an older reading over a newer one. ⚠️ Only a blocking worker may take it: it
+    /// is held while `scutil` runs.
+    failed_reads: Mutex<u32>,
 }
 
 /// What the Phone sheet reads (`companion_link_state` and the `companion-link-state` event).
@@ -389,7 +395,7 @@ impl LinkController {
                     persist_error: None,
                     temp_trust: None,
                 }),
-                tick_serial: Mutex::new(()),
+                failed_reads: Mutex::new(0),
             }
         });
         LinkController { inner }
@@ -607,14 +613,27 @@ impl LinkController {
     /// address, retry a locked keychain, retire an expired code. ⚠️ Spawns `scutil` in
     /// production: run it on a blocking worker (`commands::install`), never on the main thread.
     pub fn tick(&self) {
-        let _serial = lock(&self.inner.tick_serial);
+        let mut failed = lock(&self.inner.failed_reads);
         let on = lock(&self.inner.st).link.enabled;
         // Read OUTSIDE the lock: sync commands take it on the main thread.
-        let observed = on.then(|| self.inner.read_network());
+        let observed = match on.then(|| self.inner.read_network()) {
+            None => {
+                *failed = 0;
+                None
+            }
+            Some(Ok(network)) => {
+                *failed = 0;
+                Some(network)
+            }
+            Some(Err(NetworkUnread)) => {
+                *failed = failed.saturating_add(1);
+                (*failed >= MAX_FAILED_READS).then_some(None)
+            }
+        };
         self.tick_with(observed);
     }
 
-    /// The poll's state half. `observed`: `None` = the network was not read (the link is off);
+    /// The poll's state half. `observed`: `None` = no reading (the link is off, or the read failed);
     /// `Some(n)` = the network now. On a change the Wi-Fi listener is dropped FIRST, then the
     /// bind decision runs again (arch §B).
     fn tick_with(&self, observed: Option<Option<LocalNetwork>>) {
@@ -793,7 +812,7 @@ impl Inner {
     }
 
     /// The local network now. ⚠️ Spawns `scutil` in production: only the poll calls it.
-    fn read_network(&self) -> Option<LocalNetwork> {
+    fn read_network(&self) -> Result<Option<LocalNetwork>, NetworkUnread> {
         match &self.opts.network_source {
             Some(stand_in) => stand_in(),
             None => net::read_local_network(),
@@ -1040,6 +1059,8 @@ mod tests {
         ts: Arc<Mutex<Option<IpAddr>>>,
         /// What the local-network reader returns (default none).
         net: Arc<Mutex<Option<LocalNetwork>>>,
+        /// Makes that reader fail, as a timed-out `scutil` does.
+        net_unreadable: Arc<std::sync::atomic::AtomicBool>,
     }
 
     fn rig_with(timings: Timings, store: Arc<FakeKeyStore>, dir: tempfile::TempDir) -> Rig {
@@ -1072,7 +1093,8 @@ mod tests {
     ) -> Rig {
         let ts = Arc::new(Mutex::new(Some(IpAddr::V4(Ipv4Addr::LOCALHOST))));
         let net: Arc<Mutex<Option<LocalNetwork>>> = Arc::new(Mutex::new(None));
-        let (ts_src, net_src) = (ts.clone(), net.clone());
+        let net_unreadable = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (ts_src, net_src, unreadable) = (ts.clone(), net.clone(), net_unreadable.clone());
         let ctrl = LinkController::new(
             "com.claudesk.app.dev",
             dir.path(),
@@ -1080,7 +1102,12 @@ mod tests {
             Handle::current(),
             ControllerOptions {
                 addr_source: Arc::new(move || *lock(&ts_src)),
-                network_source: Some(Arc::new(move || lock(&net_src).clone())),
+                network_source: Some(Arc::new(move || {
+                    if unreadable.load(std::sync::atomic::Ordering::SeqCst) {
+                        return Err(NetworkUnread);
+                    }
+                    Ok(lock(&net_src).clone())
+                })),
                 port_override: Some(0),
                 timings,
                 claudesk_version: "0.0.0-test".into(),
@@ -1096,6 +1123,7 @@ mod tests {
             dir,
             ts,
             net,
+            net_unreadable,
         }
     }
 
@@ -1333,7 +1361,7 @@ mod tests {
             Handle::current(),
             ControllerOptions {
                 addr_source: Arc::new(|| Some(IpAddr::V4(Ipv4Addr::LOCALHOST))),
-                network_source: Some(Arc::new(|| None)),
+                network_source: Some(Arc::new(|| Ok(None))),
                 port_override: Some(port),
                 timings: fast(),
                 claudesk_version: "0.0.0-test".into(),
@@ -1359,7 +1387,7 @@ mod tests {
             Handle::current(),
             ControllerOptions {
                 addr_source: Arc::new(|| None),
-                network_source: Some(Arc::new(|| None)),
+                network_source: Some(Arc::new(|| Ok(None))),
                 port_override: Some(0),
                 timings: fast(),
                 claudesk_version: "0.0.0-test".into(),
@@ -2912,6 +2940,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_failed_network_read_is_not_a_network_change_until_it_keeps_failing() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let (r, p, id) = wifi_rig().await;
+        assert!(r.ctrl.network_trust_until_leave(&id));
+        let wifi = r.ctrl.wifi_addr().expect("Wi-Fi listener");
+        let mut c = connect_at(&r, &p, wifi).await;
+        assert!(alive(&mut c).await);
+
+        // Failures short of the limit, a good read, then as many again: nothing moves, because
+        // only failures IN A ROW count.
+        for _ in 0..2 {
+            r.net_unreadable.store(true, SeqCst);
+            for _ in 1..MAX_FAILED_READS {
+                r.ctrl.tick();
+            }
+            r.net_unreadable.store(false, SeqCst);
+            r.ctrl.tick();
+        }
+        assert_eq!(r.ctrl.wifi_addr(), Some(wifi), "same listener");
+        assert!(alive(&mut c).await, "the phone's session survives");
+        assert!(r.ctrl.state().network.expect("current").temporary);
+
+        // It keeps failing: the link fails closed.
+        r.net_unreadable.store(true, SeqCst);
+        for _ in 0..MAX_FAILED_READS {
+            r.ctrl.tick();
+        }
+        assert_eq!(r.ctrl.wifi_addr(), None);
+        assert!(!alive(&mut c).await);
+        // The network reads again, but a temporary trust that ended stays ended.
+        r.net_unreadable.store(false, SeqCst);
+        r.ctrl.tick();
+        assert!(!r.ctrl.state().network.expect("current").trusted);
+        assert_eq!(r.ctrl.wifi_addr(), None);
+    }
+
+    #[tokio::test]
     async fn overlapping_ticks_keep_the_newer_reading() {
         // The first read hangs until released and answers with the OLD network; a second tick
         // starts meanwhile and reads the NEW one. The new one must be what is kept.
@@ -2932,9 +2997,9 @@ mod tests {
                 Some((started, gate)) => {
                     started.send(()).expect("test waits");
                     let _ = gate.recv_timeout(Duration::from_secs(5));
-                    Some(old2.clone())
+                    Ok(Some(old2.clone()))
                 }
-                None => Some(new2.clone()),
+                None => Ok(Some(new2.clone())),
             }
         }));
         let dir = tempfile::tempdir().expect("tempdir");

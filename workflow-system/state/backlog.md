@@ -232,21 +232,6 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Priority:** medium
 - **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*: runnable now, waiting on ordinary use with PiP on. Readings on the installed `v0.12.1` (up since 2026-12-24 10:51): ~12:06 (desktop 1 active) and 12:08 (desktop 4 active), both all 4 user Spaces. Too early for the working-day criterion; one more reading at least several hours later closes this
 
-## Code-quality findings — m21-wp5-trusted-wifi (2026-12-21)
-
-- **Pointer:** **5 MINOR** remain from the review of `0c2bee7..8644c49` (the MAJOR, the open-coded trusted-network rules, and 2 MINOR, the stale `route`/`arp` comments and `companion_publish`'s misplaced doc, were resolved by task m21-wp5-networks-module; see CHANGELOG 2026-12-21): `scutil` with no timeout in the poll, the log-capture lock in the wrong module, the label cap duplicated in the UI, the offline path's first sheet-open not listening yet, the networks section as inline JSX.
-
-  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m21-wp5-trusted-wifi — 2026-12-21`.
-- **Priority:** low (5 MINOR)
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
-- **Pickup shape:** the offline first-open and the scutil timeout ride with a paydown (WP6 was waived); the rest are one small cleanup.
-
-## Code-quality findings — m21-wp4-input-commands (2026-12-19)
-
-- **Pointer:** 7 open: `2026-12-19-QUALITY-WP4-NO-BLOCK-GUARD-RENAME-NOT-LEDGERED`, `2026-12-19-QUALITY-WP4-SEND-PROMPT-SECOND-BLANK-CHECK`, `2026-12-19-QUALITY-WP4-RESTORE-COMMAND-TWO-CONSTANTS`, `2026-12-19-QUALITY-WP4-NAMED-KEYS-THREE-LISTS`, `2026-12-19-QUALITY-WP4-ERRORCODE-FROM-WIRE-UNTESTED`, `2026-12-19-QUALITY-WP4-TOKEN-TOO-LONG-WORDS`, `2026-12-19-QUALITY-WP4-PLACEHOLDER-ACTIVATE-READS-OK`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m21-wp4-input-commands — 2026-12-19`.
-- **Priority:** medium
-- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
-
 ## SURFACE-2026-12-24-TWO-TESTS-FAIL-UNDER-A-FULLY-PARALLEL-GATE
 - **Source:** feature:verify-auto (paydown-2026-12-24 WP5)
 - **Target level:** product:wbs

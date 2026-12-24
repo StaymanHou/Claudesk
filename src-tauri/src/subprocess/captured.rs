@@ -2,9 +2,10 @@
 //! drained while it runs, a hard deadline that kills its whole process group, and output capped
 //! at [`CAPTURED_PIPE_MAX`].
 //!
-//! Callers: `adjudicator` (`claude -p`, M15) and `remote_cmd` / `remote_link` (one-shot `ssh`
-//! execs, M17). Each picks the program and args and maps [`RunError`] to its own words. Moved
-//! here from `adjudicator` at M17 WP3 so the ssh side stops borrowing an unrelated subsystem's
+//! Callers include `adjudicator` (`claude -p`, M15), `remote_cmd` / `remote_link` (one-shot `ssh`
+//! execs, M17) and `companion_link::net` (`scutil`); grep `run_captured(` for all of them before
+//! changing the kill, grace or cap. Each picks the program and args and maps [`RunError`] to its
+//! own words. Moved here from `adjudicator` at M17 WP3 so the ssh side stops borrowing an unrelated subsystem's
 //! types (the WP2 review's `…-SSH-RUNNER-BORROWS-ADJUDICATOR-TYPES`).
 
 use std::io::Write;

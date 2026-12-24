@@ -185,7 +185,7 @@ No executable change. ⚠️ Keep the RUSTDOC gate step (D9) in its own commit: 
 - QF `12-02-SURFACES-CAPS-MAPPING-LOSSY` · QF `12-02-RIGHTPANEL-SURFACES-UNDEFINED-AGENT`
 - QF `11-27-WORKSPACE-REDUNDANT-WORKFLOW-DERIVATION` · QF `11-27-DRIFT-COPY-UNEVEN-ORIGIN-WORDING`
 
-## WP7: Companion link  `[impact: Med · effort: S · risk: Low–Med]` · feature
+## WP7: Companion link ✅ DONE 2026-12-24  `[impact: Med · effort: S · risk: Low–Med]` · feature
 
 Live checks use `tooling/companion-client/`, never the operator's phone.
 
