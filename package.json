@@ -13,7 +13,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:link": "node tooling/link-check/linkCheck.mjs",
-    "verify:auto": "pnpm lint && pnpm format:check && ./node_modules/.bin/tsc --noEmit && pnpm check:link && pnpm test && cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test",
+    "verify:auto": "pnpm lint && pnpm format:check && ./node_modules/.bin/tsc --noEmit && pnpm check:link && pnpm test && cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && RUSTDOCFLAGS='-D rustdoc::broken_intra_doc_links' cargo doc --no-deps --document-private-items && cargo test",
     "test": "vitest run",
     "test:watch": "vitest"
   },

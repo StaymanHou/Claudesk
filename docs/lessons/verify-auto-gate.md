@@ -6,7 +6,7 @@ command, not a remembered list.** This doc holds the *why*, which is empirical o
 ## The gate, in order
 
 ```
-lint → format:check → tsc --noEmit → check:link → vitest → cargo fmt --check → cargo clippy --all-targets -D warnings → cargo test
+lint → format:check → tsc --noEmit → check:link → vitest → cargo fmt --check → cargo clippy --all-targets -D warnings → cargo doc (broken links denied) → cargo test
 ```
 
 Proven to exit non-zero on **both** a Prettier violation and a `cargo fmt` violation — i.e. the two
@@ -70,6 +70,13 @@ passes. It is erased, exactly as it is at runtime. The same name used as a **val
 `main.tsx`'s probe harnesses use it — URL-flag-gated lazy chunks that DO ship in the bundle; rollup links their own static imports, and only the names destructured at the `import()` site go unchecked), and CJS-interop differences for node_modules
 dependencies between the bundled build and the unbundled dev server. It renders nothing, so
 evaluation-time and mount-time throws belong to the boot render smoke (`src/__tests__/appBoot.test.tsx`).
+
+## `cargo doc` — the only step that sees a doc link to nothing
+
+Added 2026-12-24 (paydown WP2), after 43 unresolved links had piled up with every gate green. It denies
+only `rustdoc::broken_intra_doc_links` and costs about 7 s incremental (40 s on the first run). A link
+to a `#[cfg(test)]` item can never resolve: write the test's name in plain backticks (`tests::name`),
+and check it exists with `grep -rc "fn <name>"`, because nothing checks a backticked name.
 
 ## Planning around a deleted export (M13.5 WP3)
 
