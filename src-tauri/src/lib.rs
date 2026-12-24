@@ -741,6 +741,7 @@ pub fn run() {
             companion_link::commands::companion_link_state,
             companion_link::commands::companion_set_enabled,
             companion_link::commands::companion_pairing_open,
+            companion_link::commands::companion_address_code,
             companion_link::commands::companion_pairing_confirm,
             companion_link::commands::companion_pairing_cancel,
             companion_link::commands::companion_pairing_close,

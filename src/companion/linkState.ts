@@ -72,6 +72,9 @@ export interface PairingQr {
   dev_uri?: string;
 }
 
+/** The address-only code (`companion_address_code`): the pairing QR without its one-time code. */
+export type AddressQr = Omit<PairingQr, "expires_in_secs">;
+
 /** Emitted by Rust whenever anything the Phone sheet shows changed. */
 export const LINK_STATE_EVENT = "companion-link-state";
 
@@ -82,6 +85,8 @@ export const companionLink = {
     invoke<LinkStateView>("companion_set_enabled", { enabled }),
   /** Turns the link on, shows a fresh code. Rejects with a plain-words reason. */
   pairingOpen: () => invoke<PairingQr>("companion_pairing_open"),
+  /** The current address for the phone already paired. Read-only: opens no pairing window. */
+  addressCode: () => invoke<AddressQr>("companion_address_code"),
   pairingConfirm: () => invoke<boolean>("companion_pairing_confirm"),
   pairingCancel: () => invoke<boolean>("companion_pairing_cancel"),
   pairingClose: () => invoke<LinkStateView>("companion_pairing_close"),

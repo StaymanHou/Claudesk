@@ -42,12 +42,13 @@ const POLL_EVERY: Duration = Duration::from_secs(5);
 
 /// The pairing QR's payload (the phone side's URI, arch §D). `ts=` only while the tailnet
 /// listener is up, `lan=` only while the trusted-Wi-Fi one is (WP5; the phone side is told that
-/// `ts=` may be absent while Tailscale is down).
+/// `ts=` may be absent while Tailscale is down). `code: None` = the address-only code: the phone
+/// never pairs from it, it only takes the addresses if `fp=` is the certificate it has pinned.
 pub fn pairing_uri(
     ts: Option<SocketAddr>,
     lan: Option<SocketAddr>,
     fp: &Fingerprint,
-    code: &str,
+    code: Option<&str>,
 ) -> String {
     let mut uri = "claudesk-companion://pair?v=1".to_string();
     if let Some(ts) = ts {
@@ -56,7 +57,10 @@ pub fn pairing_uri(
     if let Some(lan) = lan {
         uri.push_str(&format!("&lan={lan}"));
     }
-    uri.push_str(&format!("&fp={}&code={code}", fingerprint_hex(fp)));
+    uri.push_str(&format!("&fp={}", fingerprint_hex(fp)));
+    if let Some(code) = code {
+        uri.push_str(&format!("&code={code}"));
+    }
     uri
 }
 
@@ -128,12 +132,46 @@ pub fn pairing_qr(link: &LinkController) -> Result<PairingQr, String> {
         ticket.ts_addr,
         ticket.lan_addr,
         &ticket.fingerprint,
-        &ticket.code,
+        Some(&ticket.code),
     );
     Ok(PairingQr {
         svg: qr_svg(&uri)?,
         expires_in_secs: ticket.expires_in_secs,
         addresses,
+        dev_uri: (link.identity() == LinkIdentity::Dev).then_some(uri),
+    })
+}
+
+/// The address-only code: the pairing QR without `code=`, for a phone that is ALREADY paired and
+/// lost the Mac's address (a network that blocks multicast DNS). Nothing in it expires.
+#[derive(Debug, Clone, Serialize)]
+pub struct AddressQr {
+    pub svg: String,
+    /// As [`PairingQr::addresses`].
+    pub addresses: Vec<String>,
+    /// As [`PairingQr::dev_uri`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dev_uri: Option<String>,
+}
+
+/// "Show address code" in the paired sheet. ⚠️ Read-only: it opens no pairing window and emits
+/// no state event (the sheet calls it again on every one).
+#[tauri::command]
+pub fn companion_address_code(link: State<'_, LinkController>) -> Result<AddressQr, String> {
+    address_qr(&link)
+}
+
+/// The body of [`companion_address_code`], extracted so a test drives it without Tauri state.
+pub fn address_qr(link: &LinkController) -> Result<AddressQr, String> {
+    let a = link.link_addresses()?;
+    let uri = pairing_uri(a.ts_addr, a.lan_addr, &a.fingerprint, None);
+    Ok(AddressQr {
+        svg: qr_svg(&uri)?,
+        addresses: [a.ts_addr, a.lan_addr]
+            .into_iter()
+            .flatten()
+            .map(|a| a.to_string())
+            .collect(),
         dev_uri: (link.identity() == LinkIdentity::Dev).then_some(uri),
     })
 }
@@ -320,16 +358,22 @@ mod tests {
         let lan = Some("192.0.2.7:47824".parse().expect("addr"));
         let fps = "ab".repeat(32);
         assert_eq!(
-            pairing_uri(ts, None, &fp, "CODE123"),
+            pairing_uri(ts, None, &fp, Some("CODE123")),
             format!("claudesk-companion://pair?v=1&ts=100.64.0.7:47824&fp={fps}&code=CODE123")
         );
         assert_eq!(
-            pairing_uri(ts, lan, &fp, "CODE123"),
+            pairing_uri(ts, lan, &fp, Some("CODE123")),
             format!("claudesk-companion://pair?v=1&ts=100.64.0.7:47824&lan=192.0.2.7:47824&fp={fps}&code=CODE123")
         );
         assert_eq!(
-            pairing_uri(None, lan, &fp, "CODE123"),
+            pairing_uri(None, lan, &fp, Some("CODE123")),
             format!("claudesk-companion://pair?v=1&lan=192.0.2.7:47824&fp={fps}&code=CODE123")
+        );
+        assert_eq!(
+            pairing_uri(ts, lan, &fp, None),
+            format!(
+                "claudesk-companion://pair?v=1&ts=100.64.0.7:47824&lan=192.0.2.7:47824&fp={fps}"
+            )
         );
     }
 

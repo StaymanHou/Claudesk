@@ -217,6 +217,13 @@ impl std::fmt::Debug for PairingTicket {
     }
 }
 
+/// Where the paired phone can reach Claudesk now ([`LinkController::link_addresses`]). No secret.
+pub struct LinkAddresses {
+    pub fingerprint: Fingerprint,
+    pub ts_addr: Option<SocketAddr>,
+    pub lan_addr: Option<SocketAddr>,
+}
+
 #[derive(Clone)]
 pub struct LinkController {
     inner: Arc<Inner>,
@@ -482,6 +489,26 @@ impl LinkController {
             self.refresh_network_soon();
         }
         out
+    }
+
+    /// The addresses for a phone that is already paired. ⚠️ Reads only: no pairing window, no
+    /// key generation, no bind, no emit, so the verifier stays strict (pinned certificate only).
+    pub fn link_addresses(&self) -> Result<LinkAddresses, String> {
+        let st = lock(&self.inner.st);
+        if st.link.phone.is_none() {
+            return Err("No phone is paired.".to_string());
+        }
+        let KeyState::Ready(cert) = &st.key else {
+            return Err("The link key is not ready.".to_string());
+        };
+        if st.tailnet.is_none() && st.wifi.is_none() {
+            return Err("The phone link is not listening.".to_string());
+        }
+        Ok(LinkAddresses {
+            fingerprint: cert.fingerprint,
+            ts_addr: st.tailnet.as_ref().map(|l| l.addr),
+            lan_addr: st.wifi.as_ref().map(|l| l.addr),
+        })
     }
 
     /// The sheet closed.
@@ -2642,6 +2669,76 @@ mod tests {
         assert_eq!(qr.addresses, vec![ts.clone(), lan.clone()]);
         let uri = qr.dev_uri.expect("dev identity");
         assert!(uri.contains(&format!("ts={ts}&lan={lan}&fp=")), "{uri}");
+    }
+
+    #[tokio::test]
+    async fn the_address_code_carries_no_code_and_opens_no_pairing() {
+        let (r, p, _id) = wifi_rig().await;
+        // The sheet closed after pairing, as the operator leaves it.
+        r.ctrl.pairing_close();
+        let mut c = connect(&r, &p).await;
+        assert!(alive(&mut c).await);
+        let file = link_file_path(r.dir.path());
+        let before = std::fs::read(&file).expect("link.json");
+        let cert = r.ctrl.server_cert().expect("cert").fingerprint;
+
+        let qr = super::super::commands::address_qr(&r.ctrl).expect("qr");
+        let ts = r.ctrl.listen_addr().expect("ts").to_string();
+        assert_eq!(qr.addresses, vec![ts.clone()]);
+        assert_eq!(
+            qr.dev_uri.expect("dev identity"),
+            format!(
+                "claudesk-companion://pair?v=1&ts={ts}&fp={}",
+                super::super::tls::fingerprint_hex(&cert)
+            )
+        );
+
+        let st = r.ctrl.state();
+        assert!(st.pairing.is_none(), "no pairing window");
+        assert!(!st.sheet_open);
+        let mut stranger = connect(&r, &phone()).await;
+        assert!(
+            closed(&mut stranger).await,
+            "an unpinned phone is still refused"
+        );
+        assert!(
+            alive(&mut c).await,
+            "the paired phone's session is untouched"
+        );
+        assert_eq!(std::fs::read(&file).expect("link.json"), before);
+        assert_eq!(r.ctrl.server_cert().expect("cert").fingerprint, cert);
+    }
+
+    #[tokio::test]
+    async fn the_address_code_follows_the_listeners() {
+        let (r, _p, id) = wifi_rig().await;
+        let uri = || {
+            super::super::commands::address_qr(&r.ctrl)
+                .expect("qr")
+                .dev_uri
+                .expect("dev identity")
+        };
+        assert!(!uri().contains("lan="), "an untrusted network is not named");
+        r.ctrl.network_trust(&id, true);
+        let ts = r.ctrl.listen_addr().expect("ts");
+        let lan = r.ctrl.wifi_addr().expect("lan");
+        assert!(uri().contains(&format!("&ts={ts}&lan={lan}&fp=")));
+        *lock(&r.ts) = None;
+        r.ctrl.tick();
+        assert!(uri().contains(&format!("?v=1&lan={lan}&fp=")));
+    }
+
+    #[tokio::test]
+    async fn no_address_code_without_a_phone_or_a_listener() {
+        let r = rig(fast());
+        r.ctrl.pairing_open().expect("ticket");
+        let err = |r: &Rig| super::super::commands::address_qr(&r.ctrl).expect_err("refused");
+        assert_eq!(err(&r), "No phone is paired.");
+
+        let (r, _p, _id) = wifi_rig().await;
+        r.ctrl.set_enabled(false);
+        assert_eq!(err(&r), "The phone link is not listening.");
+        assert!(!r.ctrl.state().enabled, "asking never turns the link on");
     }
 
     #[tokio::test]

@@ -12,6 +12,8 @@ live check of the link runs without the real phone. Design: `workflow-system/pro
 
 1. In the dev app, open pairing (`companion_pairing_open`). Under the dev identity the result
    carries `dev_uri`, the same URI the QR encodes.
+   (`companion_address_code` is the paired sheet's address-only code: the same URI with no
+   `code=`. It opens no pairing, so `pair` cannot use it.)
 2. `python3 tooling/companion-client/client.py pair '<dev_uri>'`, then confirm on the Mac
    (`companion_pairing_confirm`, or the Phone sheet from WP3). It prints the `result`, then
    `hello`, the snapshot and live messages for `--for` seconds.

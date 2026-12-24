@@ -30,6 +30,7 @@ import {
   type NetworkView,
   type PairingQr,
 } from "./linkState";
+import { PairedAddressCode } from "./PairedAddressCode";
 import {
   NOT_ON_A_NETWORK,
   TRUSTED_UNTIL_LEAVE,
@@ -269,7 +270,7 @@ export function PhoneSheet({ state, onClose }: PhoneSheetProps) {
                   ` · Paired ${formatPairedAt(state?.paired_at ?? null)}`}
               </span>
             </p>
-            <div className="phone-sheet-buttons">
+            <PairedAddressCode state={state}>
               <button
                 type="button"
                 className="confirm-dialog-btn confirm-dialog-btn-danger"
@@ -278,7 +279,7 @@ export function PhoneSheet({ state, onClose }: PhoneSheetProps) {
               >
                 Unpair
               </button>
-            </div>
+            </PairedAddressCode>
           </>
         );
       case "unpaired":
@@ -293,7 +294,7 @@ export function PhoneSheet({ state, onClose }: PhoneSheetProps) {
                   className="phone-sheet-qr"
                   data-testid="phone-sheet-qr"
                   // The SVG is built in Rust from a fixed template (rects + one path), no
-                  // user text: the one sanctioned innerHTML on this surface.
+                  // user text (`PairedAddressCode`'s is the same template).
                   dangerouslySetInnerHTML={{ __html: qr.svg }}
                 />
                 <p className="phone-sheet-note">
