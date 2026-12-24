@@ -1,6 +1,6 @@
 ---
 workflow: feature
-state: ship (complete)
+state: Completed 2026-12-24
 created: 2026-12-24
 drive_mode: autopilot
 ---
@@ -8,7 +8,7 @@ drive_mode: autopilot
 # Feature: Paydown 2026-12-24 WP8 — Status channel: hook install and listener
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** Completed 2026-12-24
 **Created:** 2026-12-24
 **Source:** `workflow-system/product/backlog-paydown-wbs.md` §WP8 (ruling R3; defaults D4, D7, D8)
 
@@ -80,8 +80,8 @@ that delivers its line without closing costs all sessions 2 s. Eight smaller fin
     Test scope: full — last phase (the ship gate)
 
 ## Current Node
-- **Path:** Feature > review-quality
-- **Active scope:** review-quality
+- **Path:** Feature > closed
+- **Active scope:** none
 - **Blocked:** none
 - **Unvisited:** none
 - **Open discoveries:** none
@@ -95,3 +95,20 @@ Action: the expected lines name the limit; the peer rules are unchanged
 ## Discoveries
 <!-- Format: [SURFACED-<date>] <target node> — <summary>
      Each entry is also logged to workflow-system/state/backlog.md -->
+
+## Code-Quality Review — 2026-12-24 (`d07b8a1`)
+0 CRITICAL, 1 MAJOR, 5 MINOR, all FIXED in the finalize commit:
+- **MAJOR (fixed)** `arch/agent-clis.md` still said a symlinked hooks file becomes a regular one.
+- **MINOR (fixed)** two test doc comments had landed on a neighbouring new test.
+- **MINOR (fixed)** the arch file's "Log lines" sub-bullet had moved under another bullet.
+- **MINOR (fixed)** `emit_start_error` no longer emitted; inlined at its one caller.
+- **MINOR (fixed)** the broadcaster's two "did not start" arms also go through the funnel.
+Re-gate: 9/9 exit 0, vitest 4628, cargo 1901.
+
+## Retrospect
+- **What changed in our understanding:** the install failure had two silent siblings (the socket, the broadcaster), so the fix is one funnel for "the dots will stay dark", not a toast for one event.
+- **Assumptions that held:** every logged stall was the forwarded shape; a serial loop with better limits is enough.
+- **Assumptions that were wrong:** that a per-read timeout plus a cap is enough with `read_line`; that call never returns to a trickling client, so the loop reads by chunk.
+- **Approach delta:** none in scope. One new test hung under its own mutant and is now bounded.
+
+**Closure:** Requester = operator; closure notice for self-record.

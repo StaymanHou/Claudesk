@@ -4017,8 +4017,6 @@ mod tests {
         assert!(serde_json::from_str::<LinkOverlayStatus>("\"detached\"").is_err());
     }
 
-    /// The sink's body (the emitter seam): each edge goes through the registry, and the update is
-    /// emitted with the registry lock RELEASED (an emit under the lock would block the drain).
     #[test]
     fn a_failed_link_edge_emit_stops_and_is_answered() {
         let (reg, key) = remote_reg();
@@ -4034,6 +4032,8 @@ mod tests {
         assert_eq!(tries.get(), 1);
     }
 
+    /// The sink's body (the emitter seam): each edge goes through the registry, and the update is
+    /// emitted with the registry lock RELEASED (an emit under the lock would block the drain).
     #[test]
     fn apply_link_edge_drives_the_overlay_and_emits_outside_the_lock() {
         let (reg, key) = remote_reg();

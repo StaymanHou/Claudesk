@@ -165,22 +165,9 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Priority:** low
 - **Status:** open — upstream (mccc); **sent 2026-11-27** (`HANDOFF-to-mccc-2026-11-27-f10b-classifier-and-install-sh-backup.md`, §2; re-checked present at mccc `f8e8873`). Claudesk only re-runs the script. Stays open until mccc applies or declines it.
 
-## Code-quality findings — hook-listener-read-timeout (2026-11-27)
-
-- **Pointer:** **1 MAJOR + 5 MINOR** from the review of `e96e3b4`. MAJOR: the 2 s timeout caps one stall, but a byte-every-2-s client holds the loop and stalls add up on a bad shared `ssh -R` link (the backlog can fill again); why the forwarded channel never closed is still unknown. MINOR: a per-connection `try_clone` the doc says is free; the EINVAL check's call site is unpinned; a third `now_ms`; a stale writer list in the `status_log` doc; `lines=` counts garbage lines. Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# hook-listener-read-timeout — 2026-11-27`.
-- **Priority:** medium (the MAJOR), low (the rest)
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
-- **Pickup shape:** the MAJOR waits for the next stall's `HOOKSOCK` line (evidence first); the MINORs fit one small cleanup task.
-
 ## Code-quality findings — paydown-2026-11-27-wp9-cc-session-shape (2026-11-27)
 
 - **Pointer:** 4 open: `2026-11-27-QUALITY-WP9-DRIVE-MODE-WIRE-THIRD-COPY`, `2026-11-27-QUALITY-WP9-ENV-DRIVE-MODE-LOOKUP-TWICE`, `2026-11-27-QUALITY-WP9-SPAWN-PARALLEL-TARGET-MATCHES`, `2026-11-27-QUALITY-WP9-GUARD-FAILURE-MESSAGES-DUMP-BODY`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp9-cc-session-shape — 2026-11-27`.
-- **Priority:** low
-- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
-
-## Code-quality findings — paydown-2026-11-27-wp10-remote-link-lifecycle (2026-11-27)
-
-- **Pointer:** 2 open: `2026-11-27-QUALITY-WP10-DRAIN-LOOP-SECOND-TRY-STATE`, `2026-11-27-QUALITY-WP10-LINK-EDGE-EMIT-IGNORES-FAILURE`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp10-remote-link-lifecycle — 2026-11-27`.
 - **Priority:** low
 - **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
@@ -203,22 +190,6 @@ the durability half holds — that is what the pain point was about, not the WBS
 ## Code-quality findings — m19-wp5-agy-status-backend (2026-12-02)
 
 - **Pointer:** 1 open: `2026-12-02-QUALITY-AGENT-TAG-VALIDATED-PER-CONSUMER`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp5-agy-status-backend — 2026-12-02`.
-- **Priority:** medium
-- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
-
-## SURFACE-2026-12-02-HOOK-INSTALL-REPLACES-A-SYMLINKED-HOOKS-FILE
-- **Source:** feature:verify-self (M19 WP6 Phase 3, runner probe)
-- **Target level:** product:arch
-- **Type:** gap
-- **Summary:** Both hooks-file writers (`hook_install::named_entry::write_root` for `~/.gemini/config/hooks.json`, and the original `hook_install::write_settings` for `~/.claude/settings.json`) write by tmp + rename. When the file is a SYMLINK (a dotfiles-managed config), the rename replaces the link with a regular file: the user's entries are carried over (no data loss), but the link to the dotfiles repo is silently cut, and the dotfiles copy no longer gets Claudesk's entry.
-- **Context:** Shown live in a scratch run (link → regular file; target unchanged). The operator's own files are not symlinks today, so nothing is affected now; this matters for a dotfiles user of the open-source app. The shipped CC writer has behaved this way since M3.
-- **Suggested action:** resolve the path with `canonicalize` before the write (write the temp beside the TARGET and rename over the target), for both writers; a test with a symlinked file asserting it is still a symlink and the target holds the entry.
-- **Priority:** low
-- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
-
-## Code-quality findings — m19-wp6-agy-hooks-install (2026-12-03)
-
-- **Pointer:** 3 open: `2026-12-03-QUALITY-HOOK-INSTALL-ERROR-HAS-NO-SUBSCRIBER`, `2026-12-03-QUALITY-NAMED-ENTRY-DUPLICATE-CHECK-ONLY-FIRST`, `2026-12-03-QUALITY-NAMED-ENTRY-RMW-RACE-UNDOCUMENTED`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp6-agy-hooks-install — 2026-12-03`.
 - **Priority:** medium
 - **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 

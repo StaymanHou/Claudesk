@@ -4,52 +4,6 @@ This file collects findings surfaced by `feature-review-quality` between ship an
 
 To pick up: read the entries below, then run `/feature-refactor` to address them. To dismiss: edit the originating WIP file's `## Code-Quality Review` section and mark the line `[DISMISSED]`.
 
-# hook-listener-read-timeout — 2026-11-27
-
-*(feature-review-quality on ship commit `e96e3b4`, window `e96e3b4^..e96e3b4`; drive_mode=autopilot. 0 CRITICAL, 1 MAJOR, 5 MINOR, all auto-backlogged.)*
-
-## SURFACE-2026-11-27-QUALITY-HOOK-LISTENER-STALLS-STILL-ADD-UP
-- **Source:** feature-review-quality (hook-listener-read-timeout, MAJOR)
-- **Type:** gap (residual risk + open root cause)
-- **Summary:** The 2 s idle read timeout (`hook_socket::HOOK_READ_TIMEOUT`) caps ONE stalled connection, but two shapes of the same failure remain. (1) The timeout is per read, so a client that sends a byte at least every 2 s holds the serial loop with no limit. (2) Stalls add up: if the single `ssh -R` link carrying every remote hook goes bad, each forwarded event costs every session 2 s, and at more than one remote event per 2 s the 128-connection listen backlog fills again (`HOOK write-failed`). The root cause of the 2026-11-27 incident is still open: the stuck client was most likely a forwarded channel, and why it delivered its line and never closed is unknown.
-- **Suggested action:** on the next stall, read the `HOOKSOCK read-timeout` lines (`peer=ssh` + `lines=1` confirms the forwarded-channel hypothesis) and find why the forward does not close. Then consider a total per-connection cap (a hook writes one line; e.g. 5 s wall-clock from accept), and decide whether remote-forwarded connections need their own lane (ordering is per session, so a per-session ordered handoff would keep the order guarantee).
-- **Priority:** medium
-
-## SURFACE-2026-11-27-QUALITY-PEER-TRY-CLONE-ON-EVERY-CONNECTION
-- **Source:** feature-review-quality (hook-listener-read-timeout, MINOR)
-- **Type:** tech-debt (doc overclaim)
-- **Summary:** `accept_loop` calls `stream.try_clone()` on every accepted connection (an fd dup + close) although the peer is only needed on timeout, which contradicts `peer_info`'s "the hot path pays nothing".
-- **Suggested action:** keep the `BufReader`, loop on `read_line`, and use `reader.get_ref()` at timeout.
-- **Priority:** low
-
-## SURFACE-2026-11-27-QUALITY-EINVAL-CALL-SITE-UNPINNED
-- **Source:** feature-review-quality (hook-listener-read-timeout, MINOR)
-- **Type:** test precision (machine pinned, caller not)
-- **Summary:** The EINVAL test pins the `peer_already_closed` classifier, but deleting the `!peer_already_closed(&e)` check in `accept_loop` passes every test and brings back one stderr line per local hook event.
-- **Suggested action:** extract the per-connection timeout setup into a function that returns whether to warn, and test that function, or accept the gap (stderr noise only).
-- **Priority:** low
-
-## SURFACE-2026-11-27-QUALITY-THIRD-NOW-MS-HELPER
-- **Source:** feature-review-quality (hook-listener-read-timeout, MINOR)
-- **Type:** tech-debt (duplication)
-- **Summary:** `status_log::now_ms` is a third copy beside `time_store::now_ms` (same clamp-to-0 contract, already `pub`) and `config_store::now_ms` (different fallback).
-- **Suggested action:** reuse `time_store::now_ms`, or note why `status_log` keeps its own (a leaf module that should not depend on `time_store`).
-- **Priority:** low
-
-## SURFACE-2026-11-27-QUALITY-STATUS-LOG-WRITER-LIST-STALE
-- **Source:** feature-review-quality (hook-listener-read-timeout, MINOR)
-- **Type:** doc drift
-- **Summary:** The `status_log` module doc's "Concurrency-safe" bullet names the drain thread + register/deregister commands as the writers; the hook-listener thread is now a third.
-- **Suggested action:** add the listener thread to that bullet.
-- **Priority:** low
-
-## SURFACE-2026-11-27-QUALITY-HOOKSOCK-LINES-COUNTS-GARBAGE
-- **Source:** feature-review-quality (hook-listener-read-timeout, MINOR)
-- **Type:** doc/semantics mismatch
-- **Summary:** The `lines=` field of `HOOKSOCK read-timeout` counts every non-empty line, including ones that fail `parse_line`; the format doc calls them lines the connection "had already delivered".
-- **Suggested action:** rename to "received" in the doc, or count only parsed lines.
-- **Priority:** low
-
 # paydown-2026-11-27-wp9-cc-session-shape — 2026-11-27
 
 *(feature-review-quality on ship commit `ee37ae3`, window `ee37ae3^..ee37ae3`; drive_mode=autopilot. 0 CRITICAL, 0 MAJOR, 5 MINOR, all auto-backlogged.)*
@@ -82,26 +36,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Suggested action:** a one-line property statement in front of each dump, as their neighbouring asserts already have.
 - **Priority:** low
 
-# paydown-2026-11-27-wp10-remote-link-lifecycle — 2026-11-27
-
-*(feature-review-quality on ship commit `226f863`, window `226f863^..226f863`; drive_mode=autopilot. 0 CRITICAL, 0 MAJOR, 6 MINOR, all auto-backlogged.)*
-
-## SURFACE-2026-11-27-QUALITY-WP10-DRAIN-LOOP-SECOND-TRY-STATE
-- **Source:** feature-review-quality (paydown-2026-11-27 WP10, MINOR)
-- **Location:** src-tauri/src/status_broadcaster/commands.rs: `drain_loop` emit block
-- **Finding:** The emit block calls `app.try_state::<SharedRegistry>()` a second time. That branch is unreachable (the first lookup succeeded), and if it were hit it would drop the update silently, unlike the first lookup's explicit "dropping event" log.
-- **Suggested action:** Lift the registry handle out of the first block and reuse it for `emit_settled`.
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-11-27-QUALITY-WP10-LINK-EDGE-EMIT-IGNORES-FAILURE
-- **Source:** feature-review-quality (paydown-2026-11-27 WP10, MINOR)
-- **Location:** src-tauri/src/status_broadcaster/mod.rs: `apply_link_edge`
-- **Finding:** The unit-returning `emit` is wrapped to `Ok(())` and the result is `.ok()`'d, so the link-edge path never stops on a failed emit while the drain/promote/clear paths do. It is benign (a failed emit leaves the registry unchanged, so the re-read matches), but asymmetric.
-- **Suggested action:** Make `apply_link_edge`'s `emit` (the `LinkEdgeSink` body) return `Result<(), String>` and pass `emit_raw` straight through.
-- **Priority:** low
-- **Status:** pending
-
 # m19-wp3-agy-session — 2026-12-02
 
 *(feature-review-quality on ship commit `92aea81`, window `92aea81^..92aea81`; drive_mode=autopilot. 0 CRITICAL, 1 MAJOR, 5 MINOR, all auto-backlogged; the WIP-tree MINOR was fixed in place before finalize.)*
@@ -132,33 +66,4 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Context:** The exact "correct mechanism behind a caller that does not honor it" shape the `agent/` module header names as this repo's recurring defect. Behaviour today is correct and tested per consumer (mutation-proven each); this is future-reader cost.
 - **Suggested action:** parse the tag once at the wire boundary (a typed tri-state, e.g. `HookAgent::{Known(Agent), Unknown}` via a custom deserializer, or a single `HookEvent::agent()` accessor with the field private), so a forgotten check is a type error. Keep the four existing tests as the regression net.
 - **Priority:** medium
-- **Status:** pending
-
-# m19-wp6-agy-hooks-install — 2026-12-03
-
-## SURFACE-2026-12-03-QUALITY-HOOK-INSTALL-ERROR-HAS-NO-SUBSCRIBER
-- **Source:** feature-review-quality (M19 WP6, MAJOR)
-- **Type:** gap (failure surface)
-- **Summary:** `hook_install::commands::install_agent_hooks_on_launch` (and, since M3, `install_on_launch` in `lib.rs`) report failures with `eprintln!` plus `emit("hook-install-error", …)`, documented as "never swallowed". But no frontend code subscribes to `hook-install-error` (`grep -rln 'hook-install-error' src` → 0), the emit can fire from the setup worker before any webview listener exists, and an installed `.app`'s stderr reaches nobody.
-- **Context:** WP6 adds a likelier failure: the user owns `~/.gemini/config/hooks.json`, so a malformed file (refused, correctly) leaves the `agy` dot dark with no visible cause. The CLAUDE.md rule "silence from a component whose success is invisible is not evidence it works" applies.
-- **Suggested action:** either add a subscriber (a toast, buffered so a pre-listener emit isn't lost, e.g. a managed "last install errors" state the frontend reads on mount) or reword the docs to say stderr / `status-channel.log` is the only surface, and write the failure into `status-channel.log` so a dot investigation finds it. A test that a refused install leaves a reader-visible record.
-- **Priority:** medium
-- **Status:** pending
-
-## SURFACE-2026-12-03-QUALITY-NAMED-ENTRY-DUPLICATE-CHECK-ONLY-FIRST
-- **Source:** feature-review-quality (M19 WP6, MINOR)
-- **Type:** tech-debt (invariant wording vs code)
-- **Summary:** `NamedRoot::merge` refuses OUR name holding a non-object only at its FIRST occurrence; later duplicate keys of our name are folded away whatever they hold (`{"claudesk": {}, "claudesk": "on"}` silently drops `"on"`). The module doc's invariant reads as covering every occurrence.
-- **Context:** duplicates of our key can only come from a hand edit; folding them is the intended self-heal, so the question is wording, or refusing any non-object occurrence.
-- **Suggested action:** either check every position (and add the case to test (iv)) or reword the invariant to "the first occurrence".
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-12-03-QUALITY-NAMED-ENTRY-RMW-RACE-UNDOCUMENTED
-- **Source:** feature-review-quality (M19 WP6, MINOR)
-- **Type:** tech-debt (concurrency doc)
-- **Summary:** `named_entry::install`'s read-modify-write has no lock. The per-identity temp name (added at Phase 3 verify-self) stops dev and prod clobbering one temp, but two launches at the same moment can each read the old root, and the later rename drops the earlier identity's new entry until that identity relaunches. A rewrite also resets the file mode to the umask default.
-- **Context:** dev + prod side by side is a stated dogfooding setup; the window is milliseconds and a relaunch self-heals.
-- **Suggested action:** say so in `write_root`'s doc (or add an advisory `flock` on a sidecar), and preserve the existing file's mode on rewrite.
-- **Priority:** low
 - **Status:** pending

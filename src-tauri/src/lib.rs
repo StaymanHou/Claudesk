@@ -461,12 +461,10 @@ pub fn run() {
                                     rx,
                                 );
                             } else {
-                                eprintln!("[claudesk] status-broadcaster: hook receiver already taken; not starting drain thread");
+                                channel_problems::report(&handle, "the status broadcaster did not start: its event stream was already taken");
                             }
                         }
-                        Err(e) => eprintln!(
-                            "[claudesk] status-broadcaster: could not lock hook receiver: {e}"
-                        ),
+                        Err(e) => channel_problems::report(&handle, &format!("the status broadcaster did not start: {e}")),
                     }
                     // M9 WP2 Phase 3: the SECOND, gated consumer of the SAME fan-out
                     // stream — the time-analytics writer. Open the per-identity SQLite
@@ -522,7 +520,7 @@ pub fn run() {
                     }
                     app.manage(state);
                 }
-                Err(e) => hook_socket::commands::emit_start_error(&handle, &e),
+                Err(e) => channel_problems::report(&handle, &format!("hook-socket listener failed to start: {e}")),
             }
             // M17 WP3 — the remote host links (one ssh master per host, started on demand).
             // Managed even when the hook socket failed: the link resolves the socket PATH, and a

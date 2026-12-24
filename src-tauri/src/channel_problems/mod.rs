@@ -1,7 +1,8 @@
 //! Failures that leave the status dots dark: a hook that could not be registered, a hook socket
-//! that could not be opened (paydown-2026-12-24 WP8, operator ruling R3).
+//! that could not be opened, a broadcaster with no event stream (paydown-2026-12-24 WP8, operator
+//! ruling R3).
 //!
-//! Both happen during `.setup()`, before any webview listens, and an installed `.app`'s stderr
+//! They happen during `.setup()`, before any webview listens, and an installed `.app`'s stderr
 //! reaches nobody. So [`report`] is THE funnel, and it leaves three records: stderr, a line in
 //! `status-channel.log` (where a dot investigation starts), and the managed [`ChannelProblems`]
 //! list, which the webview reads on mount. The event only carries that same list, for a failure
@@ -104,8 +105,9 @@ mod tests {
     }
 
     /// Every failure on the way to a working channel goes through [`report`]: the launch install
-    /// (`~/.claude`, each profile, each agent CLI) and the socket start. The callers hold an
-    /// `AppHandle`, so no unit test reaches them.
+    /// (`~/.claude`, each profile, each agent CLI), the socket start, and the two arms where the
+    /// broadcaster has no event stream. The callers hold an `AppHandle`, so no unit test reaches
+    /// them.
     #[test]
     fn every_setup_failure_is_reported_through_the_funnel() {
         let flat =
@@ -124,9 +126,12 @@ mod tests {
             2,
             "the profile loop and the agent loop"
         );
-        let socket = flat(include_str!("../hook_socket/commands.rs"));
-        assert!(socket.contains("crate::channel_problems::report(app,"));
-        for (name, src) in [("lib", lib), ("install", install), ("socket", socket)] {
+        assert_eq!(
+            lib.matches("channel_problems::report(&handle,").count(),
+            4,
+            "the install, the socket, and the broadcaster's two arms"
+        );
+        for (name, src) in [("lib", lib), ("install", install)] {
             for old in ["hook-install-error", "hook-socket-error"] {
                 assert!(!src.contains(old), "{name} still emits {old}");
             }

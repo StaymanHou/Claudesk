@@ -505,8 +505,6 @@ mod tests {
     }
 
     #[test]
-    /// (vii) The write is atomic: every rewrite renames a NEW file over the old one, so the
-    /// inode changes (a direct in-place write keeps it). Install and uninstall both.
     fn a_symlinked_hooks_file_stays_a_link_through_install_and_uninstall() {
         let d = TempDir::new().unwrap();
         let real = write(&d, USER_FILE);
@@ -520,6 +518,8 @@ mod tests {
     }
 
     #[test]
+    /// (vii) The write is atomic: every rewrite renames a NEW file over the old one, so the
+    /// inode changes (a direct in-place write keeps it). Install and uninstall both.
     fn vii_every_rewrite_replaces_the_file_by_rename() {
         let ino = |p: &Path| std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(p).unwrap());
         let d = TempDir::new().unwrap();

@@ -88,6 +88,19 @@
 - **Backlog resolved:** SURFACE-2026-12-19-QUALITY-WP4-ERRORCODE-FROM-WIRE-UNTESTED — error codes are parsed through serde's own names, with a round-trip test.
 - **Backlog resolved:** SURFACE-2026-12-19-QUALITY-WP4-TOKEN-TOO-LONG-WORDS — an over-long key text is refused in words that name its own limit.
 - **Backlog resolved:** SURFACE-2026-12-19-QUALITY-WP4-PLACEHOLDER-ACTIVATE-READS-OK — the placeholder `activate` answers an internal error.
+- **Feature shipped:** When Claudesk cannot register its hook or open its status socket, the app now says so instead of leaving the dots grey, and one stuck hook connection no longer holds up every session's dot.
+- **Backlog resolved:** SURFACE-2026-12-02-HOOK-INSTALL-REPLACES-A-SYMLINKED-HOOKS-FILE — both hooks-file writers follow a symlink and rewrite its target, so a dotfiles link survives.
+- **Backlog resolved:** SURFACE-2026-12-03-QUALITY-HOOK-INSTALL-ERROR-HAS-NO-SUBSCRIBER — a failed hook install, a hook socket that cannot open and a broadcaster that cannot start each show a notice in the app and write a line to `status-channel.log`.
+- **Backlog resolved:** SURFACE-2026-12-03-QUALITY-NAMED-ENTRY-DUPLICATE-CHECK-ONLY-FIRST — a non-object under Claudesk's name is refused at any of its occurrences.
+- **Backlog resolved:** SURFACE-2026-12-03-QUALITY-NAMED-ENTRY-RMW-RACE-UNDOCUMENTED — the dev/prod write race is documented as accepted, and a rewrite keeps the file's mode.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-HOOK-LISTENER-STALLS-STILL-ADD-UP — a connection is cut off 5 s after it opens, or 250 ms after its line when it is forwarded over ssh, which every logged stall was; why such a channel does not close by itself is still unknown.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-PEER-TRY-CLONE-ON-EVERY-CONNECTION — the listener no longer duplicates each connection, and looks up the client only once it has outstayed a limit.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-EINVAL-CALL-SITE-UNPINNED — setting the timeout is one tested function, so dropping its check fails a test.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-HOOKSOCK-LINES-COUNTS-GARBAGE — the log's doc says `lines` counts the lines received.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-THIRD-NOW-MS-HELPER — the status log uses `time_store::now_ms`.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-STATUS-LOG-WRITER-LIST-STALE — the doc names every writer of the status log.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP10-DRAIN-LOOP-SECOND-TRY-STATE — the drain loop looks the registry up once per event.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP10-LINK-EDGE-EMIT-IGNORES-FAILURE — a failed emit on the link path stops and is reported, as on the other paths.
 
 ## 2026-12-23
 

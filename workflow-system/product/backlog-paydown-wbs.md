@@ -198,7 +198,7 @@ Live checks use `tooling/companion-client/`, never the operator's phone.
   `12-19-WP4-ERRORCODE-FROM-WIRE-UNTESTED` · QF `12-19-WP4-TOKEN-TOO-LONG-WORDS` · QF
   `12-19-WP4-PLACEHOLDER-ACTIVATE-READS-OK`
 
-## WP8: Status channel: hook install and listener  `[impact: High · effort: S–M · risk: Med]` · feature
+## WP8: Status channel: hook install and listener ✅ DONE 2026-12-24  `[impact: High · effort: S–M · risk: Med]` · feature
 
 Every status dot depends on this path. Tests first; check with the real hook script at the dev socket.
 

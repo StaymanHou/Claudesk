@@ -113,12 +113,6 @@ pub fn cleanup_socket(socket_path: &std::path::Path) {
     }
 }
 
-/// Surface a listener-start failure ([`crate::channel_problems::report`]), never swallow.
-/// The status surfaces default to `Unknown` when the socket never binds.
-pub fn emit_start_error(app: &AppHandle, err: &str) {
-    crate::channel_problems::report(app, &format!("hook-socket listener failed to start: {err}"));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
