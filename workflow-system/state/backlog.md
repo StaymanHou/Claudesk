@@ -165,16 +165,6 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Priority:** low
 - **Status:** open — upstream (mccc); **sent 2026-11-27** (`HANDOFF-to-mccc-2026-11-27-f10b-classifier-and-install-sh-backup.md`, §2; re-checked present at mccc `f8e8873`). Claudesk only re-runs the script. Stays open until mccc applies or declines it.
 
-## SURFACE-2026-12-18-PIP-STUCK-ON-ONE-DESKTOP
-- **Source:** operator report (2026-12-18, during M21 WP1); fixed in code by task `pip-stuck-on-one-desktop` (2026-12-18), archived in `workflow-system/state/archive/`.
-- **Target level:** task (verification only)
-- **Type:** bug
-- **Summary:** Remaining open work: confirm the fix in an INSTALLED build. The code fix (re-join a shown PiP stranded on another desktop, on every desktop switch) is dev-verified live and shipped in `v0.12.0`, installed on this Mac (seen 2026-12-23).
-- **Context:** The macOS-side trigger that drops the panel to one Space was never reproduced; the fix heals it at the next desktop switch whatever the cause. Installed-build stderr is not visible, so the `re-joined all Spaces` log line cannot be the evidence there.
-- **Suggested action:** On the installed `v0.12.0`: with PiP mode On and a workspace open, switch desktops several times over a working day, then read the installed PiP's Space membership with SkyLight `SLSCopySpacesForWindows` (the task's `spaces.swift` recipe is in the archived WIP): all 4 user Spaces = PASS. A positive observable, not "no complaints".
-- **Priority:** medium
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*: runnable now, waiting on ordinary use with PiP on. Readings on the installed `v0.12.1` (up since 2026-12-24 10:51): ~12:06 (desktop 1 active) and 12:08 (desktop 4 active), both all 4 user Spaces. Too early for the working-day criterion; one more reading at least several hours later closes this
-
 ## SURFACE-2026-12-24-TWO-TESTS-FAIL-UNDER-A-FULLY-PARALLEL-GATE
 - **Source:** feature:verify-auto (paydown-2026-12-24 WP5)
 - **Target level:** product:wbs
@@ -204,3 +194,13 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Suggested action:** `/feature-spec` once the 2026-12-24 paydown sweep is folded back; start with live probes of points 1–3.
 - **Priority:** medium
 - **Status:** pending
+
+## SURFACE-2026-12-24-STATUS-CHANNEL-INSTALLED-BUILD-CHECK
+- **Source:** paydown 2026-12-24 WP8 (`d07b8a1`), carried over at the sweep's fold-back
+- **Target level:** task (verification only)
+- **Type:** gap
+- **Summary:** WP8's status-channel changes (hook registration and socket failures reported, the listener's connection limits) were checked on the dev build only. Check them once on an installed build launched from Finder.
+- **Context:** the hook registration and the socket run at launch, where a Finder-launched app's environment differs from a terminal's. WP9's spawn changes ride the same build; its hands-on look was waived.
+- **Suggested action:** at the next `/release`, launch the installed app from Finder, open a workspace, and see in the installed `status-channel.log` that its events are `emitted`, that no hook-install or hook-socket failure line follows the launch, and that a forwarded remote connection is cut at about 250 ms rather than 2 s.
+- **Priority:** medium
+- **Status:** open — waits on the next release
