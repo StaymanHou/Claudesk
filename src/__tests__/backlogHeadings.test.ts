@@ -60,12 +60,22 @@ describe("⚠️ backlog headings", () => {
     it(`no \`## \` heading in ${rel} occurs twice`, () => {
       expect(duplicated(read(rel))).toEqual([]);
     });
-    it(`${rel} is not vacuous: it has SURFACE headings to check`, () => {
-      expect(
-        headings(read(rel)).filter((h) => SURFACE.test(h)).length,
-      ).toBeGreaterThan(0);
-    });
   }
+
+  it("is not vacuous: backlog.md has SURFACE headings to check", () => {
+    expect(
+      headings(read("workflow-system/state/backlog.md")).filter((h) =>
+        SURFACE.test(h),
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+  // No findings is this file's GOAL state (a paydown sweep empties it), so only its title is
+  // required: it proves the right file was read.
+  it("reads the real findings file, which may hold no findings", () => {
+    expect(read("workflow-system/state/backlog-quality-findings.md")).toMatch(
+      /^# Backlog — Code-Quality Findings$/m,
+    );
+  });
 });
 
 describe("the heading checks catch what they exist for (positive controls)", () => {

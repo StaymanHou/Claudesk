@@ -19,12 +19,12 @@
 import type { CompanionCommand } from "./companionStore";
 import type { KeyEntry } from "./linkBridge";
 
-/** The commands with a header button; `show_docs` is the right panel's (`PanelTargets`). */
+/** The commands `Workspace` runs; `show_docs` is the right panel's (`PanelTargets`). */
 export type HeaderCommand = Exclude<CompanionCommand, "show_docs">;
 
 /** What a refused handle says, in plain words for the phone. */
 export interface Refusal {
-  code: "surface_absent" | "internal";
+  code: "surface_absent" | "internal" | "waiting_for_answer";
   message: string;
 }
 
@@ -35,6 +35,7 @@ export interface WorkspaceTargets {
   /**
    * Run a header command through the button's own path. Resolves `null` once the command was
    * sent, or a refusal (the button is not shown here, or the session refused the injection).
+   * `remote_session` has no button: it goes to Rust, which pushes the ID to the phone itself.
    */
   runCommand(command: HeaderCommand): Promise<Refusal | null>;
   /** `keys` whose focus record is the terminal: the VT bytes into the CC session (WP4 Phase 2). */

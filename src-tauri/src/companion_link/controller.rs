@@ -25,8 +25,9 @@ use super::log::event as log;
 use super::net::{self, LocalNetwork, NetworkUnread};
 use super::networks::{self, NetworkView};
 use super::pairing;
-use super::protocol::{ErrorBody, ErrorCode, OutMsg, Request};
+use super::protocol::{ErrorBody, ErrorCode, OutMsg, Request, RunCommandName};
 use super::read_side::{status_message, PublishKind, ReadSide, StatusSource};
+use super::remote_session::RemoteSessions;
 use super::server::{accept_loop, LinkHooks, RouteFuture, ServerShared, Timings};
 use super::store::keystore::{ensure_link_key, rotate, EnsuredKey, KeyRead, KeyStore, Unreadable};
 use super::store::{
@@ -162,6 +163,7 @@ struct Inner {
     server: Arc<ServerShared>,
     read_side: Arc<ReadSide>,
     bridge: Arc<Bridge>,
+    remote_sessions: Arc<RemoteSessions>,
     st: Mutex<CtrlState>,
     /// The network reads failed in a row ([`MAX_FAILED_READS`]). Held by [`LinkController::tick`]
     /// from its network read until that reading is applied, so the poll and an on-demand read
@@ -312,7 +314,7 @@ impl LinkHooks for CtrlHooks {
     /// Arch §F: `activate` is Rust's own (the window op, enqueued on the main thread); every
     /// other command goes to the webview, and `focus_workspace` activates the window once the
     /// webview has promoted the workspace.
-    fn route(&self, req: Request) -> RouteFuture {
+    fn route(&self, req_id: &serde_json::Value, req: Request) -> RouteFuture {
         let Some(inner) = self.inner.upgrade() else {
             return Box::pin(async {
                 Err(ErrorBody {
@@ -327,8 +329,32 @@ impl LinkHooks for CtrlHooks {
         }
         let then_activate = matches!(req, Request::FocusWorkspace { .. });
         let bridge = inner.bridge.clone();
+        let remote = match &req {
+            Request::RunCommand {
+                workspace_id,
+                command: RunCommandName::RemoteSession,
+            } => {
+                inner.remote_sessions.forget(workspace_id);
+                Some((
+                    req_id.clone(),
+                    workspace_id.clone(),
+                    inner.remote_sessions.clone(),
+                ))
+            }
+            _ => None,
+        };
+        let server = inner.server.clone();
         Box::pin(async move {
             bridge.ask(req).await?;
+            if let Some((req_id, workspace_id, sessions)) = remote {
+                // ⚠️ Spawned in the poll that completes this future: the session loop writes the
+                // `result` before it looks at the outbound queue, so the push always follows it.
+                let outcome = sessions.take(&workspace_id);
+                tokio::spawn(async move {
+                    let push = sessions.push_outcome(req_id, &workspace_id, outcome).await;
+                    server.push(push);
+                });
+            }
             if then_activate {
                 // The workspace is promoted either way; the answer says whether the window
                 // actually came forward (decision A's honesty).
@@ -374,6 +400,7 @@ impl LinkController {
             Inner {
                 read_side,
                 bridge,
+                remote_sessions: Arc::default(),
                 identity,
                 link_path,
                 key_store,
@@ -711,6 +738,11 @@ impl LinkController {
     /// for `req_id` (late or unknown: dropped).
     pub fn reply(&self, req_id: u64, reply: WebReply) -> bool {
         self.inner.bridge.reply(req_id, reply)
+    }
+
+    /// `companion_remote_session`'s state (what was typed where, and what is left to push).
+    pub fn remote_sessions(&self) -> Arc<RemoteSessions> {
+        self.inner.remote_sessions.clone()
     }
 
     /// One status-broadcaster update → the connected phone (dropped when none is connected; the
@@ -1779,6 +1811,93 @@ mod tests {
                 return Some(v);
             }
         }
+    }
+
+    /// `companion_remote_session` as the webview calls it before answering: a session already on.
+    fn begin_on(ctrl: &LinkController, id: &str) {
+        let status = crate::cc_status_file::CcStatus {
+            activity: crate::cc_status_file::Activity::TakesInput,
+            remote_id: Some(id.to_string()),
+            prompted_at_ms: None,
+        };
+        let refused = ctrl
+            .remote_sessions()
+            .begin(
+                "ws-2",
+                "cc-1",
+                None,
+                Arc::new(move || Ok(status.clone())),
+                |_| panic!("nothing is typed when it is on"),
+            )
+            .expect("begin");
+        assert_eq!(refused, None);
+    }
+
+    const REMOTE_SESSION: &str =
+        r#"{"type":"run_command","req_id":"r","workspace_id":"ws-2","command":"remote_session"}"#;
+
+    #[tokio::test]
+    async fn remote_session_answers_first_then_pushes_once_and_logs_no_id() {
+        let cap = crate::companion_link::log::capture();
+        let mut rt = routed(fast());
+        let mut c = pair(&rt.r, &phone()).await;
+        for (req_id, id) in [("r1", "cse_secretA"), ("r2", "session_secretB")] {
+            let line =
+                REMOTE_SESSION.replace(r#""req_id":"r""#, &format!(r#""req_id":"{req_id}""#));
+            send(&mut c, &line).await;
+            let asked = next_asked(&mut rt).await;
+            begin_on(&rt.r.ctrl, id);
+            assert!(rt.r.ctrl.reply(asked.req_id, web_ok()));
+            // The very next messages, in order: nothing is skipped over (besides `hello`).
+            let mut got = Vec::new();
+            while got.len() < 2 {
+                let v = next_msg(&mut c).await.expect("a message");
+                if v["type"] != "hello" {
+                    got.push(v);
+                }
+            }
+            assert_eq!(
+                (&got[0]["type"], &got[0]["ok"]),
+                (&"result".into(), &true.into())
+            );
+            assert_eq!(
+                got[1],
+                serde_json::json!({"type":"remote_session","req_id":req_id,"workspace_id":"ws-2","state":"on","session_id":id})
+            );
+        }
+        let lines = cap.take();
+        assert!(lines.iter().any(|l| l.contains("request: run_command")));
+        assert!(!lines.iter().any(|l| l.contains("secret")), "{lines:?}");
+    }
+
+    #[tokio::test]
+    async fn a_refused_remote_session_pushes_nothing_and_a_stale_outcome_is_never_sent() {
+        let mut rt = routed(fast());
+        let mut c = pair(&rt.r, &phone()).await;
+        // Left behind by a request whose ok came too late.
+        begin_on(&rt.r.ctrl, "cse_stale");
+        send(&mut c, REMOTE_SESSION).await;
+        let asked = next_asked(&mut rt).await;
+        let refusal = serde_json::from_value(serde_json::json!(
+            {"ok": false, "error": {"code": "waiting_for_answer", "message": "a question"}}
+        ));
+        assert!(rt.r.ctrl.reply(asked.req_id, refusal.expect("reply")));
+        let res = next_result(&mut c).await.expect("result");
+        assert_eq!(res["error"]["code"], "waiting_for_answer");
+        send(&mut c, r#"{"type":"ping"}"#).await;
+        assert_eq!(next_msg(&mut c).await.expect("pong")["type"], "pong");
+
+        // An ok with no outcome (a bug) still owes its push: failed, not the stale ID.
+        begin_on(&rt.r.ctrl, "cse_stale");
+        send(&mut c, REMOTE_SESSION).await;
+        let asked = next_asked(&mut rt).await;
+        assert!(rt.r.ctrl.reply(asked.req_id, web_ok()));
+        assert_eq!(next_result(&mut c).await.expect("result")["ok"], true);
+        let push = next_msg(&mut c).await.expect("push");
+        assert_eq!(
+            (&push["state"], &push["req_id"]),
+            (&"failed".into(), &"r".into())
+        );
     }
 
     #[tokio::test]

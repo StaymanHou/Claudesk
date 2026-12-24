@@ -285,6 +285,8 @@ export interface MountOptions {
    * drive-mode apply must survive without leaving its one-shot spawn override behind.
    */
   detachedPane?: boolean;
+  /** The workspace has no running session (its spawn has not resolved, or it ended). */
+  noSession?: boolean;
   /** M17 WP4 — the workspace's project key (a remote `ssh://` key, say). Defaults to a local path. */
   projectPath?: string;
   /** M17 WP5 — the app's notice for this workspace (a failed Detach). */
@@ -328,7 +330,7 @@ export async function mountWorkspace(opts: MountOptions) {
   const model = {
     id: MOUNTED_ID,
     project_path: opts.projectPath ?? "/tmp/scratch/scratch-a",
-    cc_session_id: "cc-1",
+    cc_session_id: opts.noSession ? null : "cc-1",
     display_name: "scratch-a",
     pending_action: null,
     open_intent: "fire",

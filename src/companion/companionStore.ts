@@ -2,7 +2,8 @@
 //
 // Two facts per workspace id, both written BY the workspace (the only place they are known):
 //
-// - `commands`: the subset of `clear` / `session_restore` / `show_docs` it offers RIGHT NOW.
+// - `commands`: the subset of `clear` / `session_restore` / `show_docs` / `remote_session` it
+//   offers RIGHT NOW (the last has no control on the Mac: a local CC session that is running).
 //   Written by `Workspace.tsx` from the very booleans that decide whether the two header buttons
 //   and the Docs tab render (`showClearButton`, `showSkillButtons`, the workflow funnel), so the
 //   phone's keys and the Mac cannot disagree.
@@ -19,7 +20,11 @@
 // A workspace's entry is dropped when it closes (Workspace unmounts; all workspaces otherwise stay
 // mounted). A tiny external store: the app-level publisher subscribes; React reads nothing here.
 
-export type CompanionCommand = "clear" | "session_restore" | "show_docs";
+export type CompanionCommand =
+  | "clear"
+  | "session_restore"
+  | "show_docs"
+  | "remote_session";
 export type FocusRecord = "terminal" | "prompt";
 export type FocusSurface = FocusRecord | "other";
 
@@ -52,11 +57,13 @@ export function companionCommands(shown: {
   clear: boolean;
   restore: boolean;
   docs: boolean;
+  remoteSession: boolean;
 }): CompanionCommand[] {
   const out: CompanionCommand[] = [];
   if (shown.clear) out.push("clear");
   if (shown.restore) out.push("session_restore");
   if (shown.docs) out.push("show_docs");
+  if (shown.remoteSession) out.push("remote_session");
   return out;
 }
 

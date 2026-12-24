@@ -30,6 +30,8 @@ pub enum ErrorCode {
     SurfaceAbsent,
     TooLarge,
     Timeout,
+    /// A question, a permission prompt or a menu is open in the session, so nothing was typed.
+    WaitingForAnswer,
 }
 
 impl ErrorCode {
@@ -145,6 +147,8 @@ pub enum RunCommandName {
     SessionRestore,
     /// Front the workspace's Docs tab (what ⌘⇧K does there). Never activates the window.
     ShowDocs,
+    /// Turn on Claude Code Remote Control; the ID follows in a push ([`super::remote_session`]).
+    RemoteSession,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -333,6 +337,7 @@ pub fn parse_line(line: &[u8]) -> InMsg {
                         Some("clear") => RunCommandName::Clear,
                         Some("session_restore") => RunCommandName::SessionRestore,
                         Some("show_docs") => RunCommandName::ShowDocs,
+                        Some("remote_session") => RunCommandName::RemoteSession,
                         _ => return bad(req_id),
                     };
                     Request::RunCommand {

@@ -1,6 +1,6 @@
 //! The companion link's Tauri surface (WBS 2.7) and its wiring into the app (`install`).
 //!
-//! Every command is SYNC and does only short local work (a `link.json` write, a key-store read
+//! Every command but [`companion_remote_session`] is SYNC and does only short local work (a `link.json` write, a key-store read
 //! with interaction disabled, a socket bind): nothing in it waits on the network or the phone.
 //! `sync_commands_do_not_block.rs` checks that transitively. The accept loop and the 5 s poll
 //! run on tokio workers, spawned inside `async move` blocks.
@@ -10,7 +10,8 @@
 //! returns the URI, for the stand-in phone (`tooling/companion-client/`).
 
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use qrcodegen::{QrCode, QrCodeEcc};
@@ -24,8 +25,13 @@ use super::controller::{
 use super::identity::LinkIdentity;
 use super::log::event as log;
 use super::read_side::StatusSource;
+use super::remote_session::Refused;
 use super::store::keystore::key_store_for;
 use super::tls::{fingerprint_hex, Fingerprint};
+use crate::cc_session::{
+    commands::{inject_bytes, InjectPurpose},
+    SessionRegistry,
+};
 use crate::status_broadcaster::commands::STATUS_EVENT;
 use crate::status_broadcaster::SharedRegistry;
 
@@ -277,6 +283,66 @@ pub fn companion_reply(link: State<'_, LinkController>, req_id: u64, result: Web
     link.reply(req_id, result)
 }
 
+/// The pid whose status file says whether Remote Control is on in `session_id`, or why that session
+/// cannot have it.
+fn remote_control_pid(reg: &SessionRegistry, session_id: &str) -> Result<Option<u32>, String> {
+    let agent = reg.agent_of(session_id).map_err(|e| e.to_string())?;
+    let remote = reg.remote_of(session_id).map_err(|e| e.to_string())?;
+    let capable = agent.is_some_and(|a| crate::agent::agent_caps(a).remote_control);
+    if !capable || remote.is_some() {
+        return Err("Remote Control is not available in that workspace.".to_string());
+    }
+    reg.pid(session_id).map_err(|e| e.to_string())
+}
+
+/// `run_command remote_session` for one workspace (the webview maps it to its live session): turn
+/// on Remote Control there unless it is on already. `null` = accepted, and the controller pushes
+/// the ID or a failure once the request is answered; else the refusal for the phone.
+///
+/// Refused here too, not only in the webview, for a session with no `remote_control` cap (another
+/// agent, a login shell) and for a remote one (its status file is on the host).
+#[tauri::command]
+pub async fn companion_remote_session(
+    app: tauri::AppHandle,
+    workspace_id: String,
+    session_id: String,
+    project_path: String,
+) -> Result<Option<Refused>, String> {
+    crate::blocking::on_blocking_worker("turning on Remote Control", move || {
+        let registry = app.state::<Mutex<SessionRegistry>>();
+        let (pid, ctrl_s_at_ms) = {
+            let reg = registry
+                .lock()
+                .map_err(|_| "session registry lock poisoned".to_string())?;
+            let pid = remote_control_pid(&reg, &session_id)?;
+            (pid, reg.ctrl_s_at_ms(&session_id))
+        };
+        let root = app.path().home_dir().ok().and_then(|home| {
+            crate::config_store::commands::live_config_target(
+                &app,
+                &registry,
+                Path::new(&project_path),
+                Some(&session_id),
+            )
+            .map(|t| crate::transcript::commands::transcript_root(&home, t))
+        });
+        let read: super::remote_session::StatusRead = match (root, pid) {
+            (Some(root), Some(pid)) => {
+                let path = crate::cc_status_file::status_file_path(&root, pid);
+                Arc::new(move || crate::cc_status_file::read_status(&path, pid))
+            }
+            _ => Arc::new(|| Err(crate::cc_status_file::StatusUnread::Missing)),
+        };
+        let sessions = app.state::<LinkController>().remote_sessions();
+        sessions.begin(&workspace_id, &session_id, ctrl_s_at_ms, read, |bytes| {
+            inject_bytes(&registry, &session_id, bytes, InjectPurpose::Core, |n| {
+                crate::time_store::commands::record_keystroke_activity(&app, &session_id, n)
+            })
+        })
+    })
+    .await
+}
+
 /// Build the controller, apply the bind decision once (a link left on and paired comes back up),
 /// subscribe to the status broadcast, and start the 5 s poll. Called from `.setup()`.
 ///
@@ -350,6 +416,49 @@ pub fn install(app: &App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The command needs an `AppHandle`, so its hand-over of the operator's Ctrl+S time is pinned in
+    /// source: with `None` there, a held stash would be submitted and every other test still pass.
+    #[test]
+    fn the_command_hands_over_the_operators_ctrl_s_time() {
+        let src = include_str!("commands.rs");
+        let body = src
+            .split("pub async fn companion_remote_session(")
+            .nth(1)
+            .expect("the command");
+        let body = &body[..body.find("\n}").expect("its end")];
+        assert!(body.contains("(pid, reg.ctrl_s_at_ms(&session_id))"));
+        let begin = &body[body.find("sessions.begin(").expect("the call")..];
+        assert!(begin[..begin.find("|bytes|").expect("its writer")].contains("ctrl_s_at_ms,"));
+    }
+
+    #[test]
+    fn remote_control_is_for_a_local_claude_session_only() {
+        struct Fake;
+        impl crate::cc_session::CcSession for Fake {
+            fn send_input(&self, _: &[u8]) -> Result<(), crate::cc_session::CcError> {
+                Ok(())
+            }
+            fn resize(&self, _: u16, _: u16) -> Result<(), crate::cc_session::CcError> {
+                Ok(())
+            }
+            fn kill(&self) -> Result<(), crate::cc_session::CcError> {
+                Ok(())
+            }
+            fn mark_ready(&self) {}
+            fn pid(&self) -> Option<u32> {
+                Some(42)
+            }
+        }
+        let mut reg = SessionRegistry::new();
+        let claude = reg.insert_for_test(|_| Box::new(Fake));
+        let agy = reg.insert_agy_for_test(|_| Box::new(Fake));
+        let ssh = reg.insert_remote_for_test("host", |_| Box::new(Fake));
+        assert_eq!(remote_control_pid(&reg, &claude), Ok(Some(42)));
+        for refused in [agy.as_str(), ssh.as_str(), "cc-nope"] {
+            assert!(remote_control_pid(&reg, refused).is_err(), "{refused}");
+        }
+    }
 
     #[test]
     fn pairing_uri_carries_ts_and_lan_exactly_when_each_listener_is_up() {

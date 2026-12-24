@@ -87,6 +87,11 @@ export interface WorkspaceSurfaces {
   readonly supervisor: boolean;
   /** The prev/next turn-marker jump (operator ruling 2026-11-17: absent on remote, permanently). */
   readonly turnJump: boolean;
+  /**
+   * Claude Code Remote Control from the paired phone (`run_command remote_session`): it reads CC's
+   * local status file, so a remote workspace has none.
+   */
+  readonly remoteControl: boolean;
   /** The local fs watcher (`workspace_watch_start`). Off → the remote poller (`remote_poll_start`). */
   readonly fsWatch: boolean;
   // ⚠️ No `docsRead` (removed at M17 WP7): Docs reads either kind, because the backend routes
@@ -106,6 +111,7 @@ const LOCAL: WorkspaceSurfaces = Object.freeze({
   defaultApp: true,
   supervisor: true,
   turnJump: true,
+  remoteControl: true,
   fsWatch: true,
 });
 
@@ -122,19 +128,21 @@ const REMOTE: WorkspaceSurfaces = Object.freeze({
   defaultApp: false,
   supervisor: false,
   turnJump: false,
+  remoteControl: false,
   fsWatch: false,
 });
 
 // M19 WP4 — a LOCAL workspace whose agent is NOT Claude Code (the basic tier, `agy` first;
 // `arch/agent-clis.md` §E). The whole IDE half stays IN (editor, diff, terminal, tree, finder,
-// search, launchers, the fs watcher); only the two CC-tier surfaces go: the supervisor (it reads a
-// CC transcript and fires slash commands) and the turn jump (CC turn markers). Also the answer
+// search, launchers, the fs watcher); only the three CC-tier surfaces go: the supervisor (it reads a
+// CC transcript and fires slash commands), the turn jump (CC turn markers) and Remote Control. Also the answer
 // while a workspace's agent is not yet KNOWN (`undefined`): fail closed on the CC-tier surfaces,
 // never on the IDE half.
 const BASIC_TIER: WorkspaceSurfaces = Object.freeze({
   ...LOCAL,
   supervisor: false,
   turnJump: false,
+  remoteControl: false,
 });
 
 /** The surfaces of a LOCAL workspace: everything present. The default wherever none is passed. */
@@ -159,18 +167,22 @@ export function workspaceSurfaces(
 
 /**
  * A local workspace's surfaces for `caps`: each CC-tier surface follows its OWN cap, so an agent
- * with only one of the two keeps that one. ⚠️ Both or neither give the shared frozen sets; a mixed
+ * with only some of them keeps those. ⚠️ All or none give the shared frozen sets; a mixed
  * agent (none today) gets a NEW object per call, so memoize it before keying an effect on it.
  */
 export function surfacesForCaps(
-  caps: Pick<AgentCaps, "supervisor" | "turnMarkers">,
+  caps: Pick<AgentCaps, "supervisor" | "turnMarkers" | "remoteControl">,
 ): WorkspaceSurfaces {
-  if (caps.supervisor === caps.turnMarkers)
+  if (
+    caps.supervisor === caps.turnMarkers &&
+    caps.supervisor === caps.remoteControl
+  )
     return caps.supervisor ? LOCAL : BASIC_TIER;
   return Object.freeze({
     ...LOCAL,
     supervisor: caps.supervisor,
     turnJump: caps.turnMarkers,
+    remoteControl: caps.remoteControl,
   });
 }
 

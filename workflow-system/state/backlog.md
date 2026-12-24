@@ -204,3 +204,13 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Suggested action:** at the next `/release`, launch the installed app from Finder, open a workspace, and see in the installed `status-channel.log` that its events are `emitted`, that no hook-install or hook-socket failure line follows the launch, and that a forwarded remote connection is cut at about 250 ms rather than 2 s.
 - **Priority:** medium
 - **Status:** open — waits on the next release
+
+## SURFACE-2026-12-24-SKILL-BUTTONS-SUBMIT-AN-UNSENT-DRAFT
+- **Source:** feature-spec `companion-remote-session` (live probes, 2026-12-24)
+- **Target level:** task
+- **Type:** gap
+- **Summary:** The header's `clear` and `restore` buttons, and the phone's matching commands, type their command after whatever is in Claude Code's input, so an unsent draft is probably submitted with it.
+- **Context:** seen with `/rc` (`second draft/rc` arrived as a prompt); not tested for `/clear`. One write of Ctrl+S, the command and Enter keeps the draft on Claude Code 2.1.358, except when a stash is already held.
+- **Suggested action:** after `remote_session` ships, reuse its typing path for these buttons.
+- **Priority:** low
+- **Status:** open

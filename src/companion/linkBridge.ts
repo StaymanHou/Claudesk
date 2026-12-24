@@ -60,6 +60,7 @@ export type ErrorCodeWire =
   | "unknown_workspace"
   | "surface_absent"
   | "bad_request"
+  | "waiting_for_answer"
   | "internal";
 
 export interface LinkReply {

@@ -59,15 +59,19 @@ let ids: Record<"a" | "b", string> = { a: "", b: "" };
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 let nextReq = 1;
+/** What Rust answers `companion_remote_session` (null = accepted). */
+let remoteSessionAnswer: () => unknown = () => null;
 
 beforeEach(() => {
   localStorage.clear();
   resetCompanionStoreForTests();
   gate.enabled = false;
+  remoteSessionAnswer = () => null;
   bootIpc((cmd) => {
     if (cmd === "list_projects" || cmd === "prune_missing_projects") return [];
     if (cmd === "picker_announce_actions") return {};
     if (cmd === "companion_reply") return true;
+    if (cmd === "companion_remote_session") return remoteSessionAnswer();
     return null;
   });
 });
@@ -193,6 +197,32 @@ describe("the companion bridge on the real App", () => {
       expect(focusedId(), "a command never promotes").toBe(ids.b);
     },
   );
+
+  it("remote_session goes to Rust with THAT workspace's session; the webview types nothing", async () => {
+    await mountWithTwo();
+    const req = {
+      type: "run_command",
+      workspace_id: ids.a,
+      command: "remote_session",
+    } as const;
+    expect(await request(req)).toEqual({ ok: true });
+    expect(
+      calls
+        .filter((c) => c.cmd === "companion_remote_session")
+        .map((c) => c.args),
+    ).toEqual([{ workspaceId: ids.a, sessionId: "cc-a", projectPath: A }]);
+    expect(injects()).toEqual([]);
+    expect(focusedId(), "a command never promotes").toBe(ids.b);
+
+    // Rust's refusal reaches the phone as it is; a rejection is `internal`, never silence.
+    const refusal = { code: "waiting_for_answer", message: "a question" };
+    remoteSessionAnswer = () => refusal;
+    expect(await request(req)).toEqual({ ok: false, error: refusal });
+    remoteSessionAnswer = () => {
+      throw new Error("no such session");
+    };
+    expect((await request(req)).error?.code).toBe("internal");
+  });
 
   it("restore with the gate OFF (no restore button) is surface_absent and sends nothing", async () => {
     await mountWithTwo();

@@ -95,8 +95,9 @@ pub trait LinkHooks: Send + Sync {
     /// A validated command (arch §F), answered when the future ends. `activate` is answered in
     /// Rust; the rest go through the webview bridge. ⚠️ Must never block the caller: the work
     /// happens inside the returned future.
-    fn route(&self, req: Request) -> RouteFuture {
-        let _ = req;
+    /// `req_id` is the phone's own, only for echoing in a push that answers this request later.
+    fn route(&self, req_id: &serde_json::Value, req: Request) -> RouteFuture {
+        let _ = (req_id, req);
         Box::pin(async {
             Err(ErrorBody {
                 code: ErrorCode::Internal,
@@ -600,7 +601,10 @@ fn take_line(shared: &ServerShared, line: &[u8]) -> Step {
     match parse_line(line) {
         InMsg::Request { req_id, req } => {
             log(&format!("request: {}", req.kind()));
-            let fut = within_deadline(shared.hooks.route(req), shared.timings.request_deadline);
+            let fut = within_deadline(
+                shared.hooks.route(&req_id, req),
+                shared.timings.request_deadline,
+            );
             Step::Wait((req_id, fut))
         }
         InMsg::Refused {

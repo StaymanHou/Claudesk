@@ -47,6 +47,7 @@ afterEach(async () => {
 /**
  * The commands the header actually shows, read from the DOM. `show_docs` has no header button and
  * the right half is stubbed here: `docsTabMatchesCommands.test.tsx` holds it against the real tab.
+ * `remote_session` has no control on the Mac at all; its own test is below.
  */
 function rendered(el: Element): string[] {
   const out: string[] = [];
@@ -73,9 +74,30 @@ describe("a workspace reports its header commands", () => {
       shown,
       "positive control: the expected number rendered",
     ).toHaveLength(n);
-    expect(commandsFor(MOUNTED_ID).filter((c) => c !== "show_docs")).toEqual(
-      shown,
-    );
+    expect(
+      commandsFor(MOUNTED_ID).filter(
+        (c) => c !== "show_docs" && c !== "remote_session",
+      ),
+    ).toEqual(shown);
+  });
+
+  it.each([
+    ["gate OFF (not a workflow feature)", { gate: false, profile: null }, true],
+    ["a non-default profile", { gate: false, profile: "neo" }, true],
+    ["agy", { gate: true, profile: null, agent: AGENT_AGY }, false],
+    [
+      "an SSH workspace",
+      { gate: false, profile: null, projectPath: "ssh://u@host/Users/u/p" },
+      false,
+    ],
+    [
+      "no running session",
+      { gate: false, profile: null, noSession: true },
+      false,
+    ],
+  ] as const)("remote_session, %s: listed = %s", async (_c, opts, listed) => {
+    await mountWorkspace(opts);
+    expect(commandsFor(MOUNTED_ID).includes("remote_session")).toBe(listed);
   });
 
   it("drops the workspace when it closes", async () => {

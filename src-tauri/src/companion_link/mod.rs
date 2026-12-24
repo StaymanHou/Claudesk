@@ -31,6 +31,7 @@ pub mod networks;
 pub mod pairing;
 pub mod protocol;
 pub mod read_side;
+pub mod remote_session;
 pub mod server;
 pub mod store;
 pub mod tls;

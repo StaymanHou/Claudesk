@@ -126,6 +126,11 @@ const LEDGER: &[(&str, &str)] = &[
 ///   subprocess inside an external crate.
 const ASYNC_COMMANDS: &[(&str, &str)] = &[
     (
+        "companion_remote_session",
+        "reads one small file and writes to the PTY, holding the link's typed-at lock across both; \
+         the work runs on `on_blocking_worker`",
+    ),
+    (
         "agent_availability",
         "its first call may exec `<cli> --version` (bounded at 5 s, M19 WP4); the work runs on \
          `on_blocking_worker`",

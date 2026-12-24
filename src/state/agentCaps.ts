@@ -42,6 +42,8 @@ export interface AgentCaps {
   supervisor: boolean;
   remote: boolean;
   profiles: boolean;
+  /** Claude Code Remote Control (`/rc`), turned on from the paired phone. */
+  remoteControl: boolean;
 }
 
 const CLAUDE_CAPS: Readonly<AgentCaps> = Object.freeze({
@@ -53,6 +55,7 @@ const CLAUDE_CAPS: Readonly<AgentCaps> = Object.freeze({
   supervisor: true,
   remote: true,
   profiles: true,
+  remoteControl: true,
 });
 
 const AGY_CAPS: Readonly<AgentCaps> = Object.freeze({
@@ -64,6 +67,7 @@ const AGY_CAPS: Readonly<AgentCaps> = Object.freeze({
   supervisor: false,
   remote: false,
   profiles: false,
+  remoteControl: false,
 });
 
 /**

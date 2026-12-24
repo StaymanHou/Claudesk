@@ -1323,6 +1323,11 @@ pub trait CcSession: Send {
     /// Frontend has attached its output listener: flush any pre-subscription backlog and
     /// switch to live streaming (closes the WP9 shell-prompt race). Idempotent.
     fn mark_ready(&self);
+    /// The local agent process's pid. `None` when there is none to name: a remote session (its
+    /// child here is `ssh`) or an exited child.
+    fn pid(&self) -> Option<u32> {
+        None
+    }
     /// M17 WP5 (AC-4.4) — whether [`Self::detach`] is supported. Only a remote session can
     /// detach; `cc_detach` asks this BEFORE it takes the session out of the registry, so a local
     /// session is never removed without its kill.
@@ -1801,6 +1806,13 @@ impl PtyCcSession {
 }
 
 impl CcSession for PtyCcSession {
+    fn pid(&self) -> Option<u32> {
+        if self.remote_exit.is_some() {
+            return None;
+        }
+        self.child.lock().ok()?.process_id()
+    }
+
     fn send_input(&self, bytes: &[u8]) -> Result<(), CcError> {
         let mut writer = self.writer.lock().map_err(|_| CcError::Lock)?;
         writer
@@ -1879,6 +1891,9 @@ struct RegisteredSession {
     /// `cc_inject`'s caps gate ([`SessionRegistry::agent_of`]). `None` for the login-shell pane:
     /// it runs no agent, so no agent's caps apply to it.
     agent: Option<Agent>,
+    /// When the OPERATOR last typed Ctrl+S here (epoch ms): CC's "stash the draft". Read by the
+    /// phone's `remote_session`, which must not type while a stash may be held.
+    ctrl_s_at_ms: Option<u64>,
 }
 
 /// M18 WP2 — the permission posture a session STARTED CC with, which decides whether CC can open
@@ -1950,6 +1965,7 @@ impl SessionRegistry {
                 profile: None,
                 remote: None,
                 agent: Some(Agent::Claude),
+                ctrl_s_at_ms: None,
             },
         );
         id
@@ -1978,6 +1994,17 @@ impl SessionRegistry {
         self.insert(make)
     }
 
+    /// Test-only: register a fake REMOTE session on `host`, returning its id.
+    #[cfg(test)]
+    pub(crate) fn insert_remote_for_test(
+        &mut self,
+        host: &str,
+        make: impl FnOnce(String) -> Box<dyn CcSession>,
+    ) -> String {
+        self.insert_remote(host, make);
+        format!("cc-{}", self.next_id)
+    }
+
     /// Test-only: register a fake REMOTE session on `host` (for the per-host cap).
     #[cfg(test)]
     fn insert_remote(&mut self, host: &str, make: impl FnOnce(String) -> Box<dyn CcSession>) {
@@ -1991,6 +2018,7 @@ impl SessionRegistry {
                 profile: None,
                 remote: Some(RemoteExit::for_test(host)),
                 agent: Some(Agent::Claude),
+                ctrl_s_at_ms: None,
             },
         );
     }
@@ -2010,6 +2038,11 @@ impl SessionRegistry {
             .get(id)
             .map(|s| s.agent)
             .ok_or_else(|| CcError::UnknownSession(id.to_string()))
+    }
+
+    /// Session `id`'s local agent process ([`CcSession::pid`]).
+    pub fn pid(&self, id: &str) -> Result<Option<u32>, CcError> {
+        Ok(self.get(id)?.pid())
     }
 
     /// How many live REMOTE sessions run on `host`.
@@ -2280,6 +2313,7 @@ impl SessionRegistry {
                 profile: profile.map(|p| p.name),
                 remote: remote_handle,
                 agent: Some(agent),
+                ctrl_s_at_ms: None,
             },
         );
         Ok(id)
@@ -2307,6 +2341,7 @@ impl SessionRegistry {
                 remote: None,
                 // ...and no agent: no agent's caps apply to what is typed into it.
                 agent: None,
+                ctrl_s_at_ms: None,
             },
         );
         Ok(id)
@@ -2314,6 +2349,25 @@ impl SessionRegistry {
 
     pub fn input(&self, id: &str, bytes: &[u8]) -> Result<(), CcError> {
         self.get(id)?.send_input(bytes)
+    }
+
+    /// [`Self::input`] for the operator's OWN keystrokes (`cc_input`), noting a Ctrl+S. Bytes
+    /// Claudesk types itself go through `input`: its own stash comes back with its own command.
+    pub fn operator_input(&mut self, id: &str, bytes: &[u8]) -> Result<(), CcError> {
+        self.input(id, bytes)?;
+        // A paste arrives whole, bracketed; a 0x13 inside it is text, not the key.
+        if bytes.contains(&0x13) && !bytes.starts_with(b"\x1b[200~") {
+            if let Some(s) = self.sessions.get_mut(id) {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+                s.ctrl_s_at_ms = now.ok().and_then(|d| u64::try_from(d.as_millis()).ok());
+            }
+        }
+        Ok(())
+    }
+
+    /// When the operator last typed Ctrl+S into session `id` (epoch ms).
+    pub fn ctrl_s_at_ms(&self, id: &str) -> Option<u64> {
+        self.sessions.get(id)?.ctrl_s_at_ms
     }
 
     pub fn resize(&self, id: &str, cols: u16, rows: u16) -> Result<(), CcError> {

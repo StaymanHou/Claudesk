@@ -51,7 +51,10 @@ import {
   noteFocus,
   setWorkspaceCommands,
 } from "../../companion/companionStore";
-import { registerWorkspaceTargets } from "../../companion/companionTargets";
+import {
+  registerWorkspaceTargets,
+  type Refusal,
+} from "../../companion/companionTargets";
 import { sendTerminalBytes, sendTerminalKeys } from "../../companion/keyBytes";
 import { NOTHING_TO_SCROLL } from "../../companion/panelScroll";
 import { deriveRightSurface } from "./rightSurface";
@@ -984,6 +987,10 @@ export function Workspace({
     };
   }, [visible, workspaceId]);
 
+  // The phone's `remote_session`: a local Claude Code workspace whose session is running.
+  const remoteSessionShown =
+    surfaces.remoteControl && workspace.cc_session_id !== null;
+
   // M21 WP3 — tell the companion link which commands exist here, from the SAME booleans that
   // render the clear / restore buttons above and gate the Docs tab (never a copy of their
   // conditions; `RightPanelHost` renders the tab from this same funnel and inputs).
@@ -994,9 +1001,16 @@ export function Workspace({
         clear: clearShown,
         restore: skillRowShown,
         docs: workflowEnabled,
+        remoteSession: remoteSessionShown,
       }),
     );
-  }, [workspaceId, clearShown, skillRowShown, workflowEnabled]);
+  }, [
+    workspaceId,
+    clearShown,
+    skillRowShown,
+    workflowEnabled,
+    remoteSessionShown,
+  ]);
   // ...and forget this workspace when it closes (workspaces otherwise stay mounted).
   useEffect(() => () => dropWorkspace(workspaceId), [workspaceId]);
 
@@ -1021,10 +1035,22 @@ export function Workspace({
             return {
               code: "surface_absent",
               message:
-                command === "clear"
-                  ? "This workspace has no clear button right now."
-                  : "This workspace has no restore button right now.",
+                command === "remote_session"
+                  ? "This workspace has no running Claude Code session on this Mac."
+                  : command === "clear"
+                    ? "This workspace has no clear button right now."
+                    : "This workspace has no restore button right now.",
             };
+          if (command === "remote_session")
+            // `null` = accepted: Rust types `/rc` if it must and pushes the ID to the phone.
+            return invoke<Refusal | null>("companion_remote_session", {
+              workspaceId,
+              sessionId: companionSessionRef.current,
+              projectPath: workspace.project_path,
+            }).catch((e) => ({
+              code: "internal" as const,
+              message: String(e),
+            }));
           // The buttons' own fires: clear's, and the restore button's `fireSkill(command)`.
           const fire = companionFireRef.current;
           const toast =
@@ -1081,7 +1107,7 @@ export function Workspace({
           }
         },
       }),
-    [workspaceId],
+    [workspaceId, workspace.project_path],
   );
 
   return (

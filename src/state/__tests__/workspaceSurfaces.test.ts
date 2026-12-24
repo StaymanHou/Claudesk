@@ -37,20 +37,32 @@ describe("workspaceSurfaces", () => {
     const absent = (Object.keys(s) as (keyof WorkspaceSurfaces)[]).filter(
       (k) => !s[k],
     );
-    expect(absent.sort()).toEqual(["supervisor", "turnJump"]);
+    expect(absent.sort()).toEqual(["remoteControl", "supervisor", "turnJump"]);
     expect(Object.isFrozen(s)).toBe(true);
   });
 
-  it("each CC-tier surface follows its own cap (a third agent may have only one)", () => {
-    const absent = (supervisor: boolean, turnMarkers: boolean) =>
-      Object.entries(surfacesForCaps({ supervisor, turnMarkers }))
+  it("each CC-tier surface follows its own cap (a third agent may have only some)", () => {
+    const absent = (
+      supervisor: boolean,
+      turnMarkers: boolean,
+      remoteControl: boolean,
+    ) =>
+      Object.entries(
+        surfacesForCaps({ supervisor, turnMarkers, remoteControl }),
+      )
         .filter(([, on]) => !on)
         .map(([k]) => k)
         .sort();
-    expect(absent(true, true)).toEqual([]);
-    expect(absent(true, false)).toEqual(["turnJump"]);
-    expect(absent(false, true)).toEqual(["supervisor"]);
-    expect(absent(false, false)).toEqual(["supervisor", "turnJump"]);
+    expect(absent(true, true, true)).toEqual([]);
+    expect(absent(true, false, true)).toEqual(["turnJump"]);
+    expect(absent(false, true, true)).toEqual(["supervisor"]);
+    expect(absent(true, true, false)).toEqual(["remoteControl"]);
+    expect(absent(false, false, true)).toEqual(["supervisor", "turnJump"]);
+    expect(absent(false, false, false)).toEqual([
+      "remoteControl",
+      "supervisor",
+      "turnJump",
+    ]);
   });
 
   it("an unknown agent (undefined) fails closed on the CC tier only", () => {
@@ -81,6 +93,7 @@ describe("workspaceSurfaces", () => {
         "finderReveal",
         "defaultApp",
         "supervisor",
+        "remoteControl",
         "turnJump",
         "fsWatch",
       ].sort(),

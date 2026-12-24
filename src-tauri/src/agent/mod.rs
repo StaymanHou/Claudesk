@@ -467,6 +467,8 @@ pub struct AgentCaps {
     pub supervisor: bool,
     pub remote: bool,
     pub profiles: bool,
+    /// Claude Code Remote Control (`/rc`), turned on from the paired phone.
+    pub remote_control: bool,
 }
 
 /// Claude Code: everything Claudesk has ever built for it.
@@ -479,6 +481,7 @@ pub const CLAUDE_CAPS: AgentCaps = AgentCaps {
     supervisor: true,
     remote: true,
     profiles: true,
+    remote_control: true,
 };
 
 /// `agy` at the basic tier: a local terminal in the core shell, and nothing CC-specific.
@@ -491,6 +494,7 @@ pub const AGY_CAPS: AgentCaps = AgentCaps {
     supervisor: false,
     remote: false,
     profiles: false,
+    remote_control: false,
 };
 
 /// THE funnel. Ask this; never compare an agent value at a call site.
@@ -505,7 +509,7 @@ pub const fn agent_caps(agent: Agent) -> AgentCaps {
 mod tests {
     use super::*;
 
-    fn all(caps: AgentCaps) -> [bool; 8] {
+    fn all(caps: AgentCaps) -> [bool; 9] {
         let AgentCaps {
             workflow,
             model_override,
@@ -515,6 +519,7 @@ mod tests {
             supervisor,
             remote,
             profiles,
+            remote_control,
         } = caps;
         [
             workflow,
@@ -525,15 +530,16 @@ mod tests {
             supervisor,
             remote,
             profiles,
+            remote_control,
         ]
     }
 
     #[test]
     fn agent_caps_truth_table() {
         // Mirrored by `agentCaps.test.ts` — change both or neither. The destructure in `all`
-        // has no `..`, so a ninth field fails to compile here until this table covers it.
-        assert_eq!(all(agent_caps(Agent::Claude)), [true; 8]);
-        assert_eq!(all(agent_caps(Agent::Agy)), [false; 8]);
+        // has no `..`, so a tenth field fails to compile here until this table covers it.
+        assert_eq!(all(agent_caps(Agent::Claude)), [true; 9]);
+        assert_eq!(all(agent_caps(Agent::Agy)), [false; 9]);
     }
 
     /// Ties [`Agent::ALL`] to the enum (WP2 review MINOR): a variant missing from `ALL` would

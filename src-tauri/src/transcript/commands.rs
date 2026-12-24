@@ -40,7 +40,7 @@ fn home_dir(app: &AppHandle) -> Option<PathBuf> {
 /// `config_store::commands::live_config_target` (live profile first); an unlisted profile has no
 /// target, so there is no root to read, rather than a guessed `~/.claude` that would read
 /// ANOTHER profile's transcripts for the same directory.
-fn transcript_root(home: &Path, target: ConfigTarget) -> PathBuf {
+pub(crate) fn transcript_root(home: &Path, target: ConfigTarget) -> PathBuf {
     match target {
         ConfigTarget::Default => super::default_config_root(home),
         ConfigTarget::Dir(dir) => dir,

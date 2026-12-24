@@ -8,6 +8,7 @@ mod app_menu;
 // The one hop from an `async` command onto a blocking worker (`on_blocking_worker`).
 mod blocking;
 mod cc_session;
+mod cc_status_file;
 mod channel_problems;
 // M21: the paired phone's pinned mutual-TLS link (arch `companion-link.md`).
 mod companion_link;
@@ -758,6 +759,7 @@ pub fn run() {
             companion_link::commands::companion_network_forget,
             companion_link::commands::companion_publish,
             companion_link::commands::companion_reply,
+            companion_link::commands::companion_remote_session,
             // QoL-WP0: start/stop a per-workspace filesystem watcher. The frontend
             // invokes start on workspace-open (alongside workspace_register) and stop
             // on close; the watcher emits debounced, gitignore-filtered `fs-change`

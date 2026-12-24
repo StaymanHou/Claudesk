@@ -32,6 +32,7 @@ const FIELDS: readonly (keyof AgentCaps)[] = [
   "supervisor",
   "remote",
   "profiles",
+  "remoteControl",
 ];
 
 const camel = (snake: string): string =>

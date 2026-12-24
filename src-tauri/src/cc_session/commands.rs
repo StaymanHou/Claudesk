@@ -276,10 +276,11 @@ pub fn cc_input(
         .map_err(|e| format!("invalid base64 input: {e}"))?;
     let byte_count = bytes.len();
     {
-        let reg = registry
+        let mut reg = registry
             .lock()
             .map_err(|_| "session registry lock poisoned".to_string())?;
-        reg.input(&session_id, &bytes).map_err(|e| e.to_string())?;
+        reg.operator_input(&session_id, &bytes)
+            .map_err(|e| e.to_string())?;
     } // drop the registry lock before the (independent, gated) telemetry write.
       // M9 WP2.5 Phase 3: record keystroke ACTIVITY (byte count + attribution) — NEVER
       // the bytes. Best-effort + gated (zero-IO when tracking is OFF, the WP2 default);
@@ -635,6 +636,43 @@ mod tests {
             .is_err()
         );
         assert!(!called);
+    }
+
+    #[test]
+    fn only_the_operators_own_ctrl_s_marks_a_stash() {
+        let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut reg = SessionRegistry::new();
+        let sink = std::sync::Arc::clone(&sent);
+        let id = reg.insert_for_test(move |_| Box::new(Capturing(sink)));
+        reg.operator_input(&id, b"abc\r").unwrap();
+        reg.operator_input(&id, b"\x1b[200~a\x13b\x1b[201~")
+            .unwrap();
+        assert_eq!(reg.ctrl_s_at_ms(&id), None, "no Ctrl+S key yet");
+        // Claudesk's own write starts with Ctrl+S and must not refuse the next tap.
+        let registry: Registry = std::sync::Mutex::new(reg);
+        let own = crate::companion_link::remote_session::ENABLE_BYTES;
+        inject_bytes(&registry, &id, own, InjectPurpose::Core, |_| {}).unwrap();
+        let mut reg = registry.into_inner().unwrap();
+        assert_eq!(reg.ctrl_s_at_ms(&id), None);
+        reg.operator_input(&id, b"\x13").unwrap();
+        assert!(reg
+            .ctrl_s_at_ms(&id)
+            .is_some_and(|ms| ms > 1_700_000_000_000));
+        assert!(
+            sent.lock().unwrap().ends_with(b"/rc\r\x13"),
+            "still forwarded"
+        );
+    }
+
+    /// `cc_input` needs an `AppHandle`, so its one call is pinned in source: with plain `input`
+    /// there, no Ctrl+S would ever be noted and every test above would still pass.
+    #[test]
+    fn cc_input_forwards_through_operator_input() {
+        let src = include_str!("commands.rs");
+        let body = src.split("pub fn cc_input(").nth(1).unwrap();
+        let body = &body[..body.find("\n}").unwrap()];
+        assert!(body.contains("reg.operator_input(&session_id, &bytes)"));
+        assert!(!body.contains("reg.input("));
     }
 
     #[test]

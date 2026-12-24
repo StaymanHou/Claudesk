@@ -16,7 +16,8 @@ WP4 commands (each sends ONE request, prints its `result` and exits 1 if it was 
 
   client.py activate
   client.py focus_workspace <ws-id>
-  client.py run_command <ws-id> clear|session_restore|show_docs
+  client.py run_command <ws-id> clear|session_restore|show_docs|remote_session
+                                                  (remote_session also waits for its push)
   client.py new_workspace
   client.py picker up|down|enter|cancel
   client.py deliver_text <ws-id> <text>          (text "-" reads stdin)
@@ -198,8 +199,11 @@ def request(obj, via, seconds=8.0):
     obj = dict(obj, req_id=f"standin-{int(time.time() * 1000)}")
     lines.send(obj)
     deadline = time.monotonic() + seconds
+    answered = False
     while True:
         msg = lines.next(deadline)
+        if msg is None and answered:
+            sys.exit("no remote_session push within 25s of its result")
         if msg is None:
             sys.exit(f"no result for {obj['type']} within {seconds}s")
         if msg.get("type") == "ping":
@@ -208,7 +212,16 @@ def request(obj, via, seconds=8.0):
         remember(msg)
         if msg.get("type") == "result" and msg.get("req_id") == obj["req_id"]:
             print(json.dumps(msg))
-            sys.exit(0 if msg.get("ok") else 1)
+            if not msg.get("ok"):
+                sys.exit(1)
+            if obj.get("command") != "remote_session":
+                sys.exit(0)
+            answered, deadline = True, time.monotonic() + 25
+        elif msg.get("type") == "remote_session" and msg.get("req_id") == obj["req_id"]:
+            if not answered:
+                sys.exit("the remote_session push came before its result")
+            print(json.dumps(msg))
+            sys.exit(0 if msg.get("state") == "on" else 1)
 
 
 def cmd_request(args):
@@ -265,7 +278,7 @@ def main():
         q.set_defaults(func=cmd_request)
     rc = sub.add_parser("run_command")
     rc.add_argument("ws")
-    rc.add_argument("command", choices=["clear", "session_restore", "show_docs"])
+    rc.add_argument("command", choices=["clear", "session_restore", "show_docs", "remote_session"])
     rc.set_defaults(func=cmd_request)
     dt = sub.add_parser("deliver_text")
     dt.add_argument("ws")
