@@ -71,6 +71,18 @@ passes. It is erased, exactly as it is at runtime. The same name used as a **val
 dependencies between the bundled build and the unbundled dev server. It renders nothing, so
 evaluation-time and mount-time throws belong to the boot render smoke (`src/__tests__/appBoot.test.tsx`).
 
+## Planning around a deleted export (M13.5 WP3)
+
+A phase deleted `inertAfter` and left two consumers for a later phase, reading the red `tsc` as "the
+guard". The dev app could not boot for that whole phase, and nobody noticed: the running webview still
+held a bundle loaded BEFORE the deletion, so verify-self and verify-human both passed on stale-runtime
+evidence. So:
+
+- **Migrate every consumer in the same phase as the deletion** (or delete last). A red `tsc` is never a
+  guard when the failure class includes module resolution.
+- **After any phase that deletes or renames an export, relaunch the app** and check that `#root` has
+  children before trusting a live observation. A Vitest boot test cannot see this class (above).
+
 ## Standing style rules (the short version — these live in `CLAUDE.md`)
 
 - Frontend: ESLint + Prettier, TypeScript strict, React 19 function components only.

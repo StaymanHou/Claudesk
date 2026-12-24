@@ -61,11 +61,10 @@ record is `arch/<subsystem>.md`** (indexed by `arch.md`). Where the two disagree
 | M21 | Companion link (a paired phone) | 2026-12-23 | The operator's phone sees every workspace's name + dot and drives Claudesk over a pinned mutual-TLS 1.3 link Claudesk owns: QR pairing from the Phone sheet (⌘⇧M), a tailnet listener plus one on trusted Wi-Fi only, OFF by default with no socket bound; every command acts through the function its Mac control calls, with Claudesk behind another app or the Mac locked. Released in `v0.12.0`. ⚠️ Installed-build acceptance (WP6) WAIVED to dogfooding |
 
 **Carried forward from shipped work. These are not complete, so read them before reading any `[x]` as "done":**
-- ⚠️ **M15's live half: firing IS observed on an installed build** (`v0.7.1`, four fires on
-  2026-10-12 in `bluecg-maps`), but the on-screen checks (a fire with its `⚙`, a fire while another
-  app is focused, Esc recovery) are still unconfirmed. Tracked at
-  `SURFACE-2026-09-14-SUPERVISOR-NEVER-OBSERVED-FIRING-IN-A-LIVE-SESSION`. ⚠️ M16.5 WP7 did NOT close
-  it: the operator deferred the on-screen checks to ordinary dogfooding (2026-11-04).
+- ⚠️ **M15's live half: firing IS observed on an installed build** (14 fires and 4
+  recycles by 2026-12-13), but the on-screen checks (a fire with its `⚙`, a fire while another app is
+  focused, Esc recovery) were WAIVED by the operator on 2026-12-24, not passed. Nothing tracks them;
+  a report starts from "never verified".
 - ⚠️ **M16.5 WP9 (recycle only at F15) is unobserved on an installed build.** Replayed against the 4 real
   field recycles; in dogfooding, every `recycle-started` line should carry `edgeId: "F15"`.
 - ⚠️ **F-a's motivating case, voice dictation, is ASSUMED WORKING, NOT VERIFIED.** macOS text-input

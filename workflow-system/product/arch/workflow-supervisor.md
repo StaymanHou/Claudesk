@@ -551,18 +551,12 @@ The scored set is the **36 `GROUND_TRUTH_BREAK` records**, each also `prodded_by
 the operator's own content-free nudge ("so?", "next") — labels from **operator behavior**, a signal
 the detector does not produce.
 
-⚠️ **THE MILESTONE'S CORE BEHAVIOR HAS NEVER BEEN OBSERVED ACTING.** WP4's five behavioral checks
-were **DEFERRED, not passed** (operator's call: hard to trigger without real dogfooding), and WP5's
-live-observation phase is deferred on the same basis. An agent cannot manufacture them — an
-agent-launched CC produces no hook events. Tracked as
-`SURFACE-2026-09-14-SUPERVISOR-NEVER-OBSERVED-FIRING-IN-A-LIVE-SESSION` (**high**).
-⚠️ **Update 2026-09-25: observed firing ONCE, then observed NOT firing.** It fired live on
-2026-09-15 (v0.5.0: the unwanted six-fire run behind the WP0 hotfix). CC transcripts from v0.5.1
-on show **no fire at all**, while at least six plain `F8` breaks on supervised projects went
-unfired. The item is re-framed as a probable defect, with the evidence, method and unverified
-hypotheses in the entry. ⚠️ **§F's `withheld … — <reason>` line is the discriminating observable,
-and it is unreadable** (console-only), which is why the activity surface is sequenced ahead of the
-investigation.
+**Observed acting on installed builds** (`supervisor-activity.log`, read 2026-12-24): 14 `fired`
+(v0.7.1, v0.8.2, v0.8.3, v0.10.0, v0.11.1) and 4 `recycle-started`, plus `adjudicator (model)` verdicts
+up to v0.12.0, so its `claude -p` spawn resolves on a GUI PATH. ⚠️ **WAIVED by the operator 2026-12-24,
+not passed:** Esc on an injected turn (R-1's accepted cost rests on it), a fire with another app
+focused, ESCALATE → no fire, and the seven unsent-input checks. History: it was silent from v0.5.1 to
+v0.7.0 for three causes fixed in `778fe72` (`workflow-system/state/archive/silent-supervisor.md`).
 ⚠️ **Read the `DEFERRED-*` status tags on those leaves, NOT the `[x]` checkboxes** — the checkbox
 means the gate closed, not that the behavior was observed.
 

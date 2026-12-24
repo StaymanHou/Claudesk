@@ -31,4 +31,4 @@ across at least six unfired plain-F8 breaks. Silence had looked like success.
 and as an independent cross-check once the activity surface exists: agreement between two
 instruments is not correctness ([[xterm-dom-reads-fake-a-blank-pane]]). ⚠️ It shows WHETHER the
 supervisor fired, never WHY it withheld. The reason lives only in the supervisor's own record.
-Evidence and hypotheses are in `SURFACE-2026-09-14-SUPERVISOR-NEVER-OBSERVED-FIRING-IN-A-LIVE-SESSION`.
+That record is `<app-data>/supervisor-activity.log` (JSONL: `outcome`, `reason`, `appVersion`); read it first.

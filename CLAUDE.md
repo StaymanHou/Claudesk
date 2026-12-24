@@ -199,7 +199,7 @@ Setup-time pitfalls discovered during WP1 that any fresh checkout will hit.
 - **M14 remainder (R-1 signing reverses M10, minisign stays; R-2 settings = hotkeys only):** the same lesson.
 - **M13 / M13.5:** `docs/lessons/closed-cycles-m13-m13-5.md`.
 
-⚠️ **A deleted ES-module export is a RUNTIME failure, not just a `tsc` error** — never split an export deletion from its consumer migration across phases; boot-smoke-test before trusting any live observation on a phase that deleted anything (full write-up: the `high`-priority entry in `backlog.md`).
+⚠️ **A deleted ES-module export is a RUNTIME failure, not just a `tsc` error** — never split an export deletion from its consumer migration across phases; boot-smoke-test before trusting any live observation on a phase that deleted anything (full write-up: `docs/lessons/verify-auto-gate.md`).
 
 ⚠️ **A release is a VERIFICATION prerequisite, not just distribution** — an installed-`.app` check cannot pass until a release containing the feature is installed. ⚠️ **Silence from a component whose success is invisible is NOT evidence it works**: find a positive observable before resolving on "no complaints".
 

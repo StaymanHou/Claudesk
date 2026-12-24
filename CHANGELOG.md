@@ -3,6 +3,20 @@
 ## 2026-12-24
 
 - **Task closed:** With a phone paired, the Phone sheet can show an address-only QR code (the Mac's current address, no pairing code), so the phone can find the Mac on a network that blocks multicast DNS without unpairing; it opens no pairing window.
+- **Backlog resolved:** SURFACE-2026-09-17-OBSERVABLE-OUTCOME-WRITTEN-FOR-A-SURFACE-A-LATER-PHASE-BUILDS — the rule that a planned outcome must name a surface its own phase builds is tracked upstream in mccc's own backlog (accepted there 2026-11-16), so the Claudesk copy is dropped; not yet applied upstream.
+- **Backlog resolved:** SURFACE-2026-09-15-WIP-FILES-USE-PROSE-HEADERS-NOT-YAML-FRONTMATTER — the verify-human gate's reliance on YAML `drive_mode` is tracked upstream in mccc's own backlog (accepted there 2026-11-16), so the Claudesk copy is dropped; not yet applied upstream.
+- **Backlog resolved:** SURFACE-2026-08-25-PROBE-CHECK-EXEMPTS-ALREADY-INSTALLED-DEPENDENCIES — the wider probe trigger (already-installed APIs too) is tracked upstream in mccc's own backlog (accepted there 2026-11-16), so the Claudesk copy is dropped; not yet applied upstream.
+- **Backlog resolved:** SURFACE-2026-08-25-REFUTATION-FROM-TYPINGS-NOT-RUNTIME — the rule that a refutation needs one live contradiction is tracked upstream in mccc's own backlog (accepted there 2026-11-16), so the Claudesk copy is dropped; not yet applied upstream.
+- **Backlog resolved:** SURFACE-2026-08-28-SUPERSEDED-TEXT-IN-DURABLE-DOCS-HAS-NO-CONVENTION — the superseded-text convention is tracked upstream in mccc's own backlog (accepted there 2026-11-16), so the Claudesk copy is dropped; not yet applied upstream.
+- **Backlog resolved:** SURFACE-2026-08-26-DELETE-ON-RESOLVE-REWRITE-PATH-SKIPS-THE-DELETE — the rewrite-replaces-the-body wording is tracked upstream in mccc's own backlog (accepted there 2026-11-16), so the Claudesk copy is dropped; not yet applied upstream; the local heading guard shipped earlier.
+- **Backlog resolved:** SURFACE-2026-08-25-OBSERVABLE-OUTCOME-ASSERTED-A-GREEN-GATE-ITS-OWN-PHASE-BREAKS — the expected-failure outcome rule for a phase that breaks a consumer is tracked upstream in mccc's own backlog (accepted there 2026-11-16), so the Claudesk copy is dropped; not yet applied upstream.
+- **Backlog resolved:** SURFACE-2026-08-25-A-DELETED-EXPORT-BREAKS-THE-APP-AT-RUNTIME-NOT-JUST-TSC — the plan-time rule is tracked upstream in mccc's own backlog (accepted there 2026-11-16), so the Claudesk copy is dropped; not yet applied upstream; Claudesk's half (`check:link` plus the boot test) shipped earlier, and the write-up now lives in `docs/lessons/verify-auto-gate.md`.
+- **Backlog resolved:** SURFACE-2026-09-17-REVIEW-QUALITY-DIFF-WINDOW-BREAKS-ON-A-PARKED-FEATURE — the review diff-window fix is tracked upstream in mccc's own backlog (accepted there 2026-11-16), so the Claudesk copy is dropped; not yet applied upstream.
+- **Backlog resolved:** SURFACE-2026-08-03-QUALITY-WP1-PHASE2-OBSERVABLE-LEFT-UNAMENDED — the rule to amend an observable that a verdict reversed is tracked upstream in mccc's own backlog (accepted there 2026-11-16), so the Claudesk copy is dropped; not yet applied upstream.
+- **Backlog resolved:** SURFACE-2026-09-12-THE-TWO-UPSTREAM-COPIES-OF-THE-FEATURE-GRAPH-DISAGREE — fixed upstream on 2026-11-16: mccc's feature `AGENTS.md` graph now matches `transitions.md`.
+- **Backlog resolved:** SURFACE-2026-09-14-SUPERVISOR-NEVER-OBSERVED-FIRING-IN-A-LIVE-SESSION — closed by the operator: installed builds logged 14 fires and 4 recycles (v0.7.1 to v0.11.1) and adjudicator verdicts on v0.12.0; the checks for Esc on an injected turn, a fire with another app focused, and ESCALATE withholding are WAIVED, not passed.
+- **Backlog resolved:** SURFACE-2026-09-15-SUPERVISOR-DOGFEEDBACK-BATCH-1 — closed by the operator: the unsent-input fix shipped in v0.5.1 and no UI freeze was reported again; its seven hands-on typing checks are WAIVED, not passed.
+- **Task closed:** The 2026-12-24 backlog paydown opened with nine work packages, and its first removed 13 settled entries from the backlog and corrected the docs that still called them open.
 
 ## 2026-12-23
 

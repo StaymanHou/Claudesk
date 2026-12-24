@@ -202,4 +202,4 @@ directions; the **answer-burial** half (an inline answer buried by continued tas
 because a refutation CLOSES work.** This one was built from typings, earned three rounds of trust,
 escalated a WP out of its milestone, and marked working code as dead. The cheap mechanical test both
 times was *"does any shipped code already call this API in this context?"* — `grep` said **no**, twice.
-Filed `SURFACE-2026-08-25-REFUTATION-FROM-TYPINGS-NOT-RUNTIME`.
+The rule itself is tracked upstream, in mccc's backlog.
