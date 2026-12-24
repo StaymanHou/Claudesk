@@ -73,7 +73,7 @@ record is `arch/<subsystem>.md`** (indexed by `arch.md`). Where the two disagree
 - ⚠️ **F-b has two checks deferred to the release gate:** an installed-`.app` profile spawn with its
   status dot, and whether `trash::delete` needs a Finder Automation grant.
 - ⚠️ **M16 has two checks deferred, NOT passed:** hardened runtime for the media transport and player (a notarized release build; deferred to `/release`), and the operator's `scripture-reading` dogfood review pass (AC-21, deferred 2026-10-20). The installed-origin tier passed on a debug bundle only.
-- ⚠️ **M21's installed-build acceptance was WAIVED, NOT passed** (operator, 2026-12-23): the Keychain across relaunch / self-update, the firewall prompt, the Developer-ID build's Local Network behaviour, a real ⌘⇧M with text selected, and the real phone on the installed app are unverified. → `archive/milestone-21-companion-link/wbs.md` WP6.
+- ⚠️ **M21's installed-build acceptance was WAIVED, NOT passed** (operator, 2026-12-23): the Keychain across relaunch / self-update, the firewall prompt, the Developer-ID build's Local Network behaviour, and a real ⌘⇧M with text selected are unverified. The real phone pairing with the installed app is reported working (companion session, `v0.12.1` over Wi-Fi, 2026-12-24). → `archive/milestone-21-companion-link/wbs.md` WP6.
 - ⚠️ **M13's dynamic skill registry was NEVER BUILT, and that was deliberate.** The fixed five shipped
   instead. A registry would need an enumerator plus a YAML parser, which reverses the §4c decision
   (the command name is the only stable cross-repo coupling). M15 R-7 declined it. It re-enters only

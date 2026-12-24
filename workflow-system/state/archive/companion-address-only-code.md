@@ -28,7 +28,7 @@ On a network that blocks multicast DNS, a paired phone can only learn the Mac's 
 - [x] T2 webview: "Show address code" in the paired sheet, following address changes; live jsdom tests
 - [x] T3 mutation-prove the new tests; arch §D/§G + stand-in client README
 - [x] T4 `pnpm verify:auto` steps, two parallel lanes: all green (4594 vitest; 1800 Rust lib + integration); 10 of 10 mutants caught
-- [x] T5 dev bundle installed and checked live on the Mac side (the phone's scan itself: not confirmed, see Verification Result)
+- [x] T5 dev bundle installed and checked live on the Mac side (the phone's scan: confirmed later the same day, see Verification Result)
 - [x] T6 reply to the companion's inbox (commit, whether a dev build has it)
 
 ## Current Node
@@ -51,6 +51,7 @@ On a network that blocks multicast DNS, a paired phone can only learn the Mac's 
 **Date:** 2026-12-24
 **Evidence:** the QR decoded to `…?v=1&ts=…&fp=…` with no `code=`, `fp` equal to the served certificate's SHA-256; the unpinned certificate got a TLS `access denied` alert; `pairing` was null and `paired_at` unchanged across the app swap and after the code was shown; layout checked by screenshot. Full gate green (4594 vitest; 1800 Rust lib + integration); 10 of 10 mutants caught.
 **Notes:** NOT confirmed: that a phone SCANNED the address code. The phone was later connected with the same `paired_at`, but it also reconnects by itself, and the Mac cannot tell the two apart. The code following a live address change is covered by tests only.
+**Follow-up (2026-12-24, reported by the companion session, `inbox/archive/2026-12-24-claudesk-companion-address-only-code-scanned.md`):** the phone scanned the code from Claudesk Dev and was back up 0.3 s later, with no pairing exchange and no Confirm. Still NOT tested: a network that blocks multicast; the phone could also find the Mac by name on that network.
 
 ## Retrospect
 - **What changed in our understanding:** the link-state event already fires on an address change, so following it needed no new event, only a command that never emits one.
