@@ -10,7 +10,7 @@ export const REMOTE_CLOSE_NOT_ENDED_EVENT = "remote-close-not-ended";
 export interface RemoteCloseNotEnded {
   projectPath: string;
   host: string;
-  /** The project as its picker row names it (paydown-2026-11-27 WP8). */
+  /** The remote path's last segment (paydown-2026-11-27 WP8). */
   project: string;
   /** Mirrors `CloseNotEndedReason`: the link was down, or the end ran and failed. */
   reason: "unreachable" | "failed";

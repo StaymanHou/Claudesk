@@ -517,7 +517,7 @@ mod tests {
     fn read_path_escaping_root_is_rejected() {
         let dir = TempDir::new().unwrap();
         // Create a sibling file outside the workspace root.
-        let outside = dir.path().parent().unwrap().join("outside-secret.txt");
+        let outside = dir.path().join("outside-secret.txt");
         std::fs::write(&outside, "secret").unwrap();
         // A workspace rooted at dir/ws; try to climb out with ..
         let ws = dir.path().join("ws");
@@ -856,11 +856,11 @@ mod tests {
     fn delete_path_escaping_root_is_rejected_and_outside_file_survives() {
         let dir = TempDir::new().unwrap();
         // A sibling file outside the workspace root that must NOT be removable.
-        let outside = dir.path().parent().unwrap().join("outside-keep.txt");
+        let outside = dir.path().join("outside-keep.txt");
         std::fs::write(&outside, "keep me").unwrap();
         let ws = dir.path().join("ws");
         std::fs::create_dir(&ws).unwrap();
-        let result = delete_file_core(&ws, Path::new("../../outside-keep.txt"));
+        let result = delete_file_core(&ws, Path::new("../outside-keep.txt"));
         assert!(
             matches!(result, Err(EditorFsError::OutsideWorkspace { .. })),
             "got {result:?}"
@@ -947,12 +947,12 @@ mod tests {
     fn trash_path_escaping_root_is_rejected_and_outside_dir_survives() {
         let dir = TempDir::new().unwrap();
         // A sibling dir outside the workspace root that must NOT be trashable.
-        let outside = dir.path().parent().unwrap().join("outside-keep-dir");
+        let outside = dir.path().join("outside-keep-dir");
         std::fs::create_dir(&outside).unwrap();
         std::fs::write(outside.join("keep.txt"), "keep me").unwrap();
         let ws = dir.path().join("ws");
         std::fs::create_dir(&ws).unwrap();
-        let result = trash_path_core(&ws, Path::new("../../outside-keep-dir"));
+        let result = trash_path_core(&ws, Path::new("../outside-keep-dir"));
         assert!(
             matches!(result, Err(EditorFsError::OutsideWorkspace { .. })),
             "got {result:?}"

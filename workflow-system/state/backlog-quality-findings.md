@@ -73,17 +73,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Suggested action:** rename to "received" in the doc, or count only parsed lines.
 - **Priority:** low
 
-# paydown-2026-11-27-wp6-rust-small-correctness — 2026-11-27
-
-*(feature-review-quality on ship commit `7f14181`, window `d26df84..7f14181`; drive_mode=autopilot. 0 CRITICAL, 1 MAJOR, 3 MINOR, all auto-backlogged; the MAJOR (§H doc drift) was resolved at this feature's finalize.)*
-
-## SURFACE-2026-11-27-QUALITY-WP6-REMOTE-READ-ASSERT-WEAKER-THAN-ITS-COMMENT
-- **Source:** feature-review-quality (paydown-2026-11-27 WP6, MINOR)
-- **Type:** guard precision
-- **Summary:** `remote_fs`'s `const _: () = assert!(REMOTE_READ_MAX_BYTES < CAPTURED_PIPE_MAX as u64)` says a read at the limit *plus its answer framing* must fit one exec's stdout, but it passes at 4 MiB − 1, where the `read:ok:<len>` line would overflow. Safe today (1 MiB headroom).
-- **Suggested action:** assert with an explicit framing margin, or reword the comment to "strictly below".
-- **Priority:** low
-
 # paydown-2026-11-27-wp8-workspace-notices — 2026-11-27
 
 *(feature-review-quality on ship commit `53bac5a`, window `53bac5a^..53bac5a`; drive_mode=autopilot. 0 CRITICAL, 0 MAJOR, 7 MINOR, all auto-backlogged.)*
@@ -123,13 +112,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Suggested action:** type it `Promise<InjectRefusal | null | void>` (the existing doubles return void) or migrate the doubles to return `null`.
 - **Priority:** low
 
-## SURFACE-2026-11-27-QUALITY-WP8-CLOSE-NOT-ENDED-MIRROR-WHOLE-FILE-CONTAINS
-- **Source:** feature-review-quality (paydown-2026-11-27 WP8, MINOR)
-- **Type:** guard precision
-- **Summary:** `the_close_not_ended_event_matches_its_ts_mirror`'s new TS-side checks (`project: string;`, the `reason` union) are whole-file `contains`, not scoped to the `RemoteCloseNotEnded` declaration. They would still pass if the field moved to another interface in the file. Same pattern as the existing `projectPath` / `host` checks.
-- **Suggested action:** slice the interface body (`export interface RemoteCloseNotEnded {` … `}`) and assert within it; mutation-prove by moving one field out.
-- **Priority:** low
-
 # paydown-2026-11-27-wp9-cc-session-shape — 2026-11-27
 
 *(feature-review-quality on ship commit `ee37ae3`, window `ee37ae3^..ee37ae3`; drive_mode=autopilot. 0 CRITICAL, 0 MAJOR, 5 MINOR, all auto-backlogged.)*
@@ -166,14 +148,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 
 *(feature-review-quality on ship commit `226f863`, window `226f863^..226f863`; drive_mode=autopilot. 0 CRITICAL, 0 MAJOR, 6 MINOR, all auto-backlogged.)*
 
-## SURFACE-2026-11-27-QUALITY-WP10-STATUS-FUNNEL-GUARD-BLIND-SPOTS
-- **Source:** feature-review-quality (paydown-2026-11-27 WP10, MINOR)
-- **Location:** src-tauri/src/status_broadcaster/commands.rs: `every_status_emit_is_settled`
-- **Finding:** The site count matches only `emit(STATUS_EVENT,`-shaped forms, so `emit_to(<target>, STATUS_EVENT, …)`, `emit_filter`, and UFCS `Emitter::emit(&app, STATUS_EVENT, …)` would bypass it. The "inside a settle" check is the text since the previous `;`, so `if emit_settled(…).is_err() { emit_raw(&app, u) }` passes.
-- **Suggested action:** Add the `emit_to(`/`emit_filter(`/`Emitter::emit(` forms to the crate-wide count; tighten the use check to "is an argument of the `emit_settled(`/`apply_link_edge(` call" (e.g. the closure `|u|emit_raw(&app,u)` as the third argument). Mutation-prove each form alone.
-- **Priority:** low
-- **Status:** pending
-
 ## SURFACE-2026-11-27-QUALITY-WP10-DRAIN-LOOP-SECOND-TRY-STATE
 - **Source:** feature-review-quality (paydown-2026-11-27 WP10, MINOR)
 - **Location:** src-tauri/src/status_broadcaster/commands.rs: `drain_loop` emit block
@@ -187,14 +161,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Location:** src-tauri/src/status_broadcaster/mod.rs: `apply_link_edge`
 - **Finding:** The unit-returning `emit` is wrapped to `Ok(())` and the result is `.ok()`'d, so the link-edge path never stops on a failed emit while the drain/promote/clear paths do. It is benign (a failed emit leaves the registry unchanged, so the re-read matches), but asymmetric.
 - **Suggested action:** Make `apply_link_edge`'s `emit` (the `LinkEdgeSink` body) return `Result<(), String>` and pass `emit_raw` straight through.
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-11-27-QUALITY-WP10-FUNNEL-GUARD-ABOVE-USE-LINES
-- **Source:** feature-review-quality (paydown-2026-11-27 WP10, MINOR)
-- **Location:** src-tauri/src/status_broadcaster/commands.rs: `mod tests`
-- **Finding:** `every_status_emit_is_settled` sits above `use super::*;` and the module's other `use` lines (cosmetic).
-- **Suggested action:** Move it below the `use` block.
 - **Priority:** low
 - **Status:** pending
 
@@ -266,14 +232,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Priority:** medium
 - **Status:** pending
 
-## SURFACE-2026-12-02-QUALITY-WP5-TEST-CALLSITE-CHURN
-- **Source:** feature-review-quality (M19 WP5, MINOR)
-- **Type:** tech-debt (readability)
-- **Summary:** 84 test call sites in `status_broadcaster/mod.rs` spell `crate::agent::Agent::Claude` though `Agent` is in scope via `use super::*` (newer tests write `Agent::Agy`); rustfmt turned many one-line `register`/`resolve` calls into 4–5-line blocks, ~800 lines of churn.
-- **Suggested action:** shorten to `Agent::Claude` (a mechanical `perl -pi` in the test module only), or add a `register_cc(reg, path, id)` test helper; prove the rewrite by re-running `cargo test` and a token diff.
-- **Priority:** low
-- **Status:** pending
-
 # m19-wp6-agy-hooks-install — 2026-12-03
 
 ## SURFACE-2026-12-03-QUALITY-HOOK-INSTALL-ERROR-HAS-NO-SUBSCRIBER
@@ -300,15 +258,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Summary:** `named_entry::install`'s read-modify-write has no lock. The per-identity temp name (added at Phase 3 verify-self) stops dev and prod clobbering one temp, but two launches at the same moment can each read the old root, and the later rename drops the earlier identity's new entry until that identity relaunches. A rewrite also resets the file mode to the umask default.
 - **Context:** dev + prod side by side is a stated dogfooding setup; the window is milliseconds and a relaunch self-heals.
 - **Suggested action:** say so in `write_root`'s doc (or add an advisory `flock` on a sidecar), and preserve the existing file's mode on rewrite.
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-12-03-QUALITY-TWO-AGY-SOCKET-HARNESSES
-- **Source:** feature-review-quality (M19 WP6, MINOR)
-- **Type:** tech-debt (test duplication)
-- **Summary:** `status_broadcaster` tests' `real_agy_hook_line` is a second, simpler socket-capture harness (single accept, no read timeout, a wake-connect to unblock `accept`) beside `tests/agy_hook_pl_output.rs`'s `Listener` (records every connection, handles the macOS `setsockopt` EINVAL on a peer-closed stream).
-- **Context:** a fix to one won't reach the other (the EINVAL fix landed only in `Listener`).
-- **Suggested action:** share one harness (a `test_support` helper both can reach), or note the difference in both.
 - **Priority:** low
 - **Status:** pending
 

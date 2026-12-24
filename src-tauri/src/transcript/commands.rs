@@ -209,11 +209,15 @@ mod tests {
     }
     use std::path::Path;
 
-    fn tmpdir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("claudesk-transcript-cmd-{name}"));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    /// A fresh dir, removed when the guard drops. ⚠️ Never a fixed name in the shared temp dir: two
+    /// runs of this suite at once deleted each other's files.
+    fn tmpdir(name: &str) -> (tempfile::TempDir, PathBuf) {
+        let guard = tempfile::Builder::new()
+            .prefix(&format!("claudesk-transcript-cmd-{name}-"))
+            .tempdir()
+            .unwrap();
+        let path = guard.path().to_path_buf();
+        (guard, path)
     }
 
     #[test]
@@ -221,7 +225,7 @@ mod tests {
         // The disambiguator Phase 1 put on the wire is only useful if it actually STEERS the
         // read. Two sessions in one project is exactly the case `WorkspaceRegistry` cannot
         // tell apart by path, so "newest" would silently read the WRONG session's transcript.
-        let dir = tmpdir("named");
+        let (_guard, dir) = tmpdir("named");
         std::fs::write(dir.join("older.jsonl"), "{}\n").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(dir.join("newer.jsonl"), "{}\n").unwrap();
@@ -237,7 +241,7 @@ mod tests {
     fn falls_back_to_newest_when_the_named_session_has_no_file() {
         // A session whose file was rotated, or which has not written yet, must still be
         // readable — the fallback is what keeps the supervisor working on such a workspace.
-        let dir = tmpdir("fallback");
+        let (_guard, dir) = tmpdir("fallback");
         std::fs::write(dir.join("a.jsonl"), "{}\n").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(dir.join("b.jsonl"), "{}\n").unwrap();
@@ -251,7 +255,7 @@ mod tests {
         // ⚠️ `HookEvent.session_id` is `#[serde(default)]`, so a degraded payload yields "".
         // Joining that would probe `<dir>/.jsonl` — a file that never exists — and the
         // `.filter(exists)` would mask it. Pinned so the normalization stays deliberate.
-        let dir = tmpdir("empty-id");
+        let (_guard, dir) = tmpdir("empty-id");
         std::fs::write(dir.join("only.jsonl"), "{}\n").unwrap();
         let picked = select_transcript(&dir, Some("")).unwrap();
         assert!(picked.ends_with("only.jsonl"));
@@ -261,7 +265,7 @@ mod tests {
     fn no_transcripts_at_all_selects_nothing_rather_than_guessing() {
         // ⚠️ `None`, never a fabricated path. A caller that received a guess would read an
         // unrelated project's turn and could fire into it.
-        let dir = tmpdir("none");
+        let (_guard, dir) = tmpdir("none");
         assert!(select_transcript(&dir, Some("whatever")).is_none());
         assert!(select_transcript(&dir, None).is_none());
         assert!(select_transcript(Path::new("/no/such/dir"), None).is_none());

@@ -171,11 +171,15 @@ mod tests {
     use super::*;
     use std::io::Write;
 
-    fn tmpdir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("claudesk-transcript-test-{name}"));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    /// A fresh dir, removed when the guard drops. ⚠️ Never a fixed name in the shared temp dir: two
+    /// runs of this suite at once deleted each other's files.
+    fn tmpdir(name: &str) -> (tempfile::TempDir, PathBuf) {
+        let guard = tempfile::Builder::new()
+            .prefix(&format!("claudesk-transcript-test-{name}-"))
+            .tempdir()
+            .unwrap();
+        let path = guard.path().to_path_buf();
+        (guard, path)
     }
 
     #[test]
@@ -203,7 +207,7 @@ mod tests {
         // so a `$PWD`-derived slug ("-tmp-…") points at a directory that does not exist and
         // the read comes back EMPTY rather than failing — indistinguishable from "this
         // project has no transcripts".
-        let dir = tmpdir("realpath");
+        let (_guard, dir) = tmpdir("realpath");
         let slug = slug_for(&dir);
         let physical = dir.canonicalize().unwrap();
         let expected: String = physical
@@ -265,7 +269,7 @@ mod tests {
 
     #[test]
     fn read_tail_returns_all_lines_for_a_small_file() {
-        let dir = tmpdir("small");
+        let (_guard, dir) = tmpdir("small");
         let f = dir.join("s.jsonl");
         std::fs::write(&f, "{\"a\":1}\n{\"b\":2}\n{\"c\":3}\n").unwrap();
         let out = read_tail(&f).unwrap();
@@ -278,7 +282,7 @@ mod tests {
         // that matters is not "fewer lines came back" but that every returned line is WHOLE:
         // a half-line would fail JSON.parse on the TS side for every call, and the caller
         // could not tell that from a corrupt transcript.
-        let dir = tmpdir("big");
+        let (_guard, dir) = tmpdir("big");
         let f = dir.join("b.jsonl");
         let mut fh = std::fs::File::create(&f).unwrap();
         // Each record ~1 KiB; 700 of them comfortably exceeds the 512 KiB window.
@@ -307,7 +311,7 @@ mod tests {
 
     #[test]
     fn list_transcripts_is_newest_first_and_ignores_non_jsonl() {
-        let dir = tmpdir("list");
+        let (_guard, dir) = tmpdir("list");
         std::fs::write(dir.join("old.jsonl"), "{}\n").unwrap();
         // Ensure a distinct mtime rather than relying on filesystem timestamp granularity.
         std::thread::sleep(std::time::Duration::from_millis(20));

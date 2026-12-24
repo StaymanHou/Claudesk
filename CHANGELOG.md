@@ -46,6 +46,15 @@
 - **Backlog resolved:** SURFACE-2026-12-04-QUALITY-OPEN-FOLDER-GUARDS-KEYED-ON-LOCAL-NAME — the two source guards are retired; the live Open Folder… tests fail on both mutants they covered.
 - **Backlog resolved:** SURFACE-2026-12-15-XTERMPANE-SPREAD-DEPS-LINT-WARNING — the standing warning is gone, and `pnpm lint` now fails on any warning.
 - **Backlog resolved:** SURFACE-2026-09-12-ONE-TRANSITION-HAS-NO-PAUSE-POLICY-ROW-UPSTREAM — mccc added the I2 (report → triage) PAUSE row and the typed table now carries it; a drift test compares the row count with upstream.
+- **Task closed:** The Rust tests no longer fail or hang on a busy machine, no longer collide when two suites run at once, and three source guards are tighter.
+- **Backlog resolved:** SURFACE-2026-11-27-UNIDENTIFIED-RUST-LIB-TEST-FLAKE — the `agy` hook's one-second self-kill also applied to tests that were not about it, in the integration file and in a `status_broadcaster` replay (the likely unnamed one); both now run a copy with a longer bound, and the suite passed 12 of 12 runs, three at a time.
+- **Backlog resolved:** SURFACE-2026-12-03-QUALITY-TWO-AGY-SOCKET-HARNESSES — both suites share one harness, `agy_hook_harness`.
+- **Backlog resolved:** SURFACE-2026-12-02-AGY-HOOK-COSMETIC-GUARD-GAPS — a test asserts that a run with empty socket variables leaves no file in the working directory; the other two gaps are accepted.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP10-STATUS-FUNNEL-GUARD-BLIND-SPOTS — the guard counts every `Emitter` spelling and requires the raw emit to be an argument of the settling call.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP10-FUNNEL-GUARD-ABOVE-USE-LINES — the guard sits below the module's `use` lines.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP8-CLOSE-NOT-ENDED-MIRROR-WHOLE-FILE-CONTAINS — the TypeScript fields are checked inside their own interface.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP6-REMOTE-READ-ASSERT-WEAKER-THAN-ITS-COMMENT — the compile-time assertion reserves 64 KiB for the answer's framing.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-WP5-TEST-CALLSITE-CHURN — the test module writes `Agent::Claude`, which puts most of its calls back on one line.
 
 ## 2026-12-23
 

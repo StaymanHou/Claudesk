@@ -1357,42 +1357,9 @@ mod tests {
     /// it replaced WP5's test-only copy of the field mapping, so this replay now proves the
     /// producer and the table agree on the wire.
     fn real_agy_hook_line(raw: &serde_json::Value) -> Option<String> {
-        use std::io::{BufRead, BufReader, Write};
-        use std::process::{Command, Stdio};
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/claudesk-agy-hook.pl");
-        let dir = tempfile::TempDir::new().unwrap();
-        let sock = dir.path().join("hook.sock");
-        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
-        let reader = std::thread::spawn(move || {
-            let (stream, _) = listener.accept().ok()?;
-            let mut line = String::new();
-            let n = BufReader::new(stream).read_line(&mut line).ok()?;
-            (n > 0).then_some(line)
-        });
-        let mut child = Command::new("/usr/bin/perl")
-            .arg(script)
-            .arg(raw["hookEventName"].as_str().unwrap())
-            .env("CLAUDESK_AGY_SOCK", &sock)
-            .env("CLAUDESK_HOOK_SOCK", &sock)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(raw.to_string().as_bytes())
-            .unwrap();
-        assert!(
-            child.wait().unwrap().success(),
-            "the agy hook always exits 0"
-        );
-        // A filtered event never connects: wake the accept with an empty connection so the
-        // join cannot hang (the script's own connection, if any, is earlier in the backlog).
-        let _ = std::os::unix::net::UnixStream::connect(&sock);
-        reader.join().unwrap()
+        let run = crate::agy_hook_harness::run_ours(raw["hookEventName"].as_str().unwrap(), raw);
+        assert!(run.status.success(), "the agy hook always exits 0");
+        run.line
     }
 
     /// M19 WP6 Phase 4 — the `status-channel.log` line for every WP1 payload, produced the way the
@@ -1473,11 +1440,7 @@ mod tests {
         // `None`s below are the drop, not a registry that never resolves this cwd.
         {
             let mut reg = WorkspaceRegistry::new();
-            reg.register(
-                &std::env::temp_dir(),
-                "ws-1".to_string(),
-                crate::agent::Agent::Claude,
-            );
+            reg.register(&std::env::temp_dir(), "ws-1".to_string(), Agent::Claude);
             let (_, _, update) = drain_step(&mut reg, &ev("UserPromptSubmit", &cwd));
             assert_eq!(update.map(|u| u.state), Some(WorkspaceState::Running));
             assert!(reg.current_view("ws-1").is_some());
@@ -1501,11 +1464,7 @@ mod tests {
             },
         ] {
             let mut reg = WorkspaceRegistry::new();
-            reg.register(
-                &std::env::temp_dir(),
-                "ws-1".to_string(),
-                crate::agent::Agent::Claude,
-            );
+            reg.register(&std::env::temp_dir(), "ws-1".to_string(), Agent::Claude);
             let (mapped, _, update) = drain_step(&mut reg, &event);
             assert_eq!(mapped, None, "{event:?}");
             assert_eq!(update, None, "{event:?}");
@@ -2045,13 +2004,9 @@ mod tests {
     fn resolve_cwd_hit_on_registered_path() {
         let dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "ws-1".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "ws-1".to_string(), Agent::Claude);
         assert_eq!(
-            reg.resolve(
-                None,
-                &dir.path().to_string_lossy(),
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(None, &dir.path().to_string_lossy(), Agent::Claude),
             Some("ws-1".to_string())
         );
     }
@@ -2068,13 +2023,13 @@ mod tests {
         let mut reg = WorkspaceRegistry::new();
         assert_eq!(reg.len(), 0, "empty registry → zero open workspaces");
 
-        reg.register(a.path(), "ws-a".to_string(), crate::agent::Agent::Claude);
+        reg.register(a.path(), "ws-a".to_string(), Agent::Claude);
         assert_eq!(reg.len(), 1);
-        reg.register(b.path(), "ws-b".to_string(), crate::agent::Agent::Claude);
+        reg.register(b.path(), "ws-b".to_string(), Agent::Claude);
         assert_eq!(reg.len(), 2);
 
         // Re-registering an already-open path keeps the count (same canonical key).
-        reg.register(a.path(), "ws-a".to_string(), crate::agent::Agent::Claude);
+        reg.register(a.path(), "ws-a".to_string(), Agent::Claude);
         assert_eq!(
             reg.len(),
             2,
@@ -2095,22 +2050,15 @@ mod tests {
     fn resolve_cwd_miss_returns_none() {
         let dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "ws-1".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "ws-1".to_string(), Agent::Claude);
         // A different (real) path is not registered → dropped.
         let other = tempfile::TempDir::new().unwrap();
         assert_eq!(
-            reg.resolve(
-                None,
-                &other.path().to_string_lossy(),
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(None, &other.path().to_string_lossy(), Agent::Claude),
             None
         );
         // A non-existent path also misses (canonicalize fails → lossy key → no match).
-        assert_eq!(
-            reg.resolve(None, "/no/such/path/xyz", crate::agent::Agent::Claude),
-            None
-        );
+        assert_eq!(reg.resolve(None, "/no/such/path/xyz", Agent::Claude), None);
     }
 
     #[test]
@@ -2120,16 +2068,12 @@ mod tests {
         // both sides must make them match (the M2 WP11 path-keying lesson).
         let dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "ws-1".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "ws-1".to_string(), Agent::Claude);
 
         // Build a non-canonical but equivalent path: <dir>/. (a redundant component).
         let non_canonical = dir.path().join(".");
         assert_eq!(
-            reg.resolve(
-                None,
-                &non_canonical.to_string_lossy(),
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(None, &non_canonical.to_string_lossy(), Agent::Claude),
             Some("ws-1".to_string()),
             "a non-canonical form of a registered dir must resolve via canonicalization"
         );
@@ -2145,13 +2089,13 @@ mod tests {
         // (cwd=.../claudesk/src-tauri vs registered .../claudesk → resolved=none).
         let dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "ws-1".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "ws-1".to_string(), Agent::Claude);
 
         // A real nested subdir of the registered root.
         let subdir = dir.path().join("src-tauri");
         std::fs::create_dir(&subdir).unwrap();
         assert_eq!(
-            reg.resolve(None, &subdir.to_string_lossy(), crate::agent::Agent::Claude),
+            reg.resolve(None, &subdir.to_string_lossy(), Agent::Claude),
             Some("ws-1".to_string()),
             "a Stop fired from a subdirectory of the workspace root must resolve to that workspace"
         );
@@ -2160,7 +2104,7 @@ mod tests {
         let deeper = subdir.join("src/status_broadcaster");
         std::fs::create_dir_all(&deeper).unwrap();
         assert_eq!(
-            reg.resolve(None, &deeper.to_string_lossy(), crate::agent::Agent::Claude),
+            reg.resolve(None, &deeper.to_string_lossy(), Agent::Claude),
             Some("ws-1".to_string()),
             "a deeply-nested subdir must still resolve to the workspace"
         );
@@ -2175,22 +2119,14 @@ mod tests {
         let inner = outer.path().join("packages/inner");
         std::fs::create_dir_all(&inner).unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(
-            outer.path(),
-            "ws-outer".to_string(),
-            crate::agent::Agent::Claude,
-        );
-        reg.register(&inner, "ws-inner".to_string(), crate::agent::Agent::Claude);
+        reg.register(outer.path(), "ws-outer".to_string(), Agent::Claude);
+        reg.register(&inner, "ws-inner".to_string(), Agent::Claude);
 
         // A cwd inside the inner workspace → inner wins.
         let inner_subdir = inner.join("sub");
         std::fs::create_dir(&inner_subdir).unwrap();
         assert_eq!(
-            reg.resolve(
-                None,
-                &inner_subdir.to_string_lossy(),
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(None, &inner_subdir.to_string_lossy(), Agent::Claude),
             Some("ws-inner".to_string()),
             "longest-prefix: a cwd under the inner workspace resolves to the inner one"
         );
@@ -2198,11 +2134,7 @@ mod tests {
         let outer_only = outer.path().join("elsewhere");
         std::fs::create_dir(&outer_only).unwrap();
         assert_eq!(
-            reg.resolve(
-                None,
-                &outer_only.to_string_lossy(),
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(None, &outer_only.to_string_lossy(), Agent::Claude),
             Some("ws-outer".to_string()),
             "a cwd under only the outer root resolves to the outer workspace"
         );
@@ -2221,19 +2153,15 @@ mod tests {
         std::fs::create_dir(&ws_dir).unwrap();
         std::fs::create_dir(&sibling).unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(&ws_dir, "ws-1".to_string(), crate::agent::Agent::Claude);
+        reg.register(&ws_dir, "ws-1".to_string(), Agent::Claude);
         assert_eq!(
-            reg.resolve(
-                None,
-                &sibling.to_string_lossy(),
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(None, &sibling.to_string_lossy(), Agent::Claude),
             None,
             "a sibling sharing only a string prefix must NOT resolve to the workspace"
         );
         // But the workspace dir itself + a real descendant still resolve.
         assert_eq!(
-            reg.resolve(None, &ws_dir.to_string_lossy(), crate::agent::Agent::Claude),
+            reg.resolve(None, &ws_dir.to_string_lossy(), Agent::Claude),
             Some("ws-1".to_string())
         );
     }
@@ -2242,16 +2170,12 @@ mod tests {
     fn deregister_removes_the_mapping() {
         let dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "ws-1".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "ws-1".to_string(), Agent::Claude);
         assert_eq!(reg.len(), 1);
         reg.deregister(dir.path());
         assert_eq!(reg.len(), 0);
         assert_eq!(
-            reg.resolve(
-                None,
-                &dir.path().to_string_lossy(),
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(None, &dir.path().to_string_lossy(), Agent::Claude),
             None
         );
     }
@@ -2265,47 +2189,23 @@ mod tests {
         let dir_b = tempfile::TempDir::new().unwrap();
         let dir_c = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(
-            dir_a.path(),
-            "ws-1".to_string(),
-            crate::agent::Agent::Claude,
-        );
-        reg.register(
-            dir_b.path(),
-            "ws-2".to_string(),
-            crate::agent::Agent::Claude,
-        );
-        reg.register(
-            dir_c.path(),
-            "ws-3".to_string(),
-            crate::agent::Agent::Claude,
-        );
+        reg.register(dir_a.path(), "ws-1".to_string(), Agent::Claude);
+        reg.register(dir_b.path(), "ws-2".to_string(), Agent::Claude);
+        reg.register(dir_c.path(), "ws-3".to_string(), Agent::Claude);
         assert_eq!(reg.len(), 3, "the map must hold all N=3 entries");
 
         // Each cwd resolves to its OWN workspace — a status event for one workspace's cwd
         // never bleeds into another's id.
         assert_eq!(
-            reg.resolve(
-                None,
-                &dir_a.path().to_string_lossy(),
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(None, &dir_a.path().to_string_lossy(), Agent::Claude),
             Some("ws-1".to_string())
         );
         assert_eq!(
-            reg.resolve(
-                None,
-                &dir_b.path().to_string_lossy(),
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(None, &dir_b.path().to_string_lossy(), Agent::Claude),
             Some("ws-2".to_string())
         );
         assert_eq!(
-            reg.resolve(
-                None,
-                &dir_c.path().to_string_lossy(),
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(None, &dir_c.path().to_string_lossy(), Agent::Claude),
             Some("ws-3".to_string())
         );
 
@@ -2313,28 +2213,16 @@ mod tests {
         reg.deregister(dir_b.path());
         assert_eq!(reg.len(), 2);
         assert_eq!(
-            reg.resolve(
-                None,
-                &dir_b.path().to_string_lossy(),
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(None, &dir_b.path().to_string_lossy(), Agent::Claude),
             None
         );
         assert_eq!(
-            reg.resolve(
-                None,
-                &dir_a.path().to_string_lossy(),
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(None, &dir_a.path().to_string_lossy(), Agent::Claude),
             Some("ws-1".to_string()),
             "deregistering ws-2 must not disturb ws-1"
         );
         assert_eq!(
-            reg.resolve(
-                None,
-                &dir_c.path().to_string_lossy(),
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(None, &dir_c.path().to_string_lossy(), Agent::Claude),
             Some("ws-3".to_string()),
             "deregistering ws-2 must not disturb ws-3"
         );
@@ -2346,7 +2234,7 @@ mod tests {
     fn to_update_builds_dto_for_mapped_and_resolved_event() {
         let dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "ws-1".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "ws-1".to_string(), Agent::Claude);
 
         let mut event = ev("UserPromptSubmit", &dir.path().to_string_lossy());
         event.timestamp = Some(1_718_000_000_000);
@@ -2375,7 +2263,7 @@ mod tests {
         // silently breaks: the markers still appear, just in all the wrong places.
         let dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "ws-1".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "ws-1".to_string(), Agent::Claude);
         let cwd = dir.path().to_string_lossy().to_string();
 
         let start = to_update(&ev("UserPromptSubmit", &cwd), &reg).expect("mapped+resolved");
@@ -2411,7 +2299,7 @@ mod tests {
         // about this field should surface here.
         let dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "ws-1".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "ws-1".to_string(), Agent::Claude);
         let cwd = dir.path().to_string_lossy().to_string();
 
         // Stop (→ Idle) and Stop-with-background-work (→ BackgroundWork, M13.5 WP2).
@@ -2463,7 +2351,7 @@ mod tests {
         // "Queued prompts" and anthropics/claude-code#105187 before changing this.
         let dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "ws-1".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "ws-1".to_string(), Agent::Claude);
         let cwd = dir.path().to_string_lossy().to_string();
 
         let mut starts = Vec::new();
@@ -2535,11 +2423,7 @@ mod tests {
 
         // And end-to-end through the DTO, since the marker's whole job is to reach a consumer.
         let mut registry = WorkspaceRegistry::default();
-        registry.register(
-            Path::new("/p"),
-            "ws-1".to_string(),
-            crate::agent::Agent::Claude,
-        );
+        registry.register(Path::new("/p"), "ws-1".to_string(), Agent::Claude);
         for event in [&plain, &background] {
             let update = to_update(event, &registry).expect("Stop maps to a state");
             assert_eq!(
@@ -2557,11 +2441,7 @@ mod tests {
         // already being parsed off the wire and DROPPED before the DTO; this pins that it
         // now arrives.
         let mut registry = WorkspaceRegistry::default();
-        registry.register(
-            Path::new("/p"),
-            "ws-1".to_string(),
-            crate::agent::Agent::Claude,
-        );
+        registry.register(Path::new("/p"), "ws-1".to_string(), Agent::Claude);
 
         let with_id = HookEvent {
             session_id: "sess-abc".to_string(),
@@ -2668,11 +2548,7 @@ mod tests {
         // This is the end-to-end codification of what was verified live at verify-self by
         // writing hook JSON to the dev app's socket and reading the emitted payload back.
         let mut registry = WorkspaceRegistry::default();
-        registry.register(
-            Path::new("/proj"),
-            "ws-1".to_string(),
-            crate::agent::Agent::Claude,
-        );
+        registry.register(Path::new("/proj"), "ws-1".to_string(), Agent::Claude);
 
         // Both Stop mappings, because the whole point of `is_turn_end` is that it survives
         // BOTH — a consumer keying on `state` would see only one of these.
@@ -2724,8 +2600,8 @@ mod tests {
         let a = tempfile::TempDir::new().unwrap();
         let b = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(a.path(), "ws-1".to_string(), crate::agent::Agent::Claude);
-        reg.register(b.path(), "ws-2".to_string(), crate::agent::Agent::Claude);
+        reg.register(a.path(), "ws-1".to_string(), Agent::Claude);
+        reg.register(b.path(), "ws-2".to_string(), Agent::Claude);
 
         let mut paths = reg.open_project_paths();
         paths.sort();
@@ -2754,7 +2630,7 @@ mod tests {
         // the list must track the live set rather than everything ever opened.
         let dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "ws-1".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "ws-1".to_string(), Agent::Claude);
         reg.deregister(dir.path());
         assert!(reg.open_project_paths().is_empty());
     }
@@ -2768,7 +2644,7 @@ mod tests {
         // `/private/tmp`, so an uncanonicalized path would differ visibly here.
         let dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "ws-1".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "ws-1".to_string(), Agent::Claude);
 
         let paths = reg.open_project_paths();
         assert_eq!(paths.len(), 1);
@@ -2783,7 +2659,7 @@ mod tests {
     fn to_update_drops_unmapped_event_even_when_cwd_registered() {
         let dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "ws-1".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "ws-1".to_string(), Agent::Claude);
         // A non-lifecycle event is a no-op regardless of cwd registration.
         let event = ev("PreToolUse", &dir.path().to_string_lossy());
         assert!(to_update(&event, &reg).is_none());
@@ -2793,7 +2669,7 @@ mod tests {
     fn to_update_uses_message_as_snippet_for_notification() {
         let dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "ws-1".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "ws-1".to_string(), Agent::Claude);
         let mut event = ev("Notification", &dir.path().to_string_lossy());
         event.message = Some("Claude needs your permission".to_string());
 
@@ -2809,7 +2685,7 @@ mod tests {
     fn to_update_carries_notification_type_and_drops_informational() {
         let dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "ws-1".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "ws-1".to_string(), Agent::Claude);
 
         // An input-needed notification → DTO built, carrying notification_type through.
         let permission = notif(Some("permission_prompt"), &dir.path().to_string_lossy());
@@ -3058,7 +2934,7 @@ mod tests {
     fn registry_after_stop(stop_at: u64) -> (WorkspaceRegistry, WorkspaceStatusUpdate) {
         let dir = std::env::temp_dir();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(&dir, "ws-1".to_string(), crate::agent::Agent::Claude);
+        reg.register(&dir, "ws-1".to_string(), Agent::Claude);
         let cwd = dir.to_string_lossy().to_string();
         let stop = HookEvent {
             timestamp: Some(stop_at),
@@ -3077,7 +2953,7 @@ mod tests {
         reg.register(
             Path::new("/nonexistent-wp4"),
             "ws-1".to_string(),
-            crate::agent::Agent::Claude,
+            Agent::Claude,
         );
         let stop = HookEvent {
             timestamp: Some(42),
@@ -3119,7 +2995,7 @@ mod tests {
         reg.register(
             Path::new("/nonexistent-snapshot"),
             "ws-2".to_string(),
-            crate::agent::Agent::Claude,
+            Agent::Claude,
         );
         reg.promote("ws-1", 100, Attention::VerifyHuman)
             .expect("the named Stop is still the latest event");
@@ -3156,20 +3032,12 @@ mod tests {
         // An unknown workspace, and a workspace with no record yet.
         assert_eq!(reg.promote("ws-404", 100, Attention::VerifyHuman), None);
         let mut fresh = WorkspaceRegistry::new();
-        fresh.register(
-            &std::env::temp_dir(),
-            "ws-1".to_string(),
-            crate::agent::Agent::Claude,
-        );
+        fresh.register(&std::env::temp_dir(), "ws-1".to_string(), Agent::Claude);
         assert_eq!(fresh.promote("ws-1", 100, Attention::VerifyHuman), None);
 
         // A latest record that is not a turn end (same timestamp, different event).
         let mut reg = WorkspaceRegistry::new();
-        reg.register(
-            &std::env::temp_dir(),
-            "ws-1".to_string(),
-            crate::agent::Agent::Claude,
-        );
+        reg.register(&std::env::temp_dir(), "ws-1".to_string(), Agent::Claude);
         let not_a_stop = HookEvent {
             timestamp: Some(100),
             ..ev("PostToolUse", &cwd)
@@ -3245,11 +3113,7 @@ mod tests {
             (1, WorkspaceState::BackgroundWork),
         ] {
             let mut registry = WorkspaceRegistry::default();
-            registry.register(
-                Path::new("/proj"),
-                "ws-1".to_string(),
-                crate::agent::Agent::Claude,
-            );
+            registry.register(Path::new("/proj"), "ws-1".to_string(), Agent::Claude);
             let stop = HookEvent {
                 timestamp: Some(500),
                 background_task_count: Some(bg),
@@ -3517,7 +3381,7 @@ mod tests {
     /// Register a remote row the way the frontend does: by its `ssh://host/path` key.
     fn register_remote(reg: &mut WorkspaceRegistry, host: &str, path: &str, id: &str) {
         let key = crate::config_store::remote_key(host, path);
-        reg.register(Path::new(&key), id.to_string(), crate::agent::Agent::Claude);
+        reg.register(Path::new(&key), id.to_string(), Agent::Claude);
     }
 
     /// AC-3.2 (a): a remote session whose cwd equals a LOCAL workspace's path never lights the
@@ -3528,17 +3392,14 @@ mod tests {
         let canon = dir.path().canonicalize().unwrap();
         let cwd = canon.to_string_lossy().into_owned();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "local".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "local".to_string(), Agent::Claude);
         assert_eq!(
-            reg.resolve(None, &cwd, crate::agent::Agent::Claude),
+            reg.resolve(None, &cwd, Agent::Claude),
             Some("local".to_string()),
             "control"
         );
         let a = origin_of(HOST_A);
-        assert_eq!(
-            reg.resolve(Some(&a), &cwd, crate::agent::Agent::Claude),
-            None
-        );
+        assert_eq!(reg.resolve(Some(&a), &cwd, Agent::Claude), None);
         let stop = HookEvent {
             origin: Some(a.clone()),
             ..ev("Stop", &cwd)
@@ -3551,11 +3412,11 @@ mod tests {
 
         register_remote(&mut reg, HOST_A, &cwd, "remote");
         assert_eq!(
-            reg.resolve(Some(&a), &cwd, crate::agent::Agent::Claude),
+            reg.resolve(Some(&a), &cwd, Agent::Claude),
             Some("remote".to_string())
         );
         assert_eq!(
-            reg.resolve(None, &cwd, crate::agent::Agent::Claude),
+            reg.resolve(None, &cwd, Agent::Claude),
             Some("local".to_string())
         );
     }
@@ -3569,11 +3430,11 @@ mod tests {
         let mut reg = WorkspaceRegistry::new();
         register_remote(&mut reg, HOST_A, path, "remote");
         assert_eq!(
-            reg.resolve(Some(&origin_of(HOST_A)), path, crate::agent::Agent::Claude),
+            reg.resolve(Some(&origin_of(HOST_A)), path, Agent::Claude),
             Some("remote".to_string()),
             "control"
         );
-        assert_eq!(reg.resolve(None, path, crate::agent::Agent::Claude), None);
+        assert_eq!(reg.resolve(None, path, Agent::Claude), None);
         assert_eq!(to_update(&ev("Stop", path), &reg), None);
     }
 
@@ -3585,26 +3446,19 @@ mod tests {
         let mut reg = WorkspaceRegistry::new();
         register_remote(&mut reg, HOST_A, "/Users/u/proj", "remote");
         let a = origin_of(HOST_A);
+        assert_eq!(reg.resolve(Some(&a), "/Users/u/other", Agent::Claude), None);
         assert_eq!(
-            reg.resolve(Some(&a), "/Users/u/other", crate::agent::Agent::Claude),
-            None
-        );
-        assert_eq!(
-            reg.resolve(Some(&a), "/Users/u/proj-two", crate::agent::Agent::Claude),
+            reg.resolve(Some(&a), "/Users/u/proj-two", Agent::Claude),
             None,
             "a sibling"
         );
         assert_eq!(
-            reg.resolve(Some(&a), "/Users/u", crate::agent::Agent::Claude),
+            reg.resolve(Some(&a), "/Users/u", Agent::Claude),
             None,
             "the parent"
         );
         assert_eq!(
-            reg.resolve(
-                Some(&a),
-                "/Users/u/proj/src-tauri",
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(Some(&a), "/Users/u/proj/src-tauri", Agent::Claude),
             Some("remote".to_string()),
             "a subdirectory still resolves"
         );
@@ -3620,19 +3474,15 @@ mod tests {
         register_remote(&mut reg, HOST_B, path, "ws-b");
         assert_ne!(origin_of(HOST_A), origin_of(HOST_B));
         assert_eq!(
-            reg.resolve(Some(&origin_of(HOST_A)), path, crate::agent::Agent::Claude),
+            reg.resolve(Some(&origin_of(HOST_A)), path, Agent::Claude),
             Some("ws-a".to_string())
         );
         assert_eq!(
-            reg.resolve(Some(&origin_of(HOST_B)), path, crate::agent::Agent::Claude),
+            reg.resolve(Some(&origin_of(HOST_B)), path, Agent::Claude),
             Some("ws-b".to_string())
         );
         assert_eq!(
-            reg.resolve(
-                Some(&origin_of("u@host-c")),
-                path,
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(Some(&origin_of("u@host-c")), path, Agent::Claude),
             None
         );
     }
@@ -3660,7 +3510,7 @@ mod tests {
             "the key is stored as given"
         );
         assert_eq!(
-            reg.resolve(Some(&origin_of(HOST_A)), &raw, crate::agent::Agent::Claude),
+            reg.resolve(Some(&origin_of(HOST_A)), &raw, Agent::Claude),
             Some("remote".to_string())
         );
     }
@@ -3671,7 +3521,7 @@ mod tests {
     fn workspace_id_for_finds_local_and_remote_rows_by_key() {
         let dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "local".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "local".to_string(), Agent::Claude);
         register_remote(&mut reg, HOST_A, "/Users/u/proj", "remote");
         let key = crate::config_store::remote_key(HOST_A, "/Users/u/proj");
         assert_eq!(reg.workspace_id_for(dir.path()), Some("local".to_string()));
@@ -3696,11 +3546,7 @@ mod tests {
         register_remote(&mut reg, HOST_B, stored, "remote-b");
         let a = origin_of(HOST_A);
         assert_eq!(
-            reg.resolve(
-                Some(&a),
-                "/Volumes/data/proj/src",
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(Some(&a), "/Volumes/data/proj/src", Agent::Claude),
             None,
             "control: before the alias, the physical cwd matches nothing"
         );
@@ -3709,25 +3555,21 @@ mod tests {
             Some(real.into()),
         );
         assert_eq!(
-            reg.resolve(
-                Some(&a),
-                "/Volumes/data/proj/src",
-                crate::agent::Agent::Claude
-            ),
+            reg.resolve(Some(&a), "/Volumes/data/proj/src", Agent::Claude),
             Some("remote".to_string())
         );
         assert_eq!(
-            reg.resolve(Some(&a), stored, crate::agent::Agent::Claude),
+            reg.resolve(Some(&a), stored, Agent::Claude),
             Some("remote".to_string()),
             "the stored path still matches"
         );
         assert_eq!(
-            reg.resolve(Some(&origin_of(HOST_B)), real, crate::agent::Agent::Claude),
+            reg.resolve(Some(&origin_of(HOST_B)), real, Agent::Claude),
             None,
             "host B's row at the same stored path has no alias"
         );
         assert_eq!(
-            reg.resolve(None, real, crate::agent::Agent::Claude),
+            reg.resolve(None, real, Agent::Claude),
             None,
             "never a local event"
         );
@@ -3739,13 +3581,10 @@ mod tests {
     fn an_alias_never_applies_to_a_local_row() {
         let dir = tempfile::TempDir::new().unwrap();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "local".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "local".to_string(), Agent::Claude);
         let key = canonical_key(dir.path());
         reg.set_remote_realpath(&key, Some("/elsewhere".into()));
-        assert_eq!(
-            reg.resolve(None, "/elsewhere", crate::agent::Agent::Claude),
-            None
-        );
+        assert_eq!(reg.resolve(None, "/elsewhere", Agent::Claude), None);
     }
 
     /// paydown-2026-11-27 WP10: a later spawn that finds NO alias (the symlink was removed, or the
@@ -3760,28 +3599,28 @@ mod tests {
         register_remote(&mut reg, HOST_A, stored, "remote");
         reg.set_remote_realpath(&key, Some("/Volumes/old".into()));
         assert_eq!(
-            reg.resolve(Some(&a), "/Volumes/old/src", crate::agent::Agent::Claude),
+            reg.resolve(Some(&a), "/Volumes/old/src", Agent::Claude),
             Some("remote".to_string()),
             "control: the alias routes"
         );
         reg.set_remote_realpath(&key, Some("/Volumes/new".into()));
         assert_eq!(
-            reg.resolve(Some(&a), "/Volumes/old/src", crate::agent::Agent::Claude),
+            reg.resolve(Some(&a), "/Volumes/old/src", Agent::Claude),
             None,
             "replaced"
         );
         assert_eq!(
-            reg.resolve(Some(&a), "/Volumes/new/src", crate::agent::Agent::Claude),
+            reg.resolve(Some(&a), "/Volumes/new/src", Agent::Claude),
             Some("remote".to_string())
         );
         reg.set_remote_realpath(&key, None);
         assert_eq!(
-            reg.resolve(Some(&a), "/Volumes/new/src", crate::agent::Agent::Claude),
+            reg.resolve(Some(&a), "/Volumes/new/src", Agent::Claude),
             None,
             "cleared"
         );
         assert_eq!(
-            reg.resolve(Some(&a), stored, crate::agent::Agent::Claude),
+            reg.resolve(Some(&a), stored, Agent::Claude),
             Some("remote".to_string()),
             "the stored path still routes"
         );
@@ -3800,12 +3639,12 @@ mod tests {
         reg.deregister(Path::new(&key));
         register_remote(&mut reg, HOST_A, stored, "reopened");
         assert_eq!(
-            reg.resolve(Some(&a), stored, crate::agent::Agent::Claude),
+            reg.resolve(Some(&a), stored, Agent::Claude),
             Some("reopened".to_string()),
             "control: the reopened row routes"
         );
         assert_eq!(
-            reg.resolve(Some(&a), "/Volumes/old/src", crate::agent::Agent::Claude),
+            reg.resolve(Some(&a), "/Volumes/old/src", Agent::Claude),
             None,
             "the closed workspace's alias outlived it"
         );
@@ -4264,7 +4103,7 @@ mod tests {
         let cwd = dir.path().canonicalize().unwrap();
         let cwd = cwd.to_string_lossy();
         let mut reg = WorkspaceRegistry::new();
-        reg.register(dir.path(), "local".to_string(), crate::agent::Agent::Claude);
+        reg.register(dir.path(), "local".to_string(), Agent::Claude);
         register_remote(&mut reg, HOST_A, &cwd, "remote");
 
         let payload = format!(

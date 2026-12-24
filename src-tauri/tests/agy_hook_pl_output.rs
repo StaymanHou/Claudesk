@@ -14,16 +14,23 @@
 //!     its own within the `alarm` bound even when stdin is never closed. Under the registered
 //!     `… || true` form that is exit 0 with `allow` on stdout.
 //!
+//! The forwarding tests run through `agy_hook_harness` (a copy with a longer alarm, so a loaded
+//! machine cannot kill them); the bound's own tests run the shipped script.
+//!
 //! The 1.5.21 replay through `status_broadcaster::event_to_state` lives beside the table it
 //! drives (`status_broadcaster` tests, `real_agy_hook_line`); this file owns the script.
 
-use std::io::{BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::os::unix::net::UnixListener;
 use std::os::unix::process::ExitStatusExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
+
+#[path = "../src/agy_hook_harness.rs"]
+mod agy_hook_harness;
+use agy_hook_harness::{patient_text, run, run_ours, script, Env};
 
 const ALLOW: &str = r#"{"decision":"allow"}"#;
 const STOP_NOOP: &str = r#"{"decision":""}"#;
@@ -42,10 +49,6 @@ const LINE_KEYS: [&str; 7] = [
 
 /// SIGALRM on macOS (and Linux).
 const SIGALRM: i32 = 14;
-
-fn script() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/claudesk-agy-hook.pl")
-}
 
 fn fixture(version: &str, file: &str) -> Vec<serde_json::Value> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -71,135 +74,6 @@ fn all_1_5_21() -> Vec<serde_json::Value> {
 
 fn event_of(raw: &serde_json::Value) -> String {
     raw["hookEventName"].as_str().unwrap().to_string()
-}
-
-/// What a socket env var is set to for one run. `Absent` REMOVES the var: a test run from
-/// inside a Claudesk `agy` workspace would otherwise inherit `CLAUDESK_AGY_SOCK`.
-#[derive(Clone)]
-enum Env {
-    Absent,
-    Empty,
-    Listener,
-    Path(String),
-}
-
-struct Run {
-    status: ExitStatus,
-    stdout: String,
-    line: Option<String>,
-    /// Every connection the script made (0 or 1 for a correct script).
-    connections: usize,
-    elapsed: Duration,
-}
-
-/// What the wake-up connection sends. No script line can equal it (every line is JSON).
-const WAKE: &str = "claudesk-test-wake";
-
-/// A real listener that records EVERY connection the run made, so "never connected" (the
-/// ownership filter's claim) is told apart from "connected and wrote nothing". It accepts on a
-/// thread until `finish` sends a [`WAKE`] connection: the script connects before it exits, so
-/// any connection of its is earlier in the backlog and recorded first.
-struct Listener {
-    dir: tempfile::TempDir,
-    reader: thread::JoinHandle<Vec<String>>,
-}
-
-impl Listener {
-    fn start() -> Listener {
-        let dir = tempfile::TempDir::new().unwrap();
-        let listener = UnixListener::bind(dir.path().join("hook.sock")).unwrap();
-        let reader = thread::spawn(move || {
-            let mut seen = Vec::new();
-            while let Ok((stream, _)) = listener.accept() {
-                // ⚠️ Ignore the error: macOS refuses `setsockopt` (EINVAL) on a socket whose peer
-                // has already closed, and the script writes its line and closes in milliseconds.
-                // `.ok()?` here once dropped the line on exactly the fast, correct runs.
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                let mut text = String::new();
-                let _ = BufReader::new(stream).read_to_string(&mut text);
-                if text == WAKE {
-                    break;
-                }
-                seen.push(text);
-            }
-            seen
-        });
-        Listener { dir, reader }
-    }
-
-    fn sock(&self) -> PathBuf {
-        self.dir.path().join("hook.sock")
-    }
-
-    /// `(connections the run made, the dir)`; each entry is everything that connection sent.
-    fn finish(self) -> (Vec<String>, tempfile::TempDir) {
-        if let Ok(mut wake) = std::os::unix::net::UnixStream::connect(self.sock()) {
-            let _ = wake.write_all(WAKE.as_bytes());
-        }
-        (self.reader.join().unwrap(), self.dir)
-    }
-}
-
-fn set_env(cmd: &mut Command, name: &str, value: &Env, sock: &Path) {
-    match value {
-        Env::Absent => {
-            cmd.env_remove(name);
-        }
-        Env::Empty => {
-            cmd.env(name, "");
-        }
-        Env::Listener => {
-            cmd.env(name, sock);
-        }
-        Env::Path(p) => {
-            cmd.env(name, p);
-        }
-    }
-}
-
-/// Run the real script once: `argv[1]` = `arg`, `stdin` = `payload` (then closed), the two
-/// socket vars as given, against a fresh listener.
-fn run(arg: &str, payload: &str, agy_sock: Env, hook_sock: Env) -> Run {
-    let listener = Listener::start();
-    let mut cmd = Command::new("/usr/bin/perl");
-    cmd.arg(script())
-        .arg(arg)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    set_env(&mut cmd, "CLAUDESK_AGY_SOCK", &agy_sock, &listener.sock());
-    set_env(&mut cmd, "CLAUDESK_HOOK_SOCK", &hook_sock, &listener.sock());
-    let start = Instant::now();
-    let mut child = cmd.spawn().expect("spawn perl");
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(payload.as_bytes())
-        .unwrap();
-    let out = child.wait_with_output().expect("the hook exits");
-    let elapsed = start.elapsed();
-    let (seen, _dir) = listener.finish();
-    assert!(
-        seen.len() <= 1,
-        "one connection at most per event, got {seen:?}"
-    );
-    let line = seen
-        .first()
-        .map(|t| t.trim_end().to_string())
-        .filter(|t| !t.is_empty());
-    Run {
-        status: out.status,
-        stdout: String::from_utf8(out.stdout).unwrap(),
-        line,
-        connections: seen.len(),
-        elapsed,
-    }
-}
-
-/// [`run`] as Claudesk's own session: both vars name the listener.
-fn run_ours(arg: &str, payload: &serde_json::Value) -> Run {
-    run(arg, &payload.to_string(), Env::Listener, Env::Listener)
 }
 
 fn noop_for(arg: &str) -> &'static str {
@@ -399,7 +273,7 @@ fn a_post_tool_use_result_never_reaches_the_line() {
 }
 
 /// The stdout no-op is per event and holds on EVERY path, including the degraded ones; the exit
-/// is 0 and fast on each. A dead socket, malformed or empty stdin, or a missing socket var
+/// is 0 on each (so none of them waits for the alarm). A dead socket, malformed or empty stdin, or a missing socket var
 /// must never change what `agy` reads.
 #[test]
 fn stdout_is_the_per_event_noop_on_every_path() {
@@ -447,11 +321,6 @@ fn stdout_is_the_per_event_noop_on_every_path() {
                 "argv {arg:?}, {label}: exit {:?}",
                 r.status
             );
-            assert!(
-                r.elapsed < Duration::from_secs(1),
-                "argv {arg:?}, {label}: took {:?}",
-                r.elapsed
-            );
         }
     }
 }
@@ -493,6 +362,37 @@ fn a_dead_socket_leaves_the_write_failed_trace_for_our_session_only() {
         "the trace never carries the prompt"
     );
     assert!(!trace.contains("transcript"), "nor the transcript path");
+}
+
+/// With both socket vars EMPTY they are equal, so the ownership test alone would pass and the dead
+/// "" socket would put its write-failed trace in the CWD (the user's project). The script must stop
+/// at the empty socket path first.
+#[test]
+fn empty_socket_vars_send_nothing_and_leave_no_file_in_the_cwd() {
+    let stop = fixture("1.5.21", "plain-turn.jsonl")
+        .into_iter()
+        .find(|r| event_of(r) == "Stop")
+        .unwrap()
+        .to_string();
+    let r = run("Stop", &stop, Env::Empty, Env::Empty);
+    assert!(r.status.success());
+    assert_eq!(r.stdout, STOP_NOOP);
+    assert_eq!(r.connections, 0);
+    assert_eq!(r.cwd_files, Vec::<String>::new());
+}
+
+/// The forwarding tests' copy is the shipped script with only the bound's length changed.
+#[test]
+fn the_patient_copy_differs_only_in_the_alarm() {
+    let shipped = std::fs::read_to_string(script()).unwrap();
+    let patient = patient_text();
+    let changed: Vec<_> = shipped
+        .lines()
+        .zip(patient.lines())
+        .filter(|(a, b)| a != b)
+        .collect();
+    assert_eq!(changed, [("alarm(1);", "alarm(60);")]);
+    assert_eq!(shipped.lines().count(), patient.lines().count());
 }
 
 /// Who the held-stdin runs are: Claudesk's own session, and a FOREIGN one (no
@@ -687,13 +587,28 @@ fn the_alarm_is_armed_once_before_every_wait_and_never_disarmed() {
 /// `PreToolUse` would leave `Stop` hanging), with the no-op already on stdout. So any edit that
 /// disarms, re-arms or narrows the bound fails here, in whatever spelling, and so does a stretch
 /// past the 2.5 s window (a stretch below it is pinned by the static guard's exact `alarm(1);`).
+///
+/// ⚠️ On a loaded machine the alarm can fire BEFORE the script connects (its JSON module loads
+/// first). That run says nothing about the write, so it is retried; it used to leave the holder
+/// thread in `accept` and hang the whole test binary.
 #[test]
 fn a_wedged_socket_write_is_cut_off_by_the_alarm() {
     let base = fixture("1.5.21", "ask-question.jsonl");
     for arg in ["PreToolUse", "PostToolUse", "PreInvocation", "Stop"] {
         let mut raw = base.iter().find(|r| event_of(r) == arg).unwrap().clone();
         raw["cwd"] = format!("/tmp/{}", "w".repeat(300_000)).into();
+        let reached = (0..5).any(|_| wedged_write_run(arg, &raw.to_string()));
+        assert!(
+            reached,
+            "{arg}: the script never reached the socket in 5 runs"
+        );
+    }
+}
 
+/// One run against a listener that accepts and never reads. Asserts the bound; returns whether the
+/// script got as far as connecting.
+fn wedged_write_run(arg: &str, payload: &str) -> bool {
+    {
         let dir = tempfile::TempDir::new().unwrap();
         let sock = dir.path().join("hook.sock");
         let listener = UnixListener::bind(&sock).unwrap();
@@ -702,7 +617,11 @@ fn a_wedged_socket_write_is_cut_off_by_the_alarm() {
         let holder = thread::spawn(move || {
             let held = listener.accept().ok();
             let _ = held_until.recv_timeout(Duration::from_secs(10));
-            drop(held);
+            // The script's own connection carries bytes; the wake-up below never does.
+            held.is_some_and(|(mut s, _)| {
+                let _ = s.set_nonblocking(true);
+                matches!(s.read(&mut [0u8; 1]), Ok(1))
+            })
         });
 
         let mut child = Command::new("/usr/bin/perl")
@@ -716,7 +635,8 @@ fn a_wedged_socket_write_is_cut_off_by_the_alarm() {
             .spawn()
             .unwrap();
         let mut stdin = child.stdin.take().unwrap();
-        stdin.write_all(raw.to_string().as_bytes()).unwrap();
+        // A script killed before it reads stdin closes the pipe; that run is judged below.
+        let _ = stdin.write_all(payload.as_bytes());
         drop(stdin);
         let mut out = child.stdout.take().unwrap();
         let reader = thread::spawn(move || {
@@ -735,7 +655,9 @@ fn a_wedged_socket_write_is_cut_off_by_the_alarm() {
             "{arg}: ended by the alarm, not by finishing the write: {status:?} after {took:?}"
         );
         assert_eq!(reader.join().unwrap(), noop_for(arg), "{arg}: stdout");
+        // Wake an `accept` the script never reached, so the join cannot hang.
+        let _wake = std::os::unix::net::UnixStream::connect(&sock);
         let _ = release.send(());
-        holder.join().unwrap();
+        holder.join().unwrap()
     }
 }

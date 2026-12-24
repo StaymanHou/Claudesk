@@ -434,10 +434,86 @@ mod tests {
         }
     }
 
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use crate::hook_socket::{bind_listener, spawn_listener};
+    use crate::status_broadcaster::{to_update, WorkspaceState};
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+
+    /// How many calls in `dense` (whitespace-free code) emit the status event: every `Emitter`
+    /// method (`emit`, `emit_to`, `emit_filter`, the `emit_str` forms), as a method or as
+    /// `Emitter::emit(&app, …)`, naming the event by constant or by its literal. ⚠️ Blind to the
+    /// constant imported under another name.
+    fn status_emits(dense: &str) -> usize {
+        regex::Regex::new(
+            r#"\bemit(?:_str)?(?:_to|_filter)?\((?:[^;{}]*?,)?(?:(?:\w+::)*STATUS_EVENT|"workspace-status"),"#,
+        )
+        .unwrap()
+        .find_iter(dense)
+        .count()
+    }
+
+    /// Whether the code right after `before` sits INSIDE the parentheses of an `emit_settled(` or
+    /// `apply_link_edge(` call. ⚠️ Not "after one in the same statement": the body of
+    /// `if emit_settled(…).is_err() { … }` is after the call, and unsettled.
+    fn inside_a_settle(before: &str) -> bool {
+        ["emit_settled(", "apply_link_edge("].iter().any(|call| {
+            before.rfind(call).is_some_and(|at| {
+                let mut depth = 0i32;
+                before[at + call.len() - 1..].chars().all(|c| {
+                    depth += match c {
+                        '(' => 1,
+                        ')' => -1,
+                        _ => 0,
+                    };
+                    depth > 0
+                })
+            })
+        })
+    }
+
+    #[test]
+    fn status_emits_counts_every_spelling_and_nothing_else() {
+        for one in [
+            "app.emit(STATUS_EVENT,u)",
+            "app.emit(super::commands::STATUS_EVENT,u)",
+            "app.emit(\"workspace-status\",u)",
+            "app.emit_to(\"main\",STATUS_EVENT,u)",
+            "app.emit_to(EventTarget::webview(\"main\"),STATUS_EVENT,u)",
+            "app.emit_filter(STATUS_EVENT,u,|_|true)",
+            "app.emit_str(STATUS_EVENT,u)",
+            "Emitter::emit(&app,STATUS_EVENT,u)",
+            "tauri::Emitter::emit_to(&app,\"main\",STATUS_EVENT,u)",
+        ] {
+            assert_eq!(status_emits(one), 1, "{one}");
+        }
+        for none in [
+            "app.emit(PIP_MODE_EVENT,u)",
+            "app.listen(STATUS_EVENT,move|e|{})",
+            "emit_raw(&app,u)",
+            "app.emit(OTHER,u);app.listen(STATUS_EVENT,f)",
+        ] {
+            assert_eq!(status_emits(none), 0, "{none}");
+        }
+    }
+
+    #[test]
+    fn inside_a_settle_means_an_argument_of_the_call() {
+        assert!(inside_a_settle("super::emit_settled(&r,u,&|u|"));
+        assert!(inside_a_settle(
+            "super::apply_link_edge(&r,&k,&h,edge,&|u|{ifletErr(e)="
+        ));
+        assert!(!inside_a_settle("ifsuper::emit_settled(&r,u,&f).is_err(){"));
+        assert!(!inside_a_settle("letu=x;"));
+    }
+
     /// paydown-2026-11-27 WP10: [`emit_raw`] is THE `STATUS_EVENT` emit, and every use of it sits
     /// inside an `emit_settled(` or `apply_link_edge(` call (both settle), so no path can put a
-    /// superseded update last on the wire. A bare `app.emit(STATUS_EVENT, …)` anywhere else in the
-    /// crate's production code fails this.
+    /// superseded update last on the wire. Any other emit of `STATUS_EVENT` in the crate's
+    /// production code, in any spelling [`status_emits`] knows, fails this.
     #[test]
     fn every_status_emit_is_settled() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -451,15 +527,8 @@ mod tests {
             } else if p.extension().is_some_and(|x| x == "rs") {
                 let src = std::fs::read_to_string(&p).unwrap();
                 let dense = crate::test_support::dense(crate::test_support::production_text(&src));
-                for form in [
-                    "emit(STATUS_EVENT,",
-                    "emit(crate::status_broadcaster::commands::STATUS_EVENT,",
-                    "emit(super::commands::STATUS_EVENT,",
-                    "emit(\"workspace-status\",",
-                ] {
-                    for _ in dense.matches(form) {
-                        emits.push(p.display().to_string());
-                    }
+                for _ in 0..status_emits(&dense) {
+                    emits.push(p.display().to_string());
                 }
             }
         }
@@ -492,10 +561,10 @@ mod tests {
             "the drain, the link edge, promote, clear: {uses:?}"
         );
         for i in uses {
-            let stmt = &dense[dense[..i].rfind(';').map_or(0, |s| s + 1)..i];
             assert!(
-                stmt.contains("emit_settled(") || stmt.contains("apply_link_edge("),
-                "an emit_raw use outside a settle: …{stmt}"
+                inside_a_settle(&dense[..i]),
+                "an emit_raw use outside a settle: …{}",
+                &dense[i.saturating_sub(160)..i]
             );
         }
         // And `apply_link_edge` itself settles.
@@ -505,14 +574,6 @@ mod tests {
         );
         assert!(edge.contains("emit_settled(registry,u,"), "{edge}");
     }
-    use super::*;
-    use std::sync::mpsc;
-    use std::time::Duration;
-
-    use crate::hook_socket::{bind_listener, spawn_listener};
-    use crate::status_broadcaster::{to_update, WorkspaceState};
-    use std::io::Write;
-    use std::os::unix::net::UnixStream;
 
     // The drain loop's emit is AppHandle-bound, so the end-to-end test exercises the
     // full WP3→WP4 transform PATH without a Tauri app: bind a real socket (WP3

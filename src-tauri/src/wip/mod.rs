@@ -92,11 +92,15 @@ pub fn read_head(path: &Path) -> std::io::Result<Option<String>> {
 mod tests {
     use super::*;
 
-    fn tmpdir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("claudesk-wip-{name}"));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    /// A fresh dir, removed when the guard drops. ⚠️ Never a fixed name in the shared temp dir: two
+    /// runs of this suite at once deleted each other's files.
+    fn tmpdir(name: &str) -> (tempfile::TempDir, PathBuf) {
+        let guard = tempfile::Builder::new()
+            .prefix(&format!("claudesk-wip-{name}-"))
+            .tempdir()
+            .unwrap();
+        let path = guard.path().to_path_buf();
+        (guard, path)
     }
 
     #[test]
@@ -108,7 +112,7 @@ mod tests {
 
     #[test]
     fn list_wip_files_is_newest_first_and_ignores_non_markdown() {
-        let dir = tmpdir("list");
+        let (_guard, dir) = tmpdir("list");
         std::fs::write(dir.join("old.md"), "# old").unwrap();
         // Ensure a distinct mtime rather than relying on filesystem timestamp granularity.
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -141,7 +145,7 @@ mod tests {
         // ⚠️ The discriminating test: the parser's inputs (`**Workflow:**`, `## Work Tree`) are
         // at the TOP. A tail-read implementation passes a naive "did it return text?" check and
         // fails this one.
-        let dir = tmpdir("head");
+        let (_guard, dir) = tmpdir("head");
         let p = dir.join("f.md");
         let body = format!("**Workflow:** feature\n{}\nTAIL_MARKER\n", "x".repeat(4096));
         std::fs::write(&p, &body).unwrap();
@@ -155,7 +159,7 @@ mod tests {
 
     #[test]
     fn read_head_truncates_at_the_byte_cap() {
-        let dir = tmpdir("cap");
+        let (_guard, dir) = tmpdir("cap");
         let p = dir.join("big.md");
         std::fs::write(&p, "y".repeat(WIP_MAX_BYTES + 5_000)).unwrap();
 

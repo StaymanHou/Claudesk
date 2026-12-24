@@ -178,15 +178,9 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 - **Pickup shape:** the MAJOR waits for the next stall's `HOOKSOCK` line (evidence first); the MINORs fit one small cleanup task.
 
-## Code-quality findings — paydown-2026-11-27-wp6-rust-small-correctness (2026-11-27)
-
-- **Pointer:** 1 open: `2026-11-27-QUALITY-WP6-REMOTE-READ-ASSERT-WEAKER-THAN-ITS-COMMENT`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp6-rust-small-correctness — 2026-11-27`.
-- **Priority:** low
-- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
-
 ## Code-quality findings — paydown-2026-11-27-wp8-workspace-notices (2026-11-27)
 
-- **Pointer:** 6 open: `2026-11-27-QUALITY-WP8-TOAST-STACK-GAPS-BLOCK-CLICKS`, `2026-11-27-QUALITY-WP8-OSC52-FAILURE-SINK-OPTIONAL`, `2026-11-27-QUALITY-WP8-OSC52TEXT-TEST-ONLY-WRAPPER`, `2026-11-27-QUALITY-WP8-OPENTIMENOTICE-DUPLICATES-TOAST-TYPES`, `2026-11-27-QUALITY-WP8-FIRERUN-INJECT-WIDENED-TO-UNKNOWN`, `2026-11-27-QUALITY-WP8-CLOSE-NOT-ENDED-MIRROR-WHOLE-FILE-CONTAINS`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp8-workspace-notices — 2026-11-27`.
+- **Pointer:** 5 open: `2026-11-27-QUALITY-WP8-TOAST-STACK-GAPS-BLOCK-CLICKS`, `2026-11-27-QUALITY-WP8-OSC52-FAILURE-SINK-OPTIONAL`, `2026-11-27-QUALITY-WP8-OSC52TEXT-TEST-ONLY-WRAPPER`, `2026-11-27-QUALITY-WP8-OPENTIMENOTICE-DUPLICATES-TOAST-TYPES`, `2026-11-27-QUALITY-WP8-FIRERUN-INJECT-WIDENED-TO-UNKNOWN`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp8-workspace-notices — 2026-11-27`.
 - **Priority:** low
 - **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
@@ -198,7 +192,7 @@ the durability half holds — that is what the pain point was about, not the WBS
 
 ## Code-quality findings — paydown-2026-11-27-wp10-remote-link-lifecycle (2026-11-27)
 
-- **Pointer:** 4 open: `2026-11-27-QUALITY-WP10-STATUS-FUNNEL-GUARD-BLIND-SPOTS`, `2026-11-27-QUALITY-WP10-DRAIN-LOOP-SECOND-TRY-STATE`, `2026-11-27-QUALITY-WP10-LINK-EDGE-EMIT-IGNORES-FAILURE`, `2026-11-27-QUALITY-WP10-FUNNEL-GUARD-ABOVE-USE-LINES`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp10-remote-link-lifecycle — 2026-11-27`.
+- **Pointer:** 2 open: `2026-11-27-QUALITY-WP10-DRAIN-LOOP-SECOND-TRY-STATE`, `2026-11-27-QUALITY-WP10-LINK-EDGE-EMIT-IGNORES-FAILURE`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp10-remote-link-lifecycle — 2026-11-27`.
 - **Priority:** low
 - **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
@@ -207,17 +201,6 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Pointer:** 2 open: `2026-12-02-QUALITY-CONTINUE-RULE-DUPLICATED-IN-ANNOUNCE`, `2026-12-02-QUALITY-SPAWN-RE-RESOLVES-HOME-AND-DATA-DIR`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp3-agy-session — 2026-12-02`.
 - **Priority:** medium
 - **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
-
-## SURFACE-2026-11-27-UNIDENTIFIED-RUST-LIB-TEST-FLAKE
-- **Source:** task:verify (hook-socket-closed-peer-test-flaky)
-- **Target level:** task
-- **Type:** tech-debt (flaky test)
-- **Summary:** During 40 full runs of the Rust lib test binary (`target/debug/deps/claudesk_lib-*`, all tests, sequential), one test OTHER than the hook_socket closed-peer test failed once (run batch 1, 1/20; 0/20 in batch 2). Its name was not captured: the counting loop tallied failures without printing them.
-- **Context:** The closed-peer flake is now fixed, so any remaining red in `pnpm verify:auto`'s `cargo test` step is this one (or the `appBoot` PiP vitest flake). The next red gate should record the failing test's name before re-running.
-- **Suggested action:** Next time a `cargo test` step goes red, capture the `^test .* FAILED` line and the panic. Or loop the lib binary ~50× printing only failing test names, then de-flake whatever turns up.
-- **Sighting 2026-12-19 (m21-wp3 Phase 3 codify, full gate):** a red `cargo test` step, now NAMED: `tests/agy_hook_pl_output.rs` › `every_fixture_payload_forwards_the_section_c_shape_and_nothing_private`, panic at line 239 `SessionStart: exit ExitStatus(unix_wait_status(14))` (wait status 14 = SIGALRM: the agy hook script hit its own alarm while the machine was loaded by the parallel test run); it passed on both re-runs. Not a lib test (an integration binary), so the title's "lib" may be wrong; check whether earlier unnamed reds were this one. Suggested: give that fixture run a longer alarm, or run the script with a test-only timeout env.
-- **Priority:** low
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 
 ## Code-quality findings — m19-wp4-agy-surfaces-picker (2026-12-02)
 
@@ -248,19 +231,9 @@ the durability half holds — that is what the pain point was about, not the WBS
 
 ## Code-quality findings — m19-wp5-agy-status-backend (2026-12-02)
 
-- **Pointer:** 2 open: `2026-12-02-QUALITY-AGENT-TAG-VALIDATED-PER-CONSUMER`, `2026-12-02-QUALITY-WP5-TEST-CALLSITE-CHURN`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp5-agy-status-backend — 2026-12-02`.
+- **Pointer:** 1 open: `2026-12-02-QUALITY-AGENT-TAG-VALIDATED-PER-CONSUMER`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp5-agy-status-backend — 2026-12-02`.
 - **Priority:** medium
 - **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
-
-## SURFACE-2026-12-02-AGY-HOOK-COSMETIC-GUARD-GAPS
-- **Source:** feature:verify-self (M19 WP6 Phase 2, re-verify #4)
-- **Target level:** product:arch
-- **Type:** gap (test fidelity)
-- **Summary:** Three edits to `resources/claudesk-agy-hook.pl` that keep `tests/agy_hook_pl_output.rs` green without breaking R-9 or a stated outcome: (1) a compile-time `use JSON::PP;` above `use strict;` (loads modules before the alarm, contradicting header point 3); (2) dropping `$sock_path eq '' ||` makes a both-empty run write a trace into the CWD; (3) a forked socket writer that outlives the parent holds stderr past the bound (whether `agy` waits on the hook's stderr/process group is unprobed). (A fourth, trace privacy, was resolved in the same WP's Phase 2 verify-codify.)
-- **Context:** The R-9 bound and the §C line are pinned behaviorally; these are second-order.
-- **Suggested action:** optionally assert no file appears in the CWD on the both-empty run; the other two only if `agy`'s process-group behavior is ever probed.
-- **Priority:** low
-- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
 
 ## SURFACE-2026-12-02-HOOK-INSTALL-REPLACES-A-SYMLINKED-HOOKS-FILE
 - **Source:** feature:verify-self (M19 WP6 Phase 3, runner probe)
@@ -274,7 +247,7 @@ the durability half holds — that is what the pain point was about, not the WBS
 
 ## Code-quality findings — m19-wp6-agy-hooks-install (2026-12-03)
 
-- **Pointer:** 4 open: `2026-12-03-QUALITY-HOOK-INSTALL-ERROR-HAS-NO-SUBSCRIBER`, `2026-12-03-QUALITY-NAMED-ENTRY-DUPLICATE-CHECK-ONLY-FIRST`, `2026-12-03-QUALITY-NAMED-ENTRY-RMW-RACE-UNDOCUMENTED`, `2026-12-03-QUALITY-TWO-AGY-SOCKET-HARNESSES`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp6-agy-hooks-install — 2026-12-03`.
+- **Pointer:** 3 open: `2026-12-03-QUALITY-HOOK-INSTALL-ERROR-HAS-NO-SUBSCRIBER`, `2026-12-03-QUALITY-NAMED-ENTRY-DUPLICATE-CHECK-ONLY-FIRST`, `2026-12-03-QUALITY-NAMED-ENTRY-RMW-RACE-UNDOCUMENTED`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp6-agy-hooks-install — 2026-12-03`.
 - **Priority:** medium
 - **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 

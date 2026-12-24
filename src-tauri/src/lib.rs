@@ -85,6 +85,9 @@ mod sublime;
 mod subprocess;
 #[cfg(test)]
 mod test_support;
+// `pub` so the items only the integration test uses are not dead code here.
+#[cfg(test)]
+pub mod agy_hook_harness;
 // Supervisor activity record: one JSONL line per supervisor turn-end decision, in the app-data
 // dir. File IO only (R-4); the schema and the decision live TS-side in `activityRecord.ts`.
 mod supervisor_activity;

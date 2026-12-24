@@ -986,13 +986,23 @@ fn the_close_not_ended_event_matches_its_ts_mirror() {
             })
         );
     }
-    assert!(ts.contains("projectPath: string;") && ts.contains("host: string;"));
-    // paydown-2026-11-27 WP8 — the two new fields, with the reason's closed set spelled the same.
-    assert!(ts.contains("project: string;"));
-    assert!(ts.contains(r#"reason: "unreachable" | "failed";"#));
+    // Inside the payload's OWN declaration: a field moved to another interface must fail.
+    let decl = ts
+        .split_once("export interface RemoteCloseNotEnded {")
+        .and_then(|(_, rest)| rest.split_once("\n}"))
+        .expect("the mirror declares RemoteCloseNotEnded")
+        .0;
+    for field in [
+        "projectPath: string;",
+        "host: string;",
+        "project: string;",
+        r#"reason: "unreachable" | "failed";"#,
+    ] {
+        assert!(decl.contains(&format!("\n  {field}")), "{field}: {decl}");
+    }
 }
 
-/// `project_label` names a remote project the way its picker row does: the path's last segment.
+/// `project_label` is the remote path's last segment.
 #[test]
 fn project_label_is_the_paths_last_segment() {
     assert_eq!(project_label("/Users/me/work/proj"), "proj");

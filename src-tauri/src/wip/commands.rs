@@ -73,11 +73,15 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    fn tmpdir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("claudesk-wip-cmd-{name}"));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    /// A fresh dir, removed when the guard drops. ⚠️ Never a fixed name in the shared temp dir: two
+    /// runs of this suite at once deleted each other's files.
+    fn tmpdir(name: &str) -> (tempfile::TempDir, PathBuf) {
+        let guard = tempfile::Builder::new()
+            .prefix(&format!("claudesk-wip-cmd-{name}-"))
+            .tempdir()
+            .unwrap();
+        let path = guard.path().to_path_buf();
+        (guard, path)
     }
 
     /// Create `<root>/workflow-system/state/wip/<name>` with `body`.
@@ -93,7 +97,7 @@ mod tests {
     fn reads_the_newest_wip_file_when_several_are_open() {
         // ⚠️ THE CASE THAT MATTERS. Two WIP items open at once is normal, and reading the wrong
         // one gates the recycle on another feature's phase list — a silent wrong answer.
-        let root = tmpdir("several");
+        let (_guard, root) = tmpdir("several");
         write_wip(&root, "a-old.md", "**Workflow:** feature\nOLD");
         std::thread::sleep(std::time::Duration::from_millis(20));
         write_wip(&root, "z-new.md", "**Workflow:** feature\nNEW");
@@ -111,7 +115,7 @@ mod tests {
 
     #[test]
     fn a_project_with_no_wip_dir_reads_empty_not_an_error() {
-        let root = tmpdir("nowip");
+        let (_guard, root) = tmpdir("nowip");
         let got = wip_read(root.to_string_lossy().into_owned());
         assert_eq!(got.path, None);
         assert_eq!(got.text, "");
@@ -119,7 +123,7 @@ mod tests {
 
     #[test]
     fn an_empty_wip_dir_reads_empty() {
-        let root = tmpdir("emptydir");
+        let (_guard, root) = tmpdir("emptydir");
         std::fs::create_dir_all(super::super::wip_dir_for(&root)).unwrap();
         let got = wip_read(root.to_string_lossy().into_owned());
         assert_eq!(got.path, None);
@@ -127,7 +131,7 @@ mod tests {
 
     #[test]
     fn the_returned_path_names_the_file_that_was_read() {
-        let root = tmpdir("path");
+        let (_guard, root) = tmpdir("path");
         write_wip(&root, "only.md", "**Workflow:** feature\n");
         let got = wip_read(root.to_string_lossy().into_owned());
         assert!(
@@ -150,7 +154,7 @@ mod tests {
         // passes the value assertions below, so the discriminating check is that `path` is
         // `None` while a *readable* file of the same name yields `Some` (proving the file was
         // listed and the divergence happened at the read, not the listing).
-        let root = tmpdir("unreadable");
+        let (_guard, root) = tmpdir("unreadable");
         let p = write_wip(&root, "locked.md", "**Workflow:** feature\nSECRET");
 
         // Sanity/positive control: readable right now, so the listing definitely finds it.
@@ -221,7 +225,7 @@ mod tests {
 
     #[test]
     fn a_non_markdown_file_is_not_treated_as_a_wip_item() {
-        let root = tmpdir("nonmd");
+        let (_guard, root) = tmpdir("nonmd");
         let dir = super::super::wip_dir_for(&root);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("notes.txt"), "not a wip item").unwrap();

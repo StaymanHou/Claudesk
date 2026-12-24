@@ -148,7 +148,7 @@ No executable change. ⚠️ Keep the RUSTDOC gate step (D9) in its own commit: 
   withholds before and after; only the reason changes. Re-diff the rest of the table against
   `transitions.md` while there.
 
-## WP4: Rust tests and guards  `[impact: Med · effort: S · risk: Low]` · task
+## WP4: Rust tests and guards ✅ DONE 2026-12-24  `[impact: Med · effort: S · risk: Low]` · task
 
 - **Flake:** BL `11-27-UNIDENTIFIED-RUST-LIB-TEST-FLAKE`. The named suspect is `agy_hook_pl_output`
   hitting its own SIGALRM under load. Fix that, then loop the lib binary printing failing names only.
