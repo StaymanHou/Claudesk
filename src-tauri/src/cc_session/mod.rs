@@ -507,17 +507,63 @@ fn resolve_agent_resume(
     has_transcript: impl FnOnce() -> bool,
     conversation: impl FnOnce() -> Option<String>,
 ) -> ResumeArg {
-    match resume {
-        ResumeFlag::Continue => {
+    if arm == ResumeArm::Fresh {
+        return ResumeArg::Fresh;
+    }
+    match resume_target(resume, conversation) {
+        Some(ResumeArg::Continue) => {
             resume_arg_for(guard_continue_against_transcripts(arm, has_transcript))
         }
-        ResumeFlag::ConversationId { .. } => match arm {
-            ResumeArm::Fresh => ResumeArg::Fresh,
-            ResumeArm::Continue => conversation()
-                .filter(|id| !id.is_empty())
-                .map_or(ResumeArg::Fresh, ResumeArg::Conversation),
-        },
+        target => target.unwrap_or(ResumeArg::Fresh),
     }
+}
+
+/// What an agent resumes once an open has EARNED a resume, or `None` when it has nothing to
+/// resume: the `--continue` agent always has its `--continue`; a conversation-id agent needs an
+/// exact key (`conversation`, asked only for such an agent).
+///
+/// THE one copy of this rule. The spawn ([`resolve_agent_resume`]) and the picker's label
+/// (`announce::announce_actions_with`) both call it, so the label cannot promise a resume the
+/// click would refuse for want of a key. ⚠️ One difference is deliberate: the spawn also opens
+/// fresh when the `--continue` agent has no transcript, which the label does not check (it would
+/// cost a directory read per row; the click decides).
+pub(crate) fn resume_target(
+    resume: ResumeFlag,
+    conversation: impl FnOnce() -> Option<String>,
+) -> Option<ResumeArg> {
+    match resume {
+        ResumeFlag::Continue => Some(ResumeArg::Continue),
+        ResumeFlag::ConversationId { .. } => conversation()
+            .filter(|id| !id.is_empty())
+            .map(ResumeArg::Conversation),
+    }
+}
+
+/// Whether the `--continue` agent has a conversation to continue, for
+/// [`guard_continue_against_transcripts`].
+///
+/// A REMOTE session's transcripts live on the remote, so its answer (`remote`, asked over the link
+/// by the caller) is final and the local disk is never read. Locally the transcripts are under the
+/// spawn's own config root: a profile's dir, else the default one under `home`. With neither there
+/// is nowhere to look, so keep the arm rather than second-guess it.
+fn has_transcript_to_continue(
+    remote: Option<bool>,
+    profile_dir: Option<&Path>,
+    home: Option<&Path>,
+    project_path: &Path,
+) -> bool {
+    if let Some(has) = remote {
+        return has;
+    }
+    let root = match (profile_dir, home) {
+        (Some(dir), _) => dir.to_path_buf(),
+        (None, Some(home)) => crate::transcript::default_config_root(home),
+        (None, None) => return true,
+    };
+    crate::transcript::has_any_transcript(&crate::transcript::transcript_dir_for(
+        &root,
+        project_path,
+    ))
 }
 
 /// M19 WP3 — the conversation id for `project_path` in a `{ "<path>": "<id>" }` JSON cache, by
@@ -1050,27 +1096,23 @@ fn cc_spawn_env(
     // Both conditions, in one place. An unset mode and an off gate are the same outcome —
     // no var — so there is exactly one inert path to reason about rather than two.
     if gate_enabled {
-        if let Some(mode) = drive_mode {
-            // Serialize through the enum's own serde vocabulary so this can never drift from
-            // what the hook's allowlist accepts (M12 WP4b Phase 1 pinned those strings against
-            // `transitions.md`). ⚠️ A hand-written match here would be a second vocabulary to
-            // keep in sync — exactly the class of bug Phase 1 existed to remove.
-            match serde_json::to_string(&mode) {
-                Ok(wire) => env.push((
-                    DRIVE_MODE_ENV.to_string(),
-                    wire.trim_matches('"').to_string(),
-                )),
-                // Cannot happen for a fieldless enum. If it ever does, the var is dropped and the
-                // session runs with no drive-mode signal, so say so rather than drop it silently
-                // (paydown WP8, M2.2). Not `expect`: a panic here would take down the spawn.
-                Err(e) => {
-                    eprintln!("[claudesk] cc spawn: drive mode {mode:?} did not serialize: {e}")
-                }
-            }
+        // ⚠️ `DriveMode::wire`, never a hand-written match: that would be a second vocabulary to
+        // keep in sync with what the hook's allowlist accepts.
+        if let Some(wire) = drive_mode.and_then(crate::config_store::DriveMode::wire) {
+            env.push((DRIVE_MODE_ENV.to_string(), wire));
         }
     }
 
     env
+}
+
+/// The drive mode a composed spawn env carries ([`cc_spawn_env`]'s output), as its wire string.
+/// The ONE lookup: the mode [`record_remote_spawn`] records and the mode
+/// [`RemoteCcSession::spawn_cc`] puts on the remote command line must be the same value.
+fn env_drive_mode(env: &[(String, String)]) -> Option<&str> {
+    env.iter()
+        .find(|(k, _)| k == DRIVE_MODE_ENV)
+        .map(|(_, v)| v.as_str())
 }
 
 /// Resolve the M12 gate from the spawn site's settings read, **failing closed**.
@@ -1209,14 +1251,6 @@ fn running_drive_mode(
     }
 }
 
-/// A drive mode's wire string (`"fsd"`), through the enum's own serde vocabulary, so there is no
-/// second copy of the set. `None` only if it did not serialize, which a fieldless enum cannot do.
-fn drive_mode_wire(m: crate::config_store::DriveMode) -> Option<String> {
-    serde_json::to_value(m)
-        .ok()
-        .and_then(|v| v.as_str().map(str::to_string))
-}
-
 /// M17 WP5 (AC-1.2) — after a spawn, write the remote session's LOCAL record: `running`, so a
 /// Claudesk crash (which runs no code) leaves it, like the unclean flag. Nothing for a failed spawn
 /// (no session exists) or a local one (`open` is `None`). The mode recorded is the one the session
@@ -1238,14 +1272,10 @@ fn record_remote_spawn(
     let (Some(dir), Some(open)) = (data_dir.filter(|_| spawn_ok), open) else {
         return false;
     };
-    let spawn_mode = cc_env
-        .iter()
-        .find(|(k, _)| k == DRIVE_MODE_ENV)
-        .map(|(_, v)| v.as_str());
     let written = match open {
         // An attach whose session's mode is known.
         RemoteOpen::Attach(SessionMode::Mode(m)) => {
-            crate::remote_record::record_running(dir, project_path, drive_mode_wire(m).as_deref())
+            crate::remote_record::record_running(dir, project_path, m.wire().as_deref())
         }
         RemoteOpen::Attach(SessionMode::NoMode) => {
             crate::remote_record::record_running(dir, project_path, None)
@@ -1257,7 +1287,9 @@ fn record_remote_spawn(
             crate::remote_record::SessionRecordState::Running,
         ),
         // A start: the mode its inner command carries.
-        RemoteOpen::Start => crate::remote_record::record_running(dir, project_path, spawn_mode),
+        RemoteOpen::Start => {
+            crate::remote_record::record_running(dir, project_path, env_drive_mode(cc_env))
+        }
     };
     if !written {
         eprintln!("[claudesk] remote record: could not record {project_path} as running");
@@ -2050,40 +2082,31 @@ impl SessionRegistry {
         // the unclean flag is consumed, so a refused open spends nothing. Every later step asks
         // `caps` / `cli`, never the agent value (the funnel rule). (WP4: an unknown stored value
         // reads as Claude Code, operator ruling; it is no longer a refusal.)
-        let agent =
-            resolve_spawn_agent(
-                app.path().app_data_dir().ok().as_deref().map(|dir| {
-                    crate::config_store::read_project_agent(dir, Path::new(project_path))
-                }),
-            );
-        check_agent_target(agent, matches!(target, SpawnTarget::Remote(_)))?;
+        let data_dir = app.path().app_data_dir().ok();
+        // The remote half of the target (`None` = local): every remote fact below reads this.
+        let remote = match &target {
+            SpawnTarget::Local => None,
+            SpawnTarget::Remote(r) => Some(r.as_ref()),
+        };
+        let agent = resolve_spawn_agent(
+            data_dir
+                .as_deref()
+                .map(|dir| crate::config_store::read_project_agent(dir, Path::new(project_path))),
+        );
+        check_agent_target(agent, remote.is_some())?;
         let caps = agent_caps(agent);
         let cli = agent.cli();
         // M17 WP3 — a ninth remote session on one host is refused FIRST: before the profile is
         // resolved and before the unclean flag is consumed, so a refused open spends nothing.
-        if let SpawnTarget::Remote(r) = &target {
+        if let Some(r) = remote {
             self.admit_remote(r.target.host())?;
         }
         // M17 WP5: how a remote session opens. An attach runs under the mode it was SPAWNED with
         // (read over the link by the caller), not the row's stored one. `None` = local.
-        let remote_open = match &target {
-            SpawnTarget::Local => None,
-            SpawnTarget::Remote(r) => Some(r.open),
-        };
+        let remote_open = remote.map(|r| r.open);
         // M17 WP4: a remote session's transcript answer, asked over the link by the caller.
-        let remote_transcript = match &target {
-            SpawnTarget::Local => None,
-            SpawnTarget::Remote(r) => Some(r.has_transcript),
-        };
-        let remote_handle = match &target {
-            SpawnTarget::Local => None,
-            SpawnTarget::Remote(r) => Some(RemoteExit {
-                links: std::sync::Arc::clone(&r.links),
-                target: r.target.clone(),
-                session: r.session.clone(),
-            }),
-        };
-        let data_dir = app.path().app_data_dir().ok();
+        let remote_transcript = remote.map(|r| r.has_transcript);
+        let remote_handle = remote.map(RemoteSpawn::exit_handle);
         // F-b — THE PROFILE, resolved FIRST. ⚠️ Before the unclean-exit consume below and before
         // any PTY opens: a refused spawn (unlisted profile, dir gone, unreadable list) must leave
         // the crash signal exactly as it found it and start nothing. See `resolve_spawn_profile`
@@ -2118,10 +2141,7 @@ impl SessionRegistry {
         // arm names a companion-workflow concept.
         // M18 WP4 — the funnel's host input: a remote spawn reads its host's cached substrate
         // (the open check that preceded this spawn wrote it); unknown fails closed.
-        let host_substrate = match &target {
-            SpawnTarget::Local => None,
-            SpawnTarget::Remote(r) => Some(r.links.substrate(r.target.host())),
-        };
+        let host_substrate = remote.map(|r| r.links.substrate(r.target.host()));
         let host = match &host_substrate {
             None => crate::config_store::profiles::HostInput::Local,
             Some(s) => crate::config_store::profiles::HostInput::Remote(s),
@@ -2203,23 +2223,12 @@ impl SessionRegistry {
             cli.resume,
             resume,
             || {
-                // M17 WP3/WP4 — a REMOTE session's transcripts live on the remote, so the local
-                // disk is never asked: the answer came over the link (`RemoteSpawn::has_transcript`).
-                if let Some(has) = remote_transcript {
-                    return has;
-                }
-                let root = match profile.as_ref() {
-                    Some(p) => p.dir.clone(),
-                    None => match app.path().home_dir() {
-                        Ok(home) => crate::transcript::default_config_root(&home),
-                        // No home → cannot look; keep the arm rather than second-guess it.
-                        Err(_) => return true,
-                    },
-                };
-                crate::transcript::has_any_transcript(&crate::transcript::transcript_dir_for(
-                    &root,
+                has_transcript_to_continue(
+                    remote_transcript,
+                    profile.as_ref().map(|p| p.dir.as_path()),
+                    home.as_deref(),
                     Path::new(project_path),
-                ))
+                )
             },
             // M19 WP3 — the conversation-id agent's EXACT-key lookup (never `-c`). No home → no
             // lookup → fresh.
@@ -2663,12 +2672,13 @@ mod tests {
         assert!(at("check_agent_target(") < at("resolve_spawn_profile("));
         assert!(at("check_agent_target(") < at("consume_and_persist("));
         let dense = crate::test_support::dense(&code);
-        assert!(
-            dense.contains("check_agent_target(agent,matches!(target,SpawnTarget::Remote(_)))?;")
-        );
+        assert!(dense.contains("check_agent_target(agent,remote.is_some())?;"));
         // The env comes from the agent resolver, never the agent-blind one directly.
         assert!(dense.contains("letresolved_env=resolve_agent_spawn_env(agent,"));
-        assert!(!code.contains("resolve_profile_spawn_env("), "{code}");
+        assert!(
+            !code.contains("resolve_profile_spawn_env("),
+            "spawn must compose its env through the agent resolver only: {code}"
+        );
         // The profile and model reads are gated on the caps.
         assert!(dense.contains(".filter(|_|caps.profiles)"));
         assert!(dense.contains(".filter(|_|caps.model_override)"));
@@ -2883,7 +2893,7 @@ mod tests {
         let dense = crate::test_support::dense(&registry_spawn_code());
         assert!(
             dense.contains("letresume=resolve_agent_resume(cli.resume,resume,"),
-            "{dense}"
+            "spawn must resolve its resume through the per-agent step: {dense}"
         );
         assert!(dense.contains("agent_conversation_id(agent,h,Path::new(project_path))"));
         assert!(dense.contains("build_agent_argv(agent,argv_mode,model.as_deref(),&resume)"));
@@ -3906,7 +3916,9 @@ mod tests {
         // M18 WP4: and the host input, bound from the target's cached substrate.
         assert!(env_call.contains("host,"), "{env_call}");
         assert!(
-            code.contains("SpawnTarget::Remote(r) => Some(r.links.substrate(r.target.host())),"),
+            code.contains(
+                "let host_substrate = remote.map(|r| r.links.substrate(r.target.host()));"
+            ),
             "a remote spawn reads its host's cached substrate"
         );
         assert!(code.contains("profile: profile.map(|p| p.name),"));
@@ -3933,11 +3945,11 @@ mod tests {
         );
         assert!(
             dense.contains("PtyCcSession::spawn(app,id.clone(),project_path,&cc_argv,&cc_env,cli)"),
-            "{code}"
+            "a local spawn must receive the one argv and the resolved env: {code}"
         );
         assert!(
             dense.contains("RemoteCcSession::spawn_cc(app,id.clone(),&cc_argv,&cc_env,cli,*r)"),
-            "{code}"
+            "a remote spawn must receive the one argv and the resolved env: {code}"
         );
         // Anchored INSIDE the `RegisteredSession { … }` literal (not indentation-bound across the
         // whole body): another struct literal gaining a `permission,` field must not satisfy it.
@@ -4349,6 +4361,8 @@ mod tests {
         // A start records running under the mode its env carries...
         assert!(record_remote_spawn(Some(d.path()), key, true, start, &any));
         let r = rec().unwrap();
+        // ...the one `spawn_cc` puts on the remote command line (it reads the same lookup).
+        assert_eq!(r.drive_mode.as_deref(), env_drive_mode(&any));
         assert_eq!(
             (r.state, r.drive_mode.as_deref()),
             (Running, Some("orchestrated"))
@@ -4498,8 +4512,9 @@ mod tests {
             "mod.rs"
         ))));
         assert!(dense.contains(
-            "letremote_open=match&target{SpawnTarget::Local=>None,SpawnTarget::Remote(r)=>Some(r.open),};"
+            "letremote=match&target{SpawnTarget::Local=>None,SpawnTarget::Remote(r)=>Some(r.as_ref()),};"
         ));
+        assert!(dense.contains("letremote_open=remote.map(|r|r.open);"));
         assert!(dense.contains(
             "letspawned_drive_mode=running_drive_mode(remote_open,resolved_env.drive_mode);"
         ));
@@ -4508,6 +4523,14 @@ mod tests {
             include_str!("remote.rs"),
         )));
         assert!(remote.contains("letargv=session_argv(remote.open,"));
+        // The mode on the remote command line is the env's own (`env_drive_mode`, the lookup
+        // `record_remote_spawn` records from), handed on unchanged: dropping it here would start a
+        // remote session with no mode while the record names one.
+        assert!(
+            remote.contains("letdrive_mode=super::env_drive_mode(env);letargv=session_argv(")
+                && remote.contains("remote.target.path(),drive_mode,cc_argv,);"),
+            "spawn_cc must put the env's drive mode on the remote command line"
+        );
         let commands = crate::test_support::dense(&crate::test_support::without_comment_lines(
             crate::test_support::production_text(include_str!("commands.rs")),
         ));
@@ -4848,7 +4871,10 @@ mod tests {
     #[test]
     fn registry_spawn_feeds_the_consume_into_the_default_set() {
         let dense = crate::test_support::dense(&registry_spawn_code());
-        assert!(dense.contains("consumed.set(spent);"), "{dense}");
+        assert!(
+            dense.contains("consumed.set(spent);"),
+            "spawn must remember that this open spent the flag: {dense}"
+        );
         assert!(dense.contains(
             "ifshould_set_unclean_flag(spawned.is_ok(),consumed.get(),data_dir.as_deref())"
         ));
@@ -5679,26 +5705,120 @@ mod tests {
         // A refused ninth session spends nothing: the cap runs before the profile and the flag.
         assert!(at("self.admit_remote(") < at("resolve_spawn_profile("));
         assert!(at("self.admit_remote(") < at("consume_and_persist("));
-        // The transcript guard says "no" for a remote session BEFORE it looks at local disk.
-        // M19 WP3: the transcript closure is the first closure argument of `resolve_agent_resume`.
-        let guard = &code[at("resolve_agent_resume(")..];
-        let early = guard
-            .find("if let Some(has) = remote_transcript {")
-            .expect("the remote early-out");
-        assert!(early < guard.find("default_config_root").unwrap());
-        assert!(guard[early..].starts_with(
-            "if let Some(has) = remote_transcript {\n                    return has;"
-        ));
+        // The transcript answer comes from `has_transcript_to_continue`, given the link's answer
+        // (`a_remote_transcript_answer_is_final_and_reads_no_local_disk` drives the rule itself).
+        let dense = crate::test_support::dense(&code);
+        assert!(
+            dense.contains("letremote_transcript=remote.map(|r|r.has_transcript);")
+                && dense.contains(
+                    "letresume=resolve_agent_resume(cli.resume,resume,||{has_transcript_to_continue(remote_transcript,profile.as_ref().map(|p|p.dir.as_path()),home.as_deref(),Path::new(project_path),)},"
+                ),
+            "spawn must ask the transcript guard with the remote's own answer: {code}"
+        );
         // The dispatch on the target lives HERE (paydown-2026-11-27 WP9): a remote target reaches
         // the remote constructor, a local one the PTY's.
-        let dense = crate::test_support::dense(&code);
         assert!(
             dense.contains("matchtarget{SpawnTarget::Local=>{PtyCcSession::spawn(")
                 && dense.contains("SpawnTarget::Remote(r)=>{RemoteCcSession::spawn_cc("),
-            "{code}"
+            "each target must reach its own constructor: {code}"
         );
         // The session registers its remote handle, which the per-host cap reads the host from.
-        assert!(dense.contains("remote:remote_handle,"), "{code}");
+        assert!(
+            dense.contains("letremote_handle=remote.map(RemoteSpawn::exit_handle);")
+                && dense.contains("remote:remote_handle,"),
+            "the registered session must carry its remote handle: {code}"
+        );
+    }
+
+    #[test]
+    fn a_remote_transcript_answer_is_final_and_reads_no_local_disk() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let project = Path::new("/p/proj");
+        let seed = |root: &Path| {
+            let dir = crate::transcript::transcript_dir_for(root, project);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("s1.jsonl"), "{}\n").unwrap();
+        };
+        let home = tmp.path().join("home");
+        let empty = tmp.path().join("empty");
+        let profile = tmp.path().join("profile");
+        seed(&crate::transcript::default_config_root(&home));
+        let ask = |remote, profile: Option<&Path>, home: Option<&Path>| {
+            has_transcript_to_continue(remote, profile, home, project)
+        };
+        // Local: the default root under the home decides.
+        assert!(ask(None, None, Some(&home)));
+        assert!(!ask(None, None, Some(&empty)));
+        // A profile's own root decides, whatever the default one holds.
+        assert!(!ask(None, Some(&profile), Some(&home)));
+        seed(&profile);
+        assert!(ask(None, Some(&profile), Some(&empty)));
+        // No root to look under keeps the arm.
+        assert!(ask(None, None, None));
+        // Remote: its answer wins over a local disk that says the opposite.
+        assert!(!ask(Some(false), None, Some(&home)));
+        assert!(ask(Some(true), None, Some(&empty)));
+    }
+
+    /// The picker's label and the click agree on "this agent has something to resume": both go
+    /// through [`resume_target`]. Driven over real stores for every agent, with and without an
+    /// exact conversation key, so changing either side alone goes red.
+    #[test]
+    fn the_continue_label_agrees_with_what_the_spawn_resumes() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let mut resumed = Vec::new();
+        for agent in Agent::ALL {
+            for with_key in [false, true] {
+                let case = root.join(format!("{}-{with_key}", agent.as_wire()));
+                let (data, home, project) = (case.join("d"), case.join("h"), case.join("p"));
+                for dir in [&data, &home, &project] {
+                    std::fs::create_dir_all(dir).unwrap();
+                }
+                crate::config_store::add_or_touch(&data, project.clone(), 1).unwrap();
+                crate::config_store::set_project_agent(&data, &project, agent).unwrap();
+                crate::session_state::set_and_persist(&data, project.to_str().unwrap());
+                if let (
+                    true,
+                    ResumeFlag::ConversationId {
+                        cache_from_home, ..
+                    },
+                ) = (with_key, agent.cli().resume)
+                {
+                    let cache = home.join(cache_from_home);
+                    std::fs::create_dir_all(cache.parent().unwrap()).unwrap();
+                    std::fs::write(&cache, format!(r#"{{"{}": "c1"}}"#, project.display()))
+                        .unwrap();
+                }
+                let label = crate::announce::announce_actions(&data, Some(&home), true, &|_| {
+                    crate::remote_substrate::HostSubstrate::Unknown
+                })
+                .into_values()
+                .next();
+                let spawn = resolve_agent_resume(
+                    agent.cli().resume,
+                    ResumeArm::Continue,
+                    || true,
+                    || agent_conversation_id(agent, &home, &project),
+                );
+                assert_eq!(
+                    label.as_deref() == Some(crate::announce::ACTION_CONTINUE),
+                    spawn != ResumeArg::Fresh,
+                    "{agent:?} with_key={with_key}: label {label:?}, spawn {spawn:?}"
+                );
+                resumed.push((agent, with_key, spawn != ResumeArg::Fresh));
+            }
+        }
+        // Non-vacuity: both outcomes occurred, where the rule says they do.
+        assert_eq!(
+            resumed,
+            [
+                (Agent::Claude, false, true),
+                (Agent::Claude, true, true),
+                (Agent::Agy, false, false),
+                (Agent::Agy, true, true),
+            ]
+        );
     }
 
     #[test]

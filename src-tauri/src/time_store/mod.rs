@@ -375,7 +375,7 @@ mod tests {
             background_task_count: None,
             background_task_types: None,
             origin: None,
-            agent: None,
+            agent: crate::agent::HookAgent::Untagged,
             fully_idle: None,
         }
     }

@@ -83,9 +83,11 @@ impl TimeStore {
         }
         // ⚠️ M19 WP5 (R-6, `arch/agent-clis.md` §F): only an agent with the `time_analytics` cap is
         // recorded. An `agy` turn is never written as a CC session, and a line tagged with an agent
-        // this build does not know (`event_agent` → `None`) is refused too. Asked through the caps,
+        // this build does not know (`HookAgent::agent` → `None`) is refused too. Asked through the caps,
         // never by comparing the agent (the funnel rule). An untagged line is Claude Code: unchanged.
-        if !crate::agent::event_agent(event.agent.as_deref())
+        if !event
+            .agent
+            .agent()
             .is_some_and(|a| crate::agent::agent_caps(a).time_analytics)
         {
             return Ok(());
@@ -933,7 +935,7 @@ mod tests {
             background_task_count: None,
             background_task_types: None,
             origin: None,
-            agent: None,
+            agent: crate::agent::HookAgent::Untagged,
             fully_idle: None,
         }
     }
@@ -1086,7 +1088,7 @@ mod tests {
         for tag in [crate::agent::AGENT_AGY, "codex"] {
             for name in ["UserPromptSubmit", "Stop", "PreToolUse", "PreInvocation"] {
                 let tagged = HookEvent {
-                    agent: Some(tag.to_string()),
+                    agent: crate::agent::HookAgent::from_tag(Some(tag)),
                     ..base_event(name)
                 };
                 store.write_gated(&tagged, true).unwrap();
@@ -1104,7 +1106,7 @@ mod tests {
             "control: the untagged CC line is recorded"
         );
         let claude = HookEvent {
-            agent: Some(crate::agent::AGENT_CLAUDE.to_string()),
+            agent: crate::agent::HookAgent::from_tag(Some(crate::agent::AGENT_CLAUDE)),
             ..base_event("Stop")
         };
         store.write_gated(&claude, true).unwrap();
@@ -1876,7 +1878,7 @@ mod tests {
         assert_eq!(u.state, WorkspaceState::Idle);
         assert_eq!(u.is_turn_end, Some(false), "never a CC turn end");
         let second = status_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert_eq!(second.agent, None);
+        assert_eq!(second.agent, crate::agent::HookAgent::Untagged);
         let (_, resolved, update) = drain_step(&mut reg, &second);
         assert_eq!(
             (resolved, update),

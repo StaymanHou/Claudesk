@@ -308,19 +308,62 @@ impl Agent {
     }
 }
 
-/// M19 WP5 — which agent wrote a hook line, from its `agent` tag (`HookEvent::agent`,
-/// `arch/agent-clis.md` §C). Absent → the default agent (Claude Code: every CC hook line carries no
-/// tag). A known wire value → that agent. ⚠️ An UNKNOWN value → `None`, and the caller DROPS the
-/// line: no state, no route, no turn marker, no time row.
+/// M19 WP5 — which agent wrote a hook line, parsed from its `agent` tag ONCE, when the line is
+/// deserialized (`HookEvent::agent`, `arch/agent-clis.md` §C). Absent or `""` → [`Self::Untagged`]
+/// (Claude Code: every CC hook line carries no tag). A known wire value → [`Self::Known`]. Any other
+/// value → [`Self::Unknown`], whose line is DROPPED everywhere: no state, no route, no turn marker,
+/// no time row.
+///
+/// A type rather than a string so a consumer cannot forget that rule: the only way to an [`Agent`]
+/// is [`Self::agent`], which has none to give for an unknown tag.
 ///
 /// ⚠️ Deliberately NOT [`Agent::from_stored`]'s rule (unknown → Claude). A row's unknown value
 /// comes from a hand edit and running Claude Code is the operator's ruling (WP4); a hook line's
 /// unknown tag comes from another CLI's script, and reading it as Claude Code would push a foreign
 /// vocabulary into CC's arms (the `Notification` fallback would light a dot blue).
-pub fn event_agent(tag: Option<&str>) -> Option<Agent> {
-    match tag {
-        None => Some(Agent::default_agent()),
-        Some(value) => Agent::from_wire(value),
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum HookAgent {
+    #[default]
+    Untagged,
+    Known(Agent),
+    /// The tag as sent, for the log line only ([`Self::tag`]).
+    Unknown(String),
+}
+
+impl HookAgent {
+    /// The parse rule. `""` reads as absent, like `HookEvent::origin`.
+    pub fn from_tag(tag: Option<&str>) -> HookAgent {
+        match tag.filter(|t| !t.is_empty()) {
+            None => HookAgent::Untagged,
+            Some(tag) => Agent::from_wire(tag)
+                .map_or_else(|| HookAgent::Unknown(tag.to_string()), HookAgent::Known),
+        }
+    }
+
+    /// The agent that wrote the line, or `None` for one this build does not know: drop the line.
+    pub fn agent(&self) -> Option<Agent> {
+        match self {
+            HookAgent::Untagged => Some(Agent::default_agent()),
+            HookAgent::Known(agent) => Some(*agent),
+            HookAgent::Unknown(_) => None,
+        }
+    }
+
+    /// The tag the line carried (`None` when untagged), for `status-channel.log`. Never decide on
+    /// it: ask [`Self::agent`].
+    pub fn tag(&self) -> Option<&str> {
+        match self {
+            HookAgent::Untagged => None,
+            HookAgent::Known(agent) => Some(agent.as_wire()),
+            HookAgent::Unknown(tag) => Some(tag),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for HookAgent {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        <Option<String> as serde::Deserialize>::deserialize(d)
+            .map(|tag| HookAgent::from_tag(tag.as_deref()))
     }
 }
 
@@ -649,15 +692,20 @@ mod tests {
     }
 
     #[test]
-    fn event_agent_absent_is_claude_known_is_itself_unknown_is_dropped() {
-        assert_eq!(event_agent(None), Some(Agent::Claude));
-        for a in Agent::ALL {
-            assert_eq!(event_agent(Some(a.as_wire())), Some(a));
+    fn a_hook_tag_absent_is_claude_known_is_itself_unknown_is_dropped() {
+        for untagged in [None, Some("")] {
+            let hook = HookAgent::from_tag(untagged);
+            assert_eq!(hook, HookAgent::Untagged);
+            assert_eq!((hook.agent(), hook.tag()), (Some(Agent::Claude), None));
         }
-        // ⚠️ Unlike `from_stored`: an unknown tag is NOT Claude. (`""` never reaches here: the
-        // `HookEvent` deserializer reads it as absent, the `origin` rule.)
+        for a in Agent::ALL {
+            let hook = HookAgent::from_tag(Some(a.as_wire()));
+            assert_eq!((hook.agent(), hook.tag()), (Some(a), Some(a.as_wire())));
+        }
+        // ⚠️ Unlike `from_stored`: an unknown tag is NOT Claude. The log still names it.
         for bad in ["Agy", " agy", "codex", "CLAUDE"] {
-            assert_eq!(event_agent(Some(bad)), None, "{bad:?}");
+            let hook = HookAgent::from_tag(Some(bad));
+            assert_eq!((hook.agent(), hook.tag()), (None, Some(bad)));
         }
     }
 

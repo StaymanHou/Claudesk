@@ -18,7 +18,7 @@
 
 `time_store` ingest **refuses a hook line whose agent lacks the `time_analytics` cap** (an explicit `claude` tag is recorded): `agy` turns must never be recorded as CC sessions (the capture is machine-global). A test feeds an `agy` line and asserts no row is written. → [agent-clis](agent-clis.md) §F.
 
-⚙️ **As built (WP5):** the rule is "refuse unless the line's agent has the `time_analytics` cap", asked through `agent::event_agent` + `agent_caps`. An `agy` line and a line tagged with an unknown agent are refused; an untagged CC line, or one tagged `claude` explicitly, is recorded as before. The check sits in `write_gated` right after the remote-`origin` refusal.
+⚙️ **As built (WP5):** the rule is "refuse unless the line's agent has the `time_analytics` cap", asked through `agent::HookAgent::agent` + `agent_caps`. An `agy` line and a line tagged with an unknown agent are refused; an untagged CC line, or one tagged `claude` explicitly, is recorded as before. The check sits in `write_gated` right after the remote-`origin` refusal.
 
 **Native rows ARE recorded for an `agy` workspace, on purpose** (decided 2026-12-24). The exclusion covers the hook path, i.e. an agent's turns. A `KeystrokeActivity` or `ActiveSurface` row is the OPERATOR working in Claudesk, whatever agent the pane runs. A reader grouping native rows by `session_id` will therefore see such a workspace with no `cc-hook` rows.
 

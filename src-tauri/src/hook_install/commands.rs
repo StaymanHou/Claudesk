@@ -481,7 +481,7 @@ mod tests {
         let an = flat_production(include_str!("../announce/commands.rs"));
         assert!(
             an.contains(
-                "super::apply_trust(super::announce_actions(&dir,gate_enabled,&host_substrate),"
+                "super::apply_trust(super::announce_actions(&dir,home.as_deref(),gate_enabled,&host_substrate),"
             ) && an.contains(
                 "claude_json_path(&home,&crate::config_store::profiles::ConfigTarget::Default)"
             ),

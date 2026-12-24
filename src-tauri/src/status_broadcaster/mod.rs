@@ -250,9 +250,9 @@ pub(crate) fn stop_leaves_background_work(event: &HookEvent) -> bool {
 /// `Notification` → AwaitingInput" fallback is the wrong default for a foreign vocabulary. A line
 /// with an unknown agent tag is `None` too. An untagged line (every CC hook line) takes the native
 /// arms exactly as before. The agent is never compared here: it is asked
-/// ([`crate::agent::event_agent`], [`crate::agent::Agent::hook_vocabulary`]).
+/// ([`crate::agent::HookAgent::agent`], [`crate::agent::Agent::hook_vocabulary`]).
 pub fn event_to_state(event: &HookEvent) -> Option<WorkspaceState> {
-    match crate::agent::event_agent(event.agent.as_deref())?.hook_vocabulary() {
+    match event.agent.agent()?.hook_vocabulary() {
         HookVocabulary::Table(rows) => table_event_to_state(rows, event),
         HookVocabulary::Native => native_event_to_state(event),
     }
@@ -621,7 +621,7 @@ struct Registered {
     workspace_id: String,
     route: Route,
     /// The agent CLI this workspace runs (M19 WP5). An event routes here only if its own agent
-    /// (`agent::event_agent`) is the same, so a CC session at an `agy` workspace's directory never
+    /// (`HookAgent::agent`) is the same, so a CC session at an `agy` workspace's directory never
     /// moves its dot, nor the reverse (`arch/agent-clis.md` §C).
     agent: Agent,
 }
@@ -1092,9 +1092,9 @@ pub fn to_update(event: &HookEvent, registry: &WorkspaceRegistry) -> Option<Work
 }
 
 /// Resolve an event to its workspace by `(origin, cwd, agent)` (M19 WP5). A line tagged with an
-/// agent this build does not know resolves to nothing (`agent::event_agent`).
+/// agent this build does not know resolves to nothing (`HookAgent::agent`).
 fn resolve_event(registry: &WorkspaceRegistry, event: &HookEvent) -> Option<String> {
-    let agent = crate::agent::event_agent(event.agent.as_deref())?;
+    let agent = event.agent.agent()?;
     registry.resolve(event.origin.as_deref(), &event.cwd, agent)
 }
 
@@ -1148,7 +1148,9 @@ pub fn event_is_turn_start(event: &HookEvent) -> bool {
 /// unknown agent gets none either. Untagged CC lines: unchanged. The supervisor is closed a second
 /// way too: `workspaceSurfaces(…, agy)` gives `supervisor: false` (WP4).
 fn has_turn_markers(event: &HookEvent) -> bool {
-    crate::agent::event_agent(event.agent.as_deref())
+    event
+        .agent
+        .agent()
         .is_some_and(|a| crate::agent::agent_caps(a).turn_markers)
 }
 
@@ -1197,7 +1199,7 @@ mod tests {
             background_task_count: None,
             background_task_types: None,
             origin: None,
-            agent: None,
+            agent: crate::agent::HookAgent::Untagged,
             fully_idle: None,
         }
     }
@@ -1221,7 +1223,7 @@ mod tests {
             background_task_count: None,
             background_task_types: None,
             origin: None,
-            agent: None,
+            agent: crate::agent::HookAgent::Untagged,
             fully_idle: None,
         }
     }
@@ -1259,7 +1261,7 @@ mod tests {
     /// An `agy`-tagged line, as WP6's script will write it.
     fn agy(name: &str, tool: Option<&str>, fully_idle: Option<bool>) -> HookEvent {
         HookEvent {
-            agent: Some(crate::agent::AGENT_AGY.to_string()),
+            agent: crate::agent::HookAgent::from_tag(Some(crate::agent::AGENT_AGY)),
             tool_name: tool.map(str::to_string),
             fully_idle,
             ..ev(name, "/p")
@@ -1311,7 +1313,7 @@ mod tests {
     fn a_line_tagged_with_an_unknown_agent_gives_no_update() {
         for name in ["UserPromptSubmit", "Stop", "PostToolUse", "Notification"] {
             let event = HookEvent {
-                agent: Some("codex".to_string()),
+                agent: crate::agent::HookAgent::from_tag(Some("codex")),
                 ..ev(name, "/p")
             };
             assert_eq!(event_to_state(&event), None, "{name}");
@@ -1324,7 +1326,7 @@ mod tests {
             r#"{"agent":"agy","hook_event_name":"Stop","cwd":"/p","session_id":"c1","fully_idle":false,"timestamp":1}"#,
         )
         .unwrap();
-        assert_eq!(tagged.agent.as_deref(), Some(crate::agent::AGENT_AGY));
+        assert_eq!(tagged.agent.tag(), Some(crate::agent::AGENT_AGY));
         assert_eq!(tagged.fully_idle, Some(false));
         assert_eq!(
             event_to_state(&tagged),
@@ -1335,7 +1337,7 @@ mod tests {
             r#"{"hook_event_name":"Stop","cwd":"/p","session_id":"s1"}"#,
         )
         .unwrap();
-        assert_eq!(plain.agent, None);
+        assert_eq!(plain.agent, crate::agent::HookAgent::Untagged);
         assert_eq!(plain.fully_idle, None);
 
         // `""` reads as absent (the `origin` rule): an untagged CC line.
@@ -1343,7 +1345,7 @@ mod tests {
             r#"{"agent":"","hook_event_name":"Notification","cwd":"/p"}"#,
         )
         .unwrap();
-        assert_eq!(empty.agent, None);
+        assert_eq!(empty.agent, crate::agent::HookAgent::Untagged);
         assert_eq!(event_to_state(&empty), Some(WorkspaceState::AwaitingInput));
     }
 
@@ -1444,11 +1446,11 @@ mod tests {
         }
         for event in [
             HookEvent {
-                agent: Some("codex".to_string()),
+                agent: crate::agent::HookAgent::from_tag(Some("codex")),
                 ..ev("UserPromptSubmit", &cwd)
             },
             HookEvent {
-                agent: Some("codex".to_string()),
+                agent: crate::agent::HookAgent::from_tag(Some("codex")),
                 ..ev("Notification", &cwd)
             },
             HookEvent {
@@ -1493,7 +1495,7 @@ mod tests {
         assert!(!event_is_turn_end(&agy("Stop", None, Some(false))));
         assert!(!event_is_turn_start(&agy("UserPromptSubmit", None, None)));
         let codex = |name: &str| HookEvent {
-            agent: Some("codex".to_string()),
+            agent: crate::agent::HookAgent::from_tag(Some("codex")),
             ..ev(name, "/p")
         };
         assert!(!event_is_turn_end(&codex("Stop")));
@@ -3209,7 +3211,7 @@ mod tests {
     /// as every CC hook line is).
     fn line_from(agent: Agent, name: &str, cwd: &Path) -> HookEvent {
         HookEvent {
-            agent: crate::agent::Agent::to_stored(agent).map(str::to_string),
+            agent: crate::agent::HookAgent::from_tag(agent.to_stored()),
             ..ev(name, &cwd.to_string_lossy())
         }
     }
@@ -3357,7 +3359,7 @@ mod tests {
             let mut reg = WorkspaceRegistry::new();
             reg.register(dir.path(), "ws-1".to_string(), registered);
             let event = HookEvent {
-                agent: Some("codex".to_string()),
+                agent: crate::agent::HookAgent::from_tag(Some("codex")),
                 ..ev("UserPromptSubmit", &dir.path().to_string_lossy())
             };
             assert_eq!(resolve_event(&reg, &event), None, "{registered:?}");

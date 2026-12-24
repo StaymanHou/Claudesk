@@ -147,8 +147,8 @@ pub type AnnounceMap = BTreeMap<String, String>;
 /// Resolve one project's action from its two signals.
 ///
 /// ⚠️ Mirrors `predictAction`'s ordering; it does not own it. See the module header.
-fn resolve(unclean: bool, session_md_present: bool) -> Option<&'static str> {
-    if unclean {
+fn resolve(continue_signal: bool, session_md_present: bool) -> Option<&'static str> {
+    if continue_signal {
         Some(ACTION_CONTINUE)
     } else if session_md_present {
         Some(ACTION_RESTORE)
@@ -251,24 +251,33 @@ fn remote_announcement(
 /// Every degraded read (unreadable `projects.json`, missing `session-state.json`) yields
 /// *fewer* predictions rather than an error: the failure direction is "no auto-fire", which
 /// costs a click, versus a spurious fire that acts on the user's session unasked.
+///
+/// `home` is the operator's home (the command's `home_dir()`, the source the spawn uses): where a
+/// conversation-id agent's cache lives. `None` → no key, so no continue label for such an agent.
 pub fn announce_actions(
     data_dir: &Path,
+    home: Option<&Path>,
     gate_enabled: bool,
     host_substrate: &dyn Fn(&str) -> crate::remote_substrate::HostSubstrate,
 ) -> AnnounceMap {
     // M19 WP3 — the conversation-id agent's continue arm needs its EXACT cache key
     // (`cc_session::agent_conversation_id`), the same lookup its spawn makes, so the label never
-    // promises a resume the click would not perform. `$HOME` is the launchd-provided home.
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-    announce_actions_with(data_dir, gate_enabled, host_substrate, &|agent, project| {
-        home.as_deref()
-            .and_then(|h| crate::cc_session::agent_conversation_id(agent, h, project))
-            .is_some()
-    })
+    // promises a resume the click would not perform.
+    let conversation = |agent, project: &Path| {
+        home.and_then(|h| crate::cc_session::agent_conversation_id(agent, h, project))
+    };
+    announce_actions_with(
+        data_dir,
+        gate_enabled,
+        host_substrate,
+        &conversation,
+        &has_session_md,
+    )
 }
 
-/// [`announce_actions`] with the conversation-id lookup injected (`has_conversation`), so a test
-/// can drive a basic-tier row without the operator's real `$HOME`.
+/// [`announce_actions`] with its two per-project reads injected, so a test can drive a basic-tier
+/// row without a home (`conversation`) and see WHICH rows are stat'ed (`has_session_md`: the
+/// parameter shadows the function on purpose, so the body cannot reach the real one).
 ///
 /// M19 WP3, per row: an UNKNOWN stored agent announces as Claude Code (M19 WP4 ruling); an agent
 /// without the `session_restore_signal` cap never reaches the restore arm (and its project dir is
@@ -278,7 +287,8 @@ pub fn announce_actions_with(
     data_dir: &Path,
     gate_enabled: bool,
     host_substrate: &dyn Fn(&str) -> crate::remote_substrate::HostSubstrate,
-    has_conversation: &dyn Fn(crate::agent::Agent, &Path) -> bool,
+    conversation: &dyn Fn(crate::agent::Agent, &Path) -> Option<String>,
+    has_session_md: &dyn Fn(&Path) -> bool,
 ) -> AnnounceMap {
     // ⚠️ NO EARLY RETURN ON `!gate_enabled` — deliberately removed 2026-08-05, and this is
     // the single most likely thing here to be "fixed" back. The unclean-flag arm is
@@ -322,8 +332,7 @@ pub fn announce_actions_with(
             let stored_mode = row_gate
                 .then_some(project.default_drive_mode)
                 .flatten()
-                .and_then(|m| serde_json::to_value(m).ok())
-                .and_then(|v| v.as_str().map(str::to_string));
+                .and_then(config_store::DriveMode::wire);
             if let Some(action) =
                 remote_announcement(records.get(&key), unclean, stored_mode.as_deref(), row_gate)
             {
@@ -337,15 +346,13 @@ pub fn announce_actions_with(
         // ⚠️ The flag lookup MUST go through the canonical key form. `session_state`'s
         // `is_unclean_on_disk` re-reads the file per call, so this uses the map-level
         // reader with the same `key_for` canonicalization applied inside.
-        // M19 WP3: a conversation-id agent resumes only from an EXACT cache key (its spawn makes
-        // the same lookup), so its continue arm needs one too.
-        let unclean = session_state::is_unclean_keyed(&flags, &path_str)
-            && match agent.cli().resume {
-                crate::agent::ResumeFlag::Continue => true,
-                crate::agent::ResumeFlag::ConversationId { .. } => {
-                    has_conversation(agent, &project.path)
-                }
-            };
+        // The continue arm is earned by the flag AND by the agent having something to resume, which
+        // is the spawn's own rule (`cc_session::resume_target`), never a second copy of it here.
+        let continue_signal = session_state::is_unclean_keyed(&flags, &path_str)
+            && crate::cc_session::resume_target(agent.cli().resume, || {
+                conversation(agent, &project.path)
+            })
+            .is_some();
         // F-b ruling 4 — the gate is PER PROJECT. A row on a non-default profile has no workflow
         // layer, so the `/session-restore` arm is unavailable for it even with the gate ON; the
         // ungated `--continue` arm is unaffected. Read through the one predicate, never raw.
@@ -379,7 +386,7 @@ pub fn announce_actions_with(
         // control, so its branches are now genuinely load-bearing.
         let session_md =
             arm_available(ACTION_RESTORE, project_gate) && has_session_md(&project.path);
-        if let Some(action) = resolve(unclean, session_md) {
+        if let Some(action) = resolve(continue_signal, session_md) {
             // Still checked after resolution — `resolve` answers *which* arm the signals
             // select, `arm_available` answers *whether that arm may be shown*. Keeping them
             // separate is what stops the gate leaking into the precedence rule, which lives
@@ -481,21 +488,26 @@ mod tests {
         let data = data_dir_with(&[proj.path()]);
         let key = proj.path().to_string_lossy().to_string();
         set_agy(data.path(), proj.path());
-        let with_key = |_: crate::agent::Agent, _: &Path| true;
-        let no_key = |_: crate::agent::Agent, _: &Path| false;
+        let with_key = |_: crate::agent::Agent, _: &Path| Some("c1".to_string());
+        let no_key = |_: crate::agent::Agent, _: &Path| -> Option<String> { None };
         // No flag → nothing, even with a key and a `.session.md` and the gate ON (no restore arm).
-        assert!(announce_actions_with(data.path(), true, &no_host, &with_key).is_empty());
+        assert!(
+            announce_actions_with(data.path(), true, &no_host, &with_key, &has_session_md)
+                .is_empty()
+        );
         session_state::set_and_persist(data.path(), &key);
         // Flag + exact key → continue.
         assert_eq!(
-            announce_actions_with(data.path(), true, &no_host, &with_key)
+            announce_actions_with(data.path(), true, &no_host, &with_key, &has_session_md)
                 .get(&key)
                 .map(String::as_str),
             Some(ACTION_CONTINUE)
         );
         // Flag but no exact key → nothing: the spawn would open fresh, so the label must not
         // promise a resume.
-        assert!(announce_actions_with(data.path(), true, &no_host, &no_key).is_empty());
+        assert!(
+            announce_actions_with(data.path(), true, &no_host, &no_key, &has_session_md).is_empty()
+        );
     }
 
     #[test]
@@ -504,15 +516,18 @@ mod tests {
         let proj = project_with_session_md();
         let data = data_dir_with(&[proj.path()]);
         let key = proj.path().to_string_lossy().to_string();
-        let never = |_: crate::agent::Agent, _: &Path| -> bool { panic!("no flag, no lookup") };
+        let never =
+            |_: crate::agent::Agent, _: &Path| -> Option<String> { panic!("no flag, no lookup") };
         assert_eq!(
-            announce_actions_with(data.path(), true, &no_host, &never)
+            announce_actions_with(data.path(), true, &no_host, &never, &has_session_md)
                 .get(&key)
                 .map(String::as_str),
             Some(ACTION_RESTORE)
         );
         set_agy(data.path(), proj.path());
-        assert!(announce_actions_with(data.path(), true, &no_host, &never).is_empty());
+        assert!(
+            announce_actions_with(data.path(), true, &no_host, &never, &has_session_md).is_empty()
+        );
     }
 
     #[test]
@@ -521,9 +536,10 @@ mod tests {
         let data = data_dir_with(&[proj.path()]);
         let key = proj.path().to_string_lossy().to_string();
         session_state::set_and_persist(data.path(), &key);
-        let never = |_: crate::agent::Agent, _: &Path| -> bool { panic!("claude has no cache") };
+        let never =
+            |_: crate::agent::Agent, _: &Path| -> Option<String> { panic!("claude has no cache") };
         assert_eq!(
-            announce_actions_with(data.path(), true, &no_host, &never)
+            announce_actions_with(data.path(), true, &no_host, &never, &has_session_md)
                 .get(&key)
                 .map(String::as_str),
             Some(ACTION_CONTINUE)
@@ -544,9 +560,9 @@ mod tests {
         rows[0]["agent"] = serde_json::Value::String("codex".into());
         fs::write(data.path().join("projects.json"), rows.to_string()).unwrap();
         // Claude Code resumes with `--continue`, so the conversation-id lookup is never asked.
-        let never = |_: crate::agent::Agent, _: &Path| -> bool { panic!("never asked") };
+        let never = |_: crate::agent::Agent, _: &Path| -> Option<String> { panic!("never asked") };
         assert_eq!(
-            announce_actions_with(data.path(), true, &no_host, &never)
+            announce_actions_with(data.path(), true, &no_host, &never, &has_session_md)
                 .get(&key)
                 .map(String::as_str),
             Some(ACTION_CONTINUE)
@@ -563,14 +579,14 @@ mod tests {
         let data = data_dir_with(&[proj.path()]);
         let key = proj.path().to_string_lossy().to_string();
         assert_eq!(
-            announce_actions(data.path(), true, &no_host)
+            announce_actions(data.path(), None, true, &no_host)
                 .get(&key)
                 .map(String::as_str),
             Some(ACTION_RESTORE)
         );
         config_store::set_project_profile(data.path(), proj.path(), Some("neo".into())).unwrap();
         assert_eq!(
-            announce_actions(data.path(), true, &no_host).get(&key),
+            announce_actions(data.path(), None, true, &no_host).get(&key),
             None
         );
     }
@@ -583,7 +599,7 @@ mod tests {
         session_state::set_and_persist(data.path(), &proj.path().to_string_lossy());
         let key = proj.path().to_string_lossy().to_string();
         assert_eq!(
-            announce_actions(data.path(), true, &no_host)
+            announce_actions(data.path(), None, true, &no_host)
                 .get(&key)
                 .map(String::as_str),
             Some(ACTION_CONTINUE)
@@ -605,7 +621,7 @@ mod tests {
         let proj = project_with_session_md();
         let data = data_dir_with(&[proj.path()]);
         assert!(
-            announce_actions(data.path(), false, &no_host).is_empty(),
+            announce_actions(data.path(), None, false, &no_host).is_empty(),
             "gate OFF must suppress the RESTORE arm (this project has only .session.md); \
              the CONTINUE arm is deliberately ungated — see arm_available"
         );
@@ -627,7 +643,7 @@ mod tests {
         let data = TempDir::new().unwrap();
         fs::write(data.path().join("projects.json"), b"{ not json").unwrap();
         assert!(
-            announce_actions(data.path(), false, &no_host).is_empty(),
+            announce_actions(data.path(), None, false, &no_host).is_empty(),
             "a corrupt store must fail toward 'no auto-fire' on the OFF path too"
         );
     }
@@ -652,13 +668,13 @@ mod tests {
         // below is not vacuous (a broken fixture would otherwise "pass" by predicting
         // nothing at all).
         assert_eq!(
-            announce_actions(data.path(), true, &no_host).len(),
+            announce_actions(data.path(), None, true, &no_host).len(),
             2,
             "setup: both projects must predict with the gate ON, else the OFF assertions \
              below prove nothing"
         );
 
-        let off = announce_actions(data.path(), false, &no_host);
+        let off = announce_actions(data.path(), None, false, &no_host);
         assert_eq!(
             off.get(&flagged.path().to_string_lossy().to_string())
                 .map(String::as_str),
@@ -701,13 +717,37 @@ mod tests {
         let data = data_dir_with(&[gone]);
         session_state::set_and_persist(data.path(), &gone.to_string_lossy());
 
-        let off = announce_actions(data.path(), false, &no_host);
+        let off = announce_actions(data.path(), None, false, &no_host);
         assert_eq!(
             off.get(&gone.to_string_lossy().to_string())
                 .map(String::as_str),
             Some(ACTION_CONTINUE),
             "the flag arm must resolve from session-state.json alone — no project-dir IO"
         );
+    }
+
+    /// The property itself, over the injected stat: an OFF gate, and a row whose agent has no
+    /// `session_restore_signal` cap, do NO `.session.md` stat. (The result alone cannot show it:
+    /// a needless stat changes only the IO.)
+    #[test]
+    fn an_off_gate_and_an_agy_row_never_stat_session_md() {
+        let proj = project_with_session_md();
+        let data = data_dir_with(&[proj.path()]);
+        let stats = std::cell::Cell::new(0);
+        let stat = |p: &Path| {
+            stats.set(stats.get() + 1);
+            has_session_md(p)
+        };
+        let no_key = |_: crate::agent::Agent, _: &Path| -> Option<String> { None };
+        let announce = |gate: bool| {
+            stats.set(0);
+            let map = announce_actions_with(data.path(), gate, &no_host, &no_key, &stat);
+            (map.len(), stats.get())
+        };
+        assert_eq!(announce(true), (1, 1), "control: a Claude row, gate ON");
+        assert_eq!(announce(false), (0, 0), "gate OFF: no stat");
+        set_agy(data.path(), proj.path());
+        assert_eq!(announce(true), (0, 0), "an agy row, gate ON: no stat");
     }
 
     #[test]
@@ -718,9 +758,9 @@ mod tests {
         // removed, since an early return would suppress the ungated CONTINUE arm.
         //
         // The PROPERTY it guarded survives intact: **an OFF gate does no project-dir IO.**
-        // Deleting the test along with the obsolete shape would have dropped the only thing
-        // pinning that, because it is not behaviorally observable in-process — a failed read
-        // degrades silently by design, so both paths look alike from the outside.
+        // `an_off_gate_and_an_agy_row_never_stat_session_md` now drives that property through the
+        // injected stat. This guard keeps the part it cannot see: that the ONE control
+        // (`arm_available`) is what skips the stat, not a second gate check beside it.
         //
         // What changed is where the property lives: not "the gate is first" but "the gate
         // short-circuits every stat". Each `has_session_md(` call must be preceded on its
@@ -729,8 +769,7 @@ mod tests {
         // CLAUDE.md is explicit that source-position guards verify STRUCTURE and never
         // RUNTIME, and this repo has shipped one that passed while the behavior was broken.
         // Used here narrowly and honestly: it is a tripwire against the short-circuit being
-        // refactored into an eager `let`, not a proof. The real instrument would be an
-        // injected filesystem trait — a larger change than this property warrants.
+        // refactored into an eager `let`, not a proof.
         let src = include_str!("mod.rs");
         let body = src
             // M19 WP3: the body moved to `announce_actions_with` (the lookup is injected there).
@@ -782,7 +821,7 @@ mod tests {
     #[test]
     fn gate_on_with_no_projects_is_empty_not_an_error() {
         let data = TempDir::new().unwrap();
-        assert!(announce_actions(data.path(), true, &no_host).is_empty());
+        assert!(announce_actions(data.path(), None, true, &no_host).is_empty());
     }
 
     // ── The three arms, end to end through the real store ────────────────────────
@@ -791,7 +830,7 @@ mod tests {
     fn a_project_with_only_session_md_announces_restore() {
         let proj = project_with_session_md();
         let data = data_dir_with(&[proj.path()]);
-        let map = announce_actions(data.path(), true, &no_host);
+        let map = announce_actions(data.path(), None, true, &no_host);
         assert_eq!(
             map.get(&proj.path().to_string_lossy().to_string())
                 .map(String::as_str),
@@ -828,7 +867,7 @@ mod tests {
 
         // Precondition — without this the "silenced" assertion below could pass vacuously
         // (a project that never announced cannot stop announcing).
-        let before = announce_actions(data.path(), true, &no_host);
+        let before = announce_actions(data.path(), None, true, &no_host);
         assert_eq!(
             before.get(&recycled_key).map(String::as_str),
             Some(ACTION_CONTINUE),
@@ -843,7 +882,7 @@ mod tests {
         assert_eq!(route, CleanExitRoute::RecycleSession);
         assert!(session_state::clear_and_persist(data.path(), &recycled_key));
 
-        let after = announce_actions(data.path(), true, &no_host);
+        let after = announce_actions(data.path(), None, true, &no_host);
         assert_eq!(
             after.get(&recycled_key),
             None,
@@ -865,7 +904,7 @@ mod tests {
         let data = data_dir_with(&[proj.path()]);
         session_state::set_and_persist(data.path(), &proj.path().to_string_lossy());
 
-        let map = announce_actions(data.path(), true, &no_host);
+        let map = announce_actions(data.path(), None, true, &no_host);
         assert_eq!(
             map.get(&proj.path().to_string_lossy().to_string())
                 .map(String::as_str),
@@ -879,7 +918,7 @@ mod tests {
     fn a_project_with_neither_signal_is_absent_from_the_map() {
         let proj = TempDir::new().unwrap();
         let data = data_dir_with(&[proj.path()]);
-        let map = announce_actions(data.path(), true, &no_host);
+        let map = announce_actions(data.path(), None, true, &no_host);
         assert!(
             !map.contains_key(&proj.path().to_string_lossy().to_string()),
             "absent key means 'no prediction' — do not invent a third sentinel value"
@@ -900,7 +939,7 @@ mod tests {
         let data = data_dir_with(&[proj.path()]);
         session_state::set_and_persist(data.path(), &proj.path().to_string_lossy());
 
-        let map = announce_actions(data.path(), true, &no_host);
+        let map = announce_actions(data.path(), None, true, &no_host);
         assert_eq!(
             map.get(&proj.path().to_string_lossy().to_string())
                 .map(String::as_str),
@@ -932,7 +971,7 @@ mod tests {
         ]);
         session_state::set_and_persist(data.path(), &continue_proj.path().to_string_lossy());
 
-        let map = announce_actions(data.path(), true, &no_host);
+        let map = announce_actions(data.path(), None, true, &no_host);
         assert_eq!(
             map.len(),
             2,
@@ -957,7 +996,7 @@ mod tests {
         let data = TempDir::new().unwrap();
         fs::write(data.path().join("projects.json"), b"{ not json").unwrap();
         assert!(
-            announce_actions(data.path(), true, &no_host).is_empty(),
+            announce_actions(data.path(), None, true, &no_host).is_empty(),
             "a corrupt store must degrade to 'no auto-fire', the safe direction"
         );
     }
@@ -966,7 +1005,7 @@ mod tests {
     fn a_project_whose_directory_is_gone_announces_nothing() {
         // `prune_missing_projects` normally removes these, but the window exists.
         let data = data_dir_with(&[Path::new("/nonexistent/gone/project")]);
-        let map = announce_actions(data.path(), true, &no_host);
+        let map = announce_actions(data.path(), None, true, &no_host);
         assert!(
             map.is_empty(),
             "a vanished project dir has no .session.md to find"
@@ -1003,7 +1042,7 @@ mod tests {
 
         // Non-vacuity: nothing announces before the producer runs.
         assert!(
-            announce_actions(data.path(), false, &no_host).is_empty(),
+            announce_actions(data.path(), None, false, &no_host).is_empty(),
             "setup: a clean project must announce nothing, or the assertion below is vacuous"
         );
 
@@ -1012,7 +1051,7 @@ mod tests {
 
         // CONSUME via the real reader.
         assert_eq!(
-            announce_actions(data.path(), false, &no_host)
+            announce_actions(data.path(), None, false, &no_host)
                 .get(&key)
                 .map(String::as_str),
             Some(ACTION_CONTINUE),
@@ -1032,14 +1071,14 @@ mod tests {
 
         session_state::set_and_persist(data.path(), &key);
         assert!(
-            !announce_actions(data.path(), false, &no_host).is_empty(),
+            !announce_actions(data.path(), None, false, &no_host).is_empty(),
             "setup: the project must be announcing before the clean exit clears it"
         );
 
         session_state::clear_and_persist(data.path(), &key);
 
         assert!(
-            announce_actions(data.path(), false, &no_host).is_empty(),
+            announce_actions(data.path(), None, false, &no_host).is_empty(),
             "a clean exit must silence the announcement — × clears, ⏸ declines to clear"
         );
     }
@@ -1078,12 +1117,12 @@ mod tests {
             let key = proj.path().to_string_lossy().to_string();
             session_state::set_and_persist(data.path(), &key);
             assert!(
-                !announce_actions(data.path(), false, &no_host).is_empty(),
+                !announce_actions(data.path(), None, false, &no_host).is_empty(),
                 "{wire}: setup"
             );
             session_state::clear_and_persist(data.path(), &key);
             assert!(
-                announce_actions(data.path(), false, &no_host).is_empty(),
+                announce_actions(data.path(), None, false, &no_host).is_empty(),
                 "{wire}: clearing must silence the announcement"
             );
         }
@@ -1098,7 +1137,7 @@ mod tests {
         let data = data_dir_with(&[flagged.path(), pointered.path()]);
         session_state::set_and_persist(data.path(), &flagged.path().to_string_lossy());
 
-        let off = announce_actions(data.path(), false, &no_host);
+        let off = announce_actions(data.path(), None, false, &no_host);
         assert_eq!(
             off.get(&flagged.path().to_string_lossy().to_string())
                 .map(String::as_str),
@@ -1270,7 +1309,7 @@ mod tests {
         let proj = project_with_session_md();
         let data = data_dir_with(&[proj.path()]);
         let mut reads = 0;
-        apply_trust(announce_actions(data.path(), true, &no_host), || {
+        apply_trust(announce_actions(data.path(), None, true, &no_host), || {
             reads += 1;
             None
         });
@@ -1278,11 +1317,11 @@ mod tests {
             reads, 1,
             "positive control: a default restore row reads trust"
         );
-        apply_trust(announce_actions(data.path(), false, &no_host), || {
+        apply_trust(announce_actions(data.path(), None, false, &no_host), || {
             panic!("gate OFF must do no trust IO")
         });
         config_store::set_project_profile(data.path(), proj.path(), Some("neo".into())).unwrap();
-        apply_trust(announce_actions(data.path(), true, &no_host), || {
+        apply_trust(announce_actions(data.path(), None, true, &no_host), || {
             panic!("a profile row must do no trust IO")
         });
     }
@@ -1309,7 +1348,11 @@ mod tests {
             root: None,
             head: None,
         };
-        let get = |gate: bool| announce_actions(data.path(), gate, &dev).get(&key).cloned();
+        let get = |gate: bool| {
+            announce_actions(data.path(), None, gate, &dev)
+                .get(&key)
+                .cloned()
+        };
 
         // No record, no flag: nothing. ⚠️ No `.session.md` stat either (it is remote).
         assert_eq!(get(true), None);
@@ -1330,7 +1373,7 @@ mod tests {
                 host.clone()
             };
             assert_eq!(
-                announce_actions(data.path(), true, &lookup)
+                announce_actions(data.path(), None, true, &lookup)
                     .get(&key)
                     .map(String::as_str),
                 Some(ACTION_RECONNECT),

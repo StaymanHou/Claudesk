@@ -57,6 +57,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use thiserror::Error;
 
+use crate::agent::HookAgent;
 use crate::status_log::{format_hooksock_timeout_line, HooksockLimit, StatusLog};
 use crate::time_store::now_ms;
 
@@ -231,11 +232,10 @@ pub struct HookEvent {
     pub origin: Option<String>,
 
     /// M19 WP5: which agent CLI's hook wrote this line (`arch/agent-clis.md` §C). Absent (or
-    /// `""`, the `origin` rule) means Claude Code, so every CC hook line is unchanged. Read ONLY
-    /// through `agent::event_agent`, which also decides that an unknown value drops the line
-    /// everywhere; never compared here (the funnel guard).
-    #[serde(default, deserialize_with = "empty_as_none")]
-    pub agent: Option<String>,
+    /// `""`, the `origin` rule) means Claude Code, so every CC hook line is unchanged. Parsed here,
+    /// at the wire: [`HookAgent::agent`] is `None` for an unknown value, which drops the line.
+    #[serde(default)]
+    pub agent: HookAgent,
     /// M19 WP5: `agy`'s `Stop.fullyIdle`. `false` means the turn ended with background work
     /// outstanding (BackgroundWork); `true` or absent means Idle (the CC `background_task_count`
     /// degrade rule). Absent on every CC line.

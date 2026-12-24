@@ -329,6 +329,27 @@ pub enum DriveMode {
     FullAutopilot,
 }
 
+impl DriveMode {
+    /// This mode's wire string (`"fsd"`), through the enum's own serde vocabulary: the ONE
+    /// conversion (`CLAUDESK_DRIVE_MODE`, the remote session record and the picker's reconnect
+    /// label all call it), so there is no second copy of the set.
+    ///
+    /// `None` cannot happen for a fieldless enum. If it ever does, the caller goes on with no
+    /// mode, so it is logged rather than dropped silently (paydown WP8, M2.2). Not `expect`: a
+    /// panic here would take down a spawn.
+    pub fn wire(self) -> Option<String> {
+        match serde_json::to_value(self) {
+            Ok(serde_json::Value::String(wire)) => Some(wire),
+            other => {
+                eprintln!(
+                    "[claudesk] drive mode {self:?} did not serialize to a string: {other:?}"
+                );
+                None
+            }
+        }
+    }
+}
+
 /// Errors from the config store. IPC-facing wrappers map this to a `String`.
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -1453,6 +1474,17 @@ mod tests {
              attribute or a 'tidied' rename will silently break modes 1 and 4 — the hook's \
              allowlist rejects the unknown value and emits nothing for that mode."
         );
+
+        // `DriveMode::wire` is the one conversion production uses; hold it to the same strings.
+        let by_wire = [
+            (DriveMode::StepByStep, "stepping"),
+            (DriveMode::Orchestrated, "orchestrated"),
+            (DriveMode::Autopilot, "autopilot"),
+            (DriveMode::FullAutopilot, "fsd"),
+        ];
+        for (mode, want) in by_wire {
+            assert_eq!(mode.wire().as_deref(), Some(want), "{mode:?}");
+        }
 
         // Each variant pinned to its wire value INDIVIDUALLY.
         // ⚠️ Asserted BY VARIANT, not by index into `observed`. These were `observed[1]` /

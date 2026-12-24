@@ -51,7 +51,9 @@ pub(super) fn hook_event_line(
     mapped: Option<&str>,
     resolved: Option<&str>,
 ) -> String {
-    let native = crate::agent::event_agent(event.agent.as_deref())
+    let native = event
+        .agent
+        .agent()
         .is_some_and(|a| a.hook_vocabulary() == crate::agent::HookVocabulary::Native);
     let stop_tail = if native {
         format_event_detail(
@@ -68,7 +70,7 @@ pub(super) fn hook_event_line(
         &event.cwd,
         mapped,
         resolved,
-    ) + &format_agent_detail(event.agent.as_deref())
+    ) + &format_agent_detail(event.agent.tag())
         + &stop_tail
 }
 

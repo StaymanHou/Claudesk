@@ -51,7 +51,7 @@ pub fn picker_announce_actions(app: AppHandle) -> AnnounceMap {
             .unwrap_or(crate::remote_substrate::HostSubstrate::Unknown)
     };
     super::apply_trust(
-        super::announce_actions(&dir, gate_enabled, &host_substrate),
+        super::announce_actions(&dir, home.as_deref(), gate_enabled, &host_substrate),
         || {
             let home = home?;
             let path = crate::folder_trust::claude_json_path(

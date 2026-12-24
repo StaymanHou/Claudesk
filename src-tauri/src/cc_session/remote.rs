@@ -49,6 +49,17 @@ pub struct RemoteSpawn {
     pub open: RemoteOpen,
 }
 
+impl RemoteSpawn {
+    /// The handle a close, an injection or the per-host cap uses to reach this session.
+    pub(super) fn exit_handle(&self) -> RemoteExit {
+        RemoteExit {
+            links: Arc::clone(&self.links),
+            target: self.target.clone(),
+            session: self.session.clone(),
+        }
+    }
+}
+
 /// How a remote spawn opens its tmux session (M17 WP5). One value, so "attaching" and "the mode
 /// the attached session runs under" cannot disagree (paydown-2026-11-27 WP9: they were a `bool`
 /// and an `Option<Option<String>>`, kept in step by hand).
@@ -414,9 +425,8 @@ struct AppPorts {
     app: AppHandle,
     id: String,
     output_event: String,
-    links: Arc<LinkRegistry>,
-    target: crate::remote_cmd::ValidTarget,
-    session: String,
+    /// How to reach the remote session: each terminal carries a copy for its own close.
+    exit: RemoteExit,
     local_cwd: String,
     local_env: Vec<(String, String)>,
     link_sink: crate::status_broadcaster::LinkEdgeSink,
@@ -430,12 +440,13 @@ struct AppPorts {
 
 impl RemotePorts for AppPorts {
     fn link_up(&self) -> bool {
-        self.links.state(self.target.host()) == Some(crate::remote_link::LinkState::Up)
+        self.exit.links.state(self.exit.target.host()) == Some(crate::remote_link::LinkState::Up)
     }
 
     fn wait_up(&self, cancelled: &dyn Fn() -> bool) -> Result<PathBuf, String> {
-        self.links
-            .wait_up(self.target.host(), cancelled)
+        self.exit
+            .links
+            .wait_up(self.exit.target.host(), cancelled)
             .map(|l| l.control_path)
     }
 
@@ -454,11 +465,7 @@ impl RemotePorts for AppPorts {
             CC_SPAWN_ENV_REMOVE,
             ExitHook::Remote(Arc::clone(shared)),
         )?;
-        term.remote_exit = Some(RemoteExit {
-            links: Arc::clone(&self.links),
-            target: self.target.clone(),
-            session: self.session.clone(),
-        });
+        term.remote_exit = Some(self.exit.clone());
         Ok(Box::new(term))
     }
 
@@ -478,12 +485,13 @@ impl RemotePorts for AppPorts {
     }
 
     fn begin_close(&self) -> Option<ClosingGuard> {
-        Some(self.links.begin_close(&self.session))
+        Some(self.exit.links.begin_close(&self.exit.session))
     }
 
     fn end_session(&self) -> Result<(), CloseExecError> {
-        self.links
-            .end_session(&self.target, &self.session)
+        self.exit
+            .links
+            .end_session(&self.exit.target, &self.exit.session)
             .map(|_| ())
     }
 
@@ -492,8 +500,8 @@ impl RemotePorts for AppPorts {
             REMOTE_CLOSE_NOT_ENDED_EVENT,
             RemoteCloseNotEnded {
                 project_path: self.key.clone(),
-                host: short_host(self.target.host()).to_string(),
-                project: project_label(self.target.path()).to_string(),
+                host: short_host(self.exit.target.host()).to_string(),
+                project: project_label(self.exit.target.path()).to_string(),
                 reason,
             },
         );
@@ -798,10 +806,7 @@ impl RemoteCcSession {
         cli: &'static crate::agent::AgentCli,
         remote: RemoteSpawn,
     ) -> Result<Self, CcError> {
-        let drive_mode = env
-            .iter()
-            .find(|(k, _)| k == DRIVE_MODE_ENV)
-            .map(|(_, v)| v.as_str());
+        let drive_mode = super::env_drive_mode(env);
         // M17 WP5: a reconnect on open ATTACHES (`tmux attach`, never a start); every other
         // remote spawn STARTS, refusing a session that is already live (`EXIT_SESSION_EXISTS`).
         let argv = session_argv(
@@ -846,9 +851,7 @@ impl RemoteCcSession {
             output_event: format!("cc-output-{id}"),
             app,
             id,
-            links: remote.links,
-            target: remote.target.clone(),
-            session: remote.session.clone(),
+            exit: remote.exit_handle(),
             local_cwd: remote.local_cwd,
             local_env,
             link_sink,
