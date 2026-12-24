@@ -24,14 +24,16 @@ use super::controller::{
 };
 use super::identity::LinkIdentity;
 use super::log::event as log;
+use super::protocol::ErrorBody;
 use super::read_side::StatusSource;
-use super::remote_session::Refused;
+use super::remote_session::{RemoteSessions, StatusRead};
 use super::store::keystore::key_store_for;
 use super::tls::{fingerprint_hex, Fingerprint};
 use crate::cc_session::{
     commands::{inject_bytes, InjectPurpose},
     SessionRegistry,
 };
+use crate::config_store::profiles::ConfigTarget;
 use crate::status_broadcaster::commands::STATUS_EVENT;
 use crate::status_broadcaster::SharedRegistry;
 
@@ -307,40 +309,59 @@ pub async fn companion_remote_session(
     workspace_id: String,
     session_id: String,
     project_path: String,
-) -> Result<Option<Refused>, String> {
+) -> Result<Option<ErrorBody>, String> {
     crate::blocking::on_blocking_worker("turning on Remote Control", move || {
         let registry = app.state::<Mutex<SessionRegistry>>();
-        let (pid, ctrl_s_at_ms) = {
-            let reg = registry
-                .lock()
-                .map_err(|_| "session registry lock poisoned".to_string())?;
-            let pid = remote_control_pid(&reg, &session_id)?;
-            (pid, reg.ctrl_s_at_ms(&session_id))
-        };
-        let root = app.path().home_dir().ok().and_then(|home| {
-            crate::config_store::commands::live_config_target(
-                &app,
-                &registry,
-                Path::new(&project_path),
-                Some(&session_id),
-            )
-            .map(|t| crate::transcript::commands::transcript_root(&home, t))
-        });
-        let read: super::remote_session::StatusRead = match (root, pid) {
-            (Some(root), Some(pid)) => {
-                let path = crate::cc_status_file::status_file_path(&root, pid);
-                Arc::new(move || crate::cc_status_file::read_status(&path, pid))
-            }
-            _ => Arc::new(|| Err(crate::cc_status_file::StatusUnread::Missing)),
-        };
-        let sessions = app.state::<LinkController>().remote_sessions();
-        sessions.begin(&workspace_id, &session_id, ctrl_s_at_ms, read, |bytes| {
-            inject_bytes(&registry, &session_id, bytes, InjectPurpose::Core, |n| {
-                crate::time_store::commands::record_keystroke_activity(&app, &session_id, n)
-            })
-        })
+        begin_remote_session(
+            &registry,
+            &app.state::<LinkController>().remote_sessions(),
+            &workspace_id,
+            &session_id,
+            app.path().home_dir().ok().as_deref(),
+            || {
+                crate::config_store::commands::live_config_target(
+                    &app,
+                    &registry,
+                    Path::new(&project_path),
+                    Some(&session_id),
+                )
+            },
+            |n| crate::time_store::commands::record_keystroke_activity(&app, &session_id, n),
+        )
     })
     .await
+}
+
+/// [`companion_remote_session`] without its `AppHandle`: which status file, whose Ctrl+S time, and
+/// the write. `target` is the config dir the session runs under (`None` = unknown, so no file).
+fn begin_remote_session(
+    registry: &Mutex<SessionRegistry>,
+    sessions: &RemoteSessions,
+    workspace_id: &str,
+    session_id: &str,
+    home: Option<&Path>,
+    target: impl FnOnce() -> Option<ConfigTarget>,
+    record: impl FnOnce(usize),
+) -> Result<Option<ErrorBody>, String> {
+    let (pid, ctrl_s_at_ms) = {
+        let reg = registry
+            .lock()
+            .map_err(|_| "session registry lock poisoned".to_string())?;
+        let pid = remote_control_pid(&reg, session_id)?;
+        (pid, reg.ctrl_s_at_ms(session_id))
+    };
+    let root = home
+        .and_then(|home| target().map(|t| crate::transcript::commands::transcript_root(home, t)));
+    let read: StatusRead = match (root, pid) {
+        (Some(root), Some(pid)) => {
+            let path = crate::cc_status_file::status_file_path(&root, pid);
+            Arc::new(move || crate::cc_status_file::read_status(&path, pid))
+        }
+        _ => Arc::new(|| Err(crate::cc_status_file::StatusUnread::Missing)),
+    };
+    sessions.begin(workspace_id, session_id, ctrl_s_at_ms, read, |bytes| {
+        inject_bytes(registry, session_id, bytes, InjectPurpose::Core, record)
+    })
 }
 
 /// Build the controller, apply the bind decision once (a link left on and paired comes back up),
@@ -417,43 +438,109 @@ pub fn install(app: &App) {
 mod tests {
     use super::*;
 
-    /// The command needs an `AppHandle`, so its hand-over of the operator's Ctrl+S time is pinned in
-    /// source: with `None` there, a held stash would be submitted and every other test still pass.
+    /// A local session (pid 42) that records what is typed into it.
+    struct Typing(Arc<Mutex<Vec<u8>>>);
+    impl crate::cc_session::CcSession for Typing {
+        fn send_input(&self, b: &[u8]) -> Result<(), crate::cc_session::CcError> {
+            self.0.lock().expect("lock").extend_from_slice(b);
+            Ok(())
+        }
+        fn resize(&self, _: u16, _: u16) -> Result<(), crate::cc_session::CcError> {
+            Ok(())
+        }
+        fn kill(&self) -> Result<(), crate::cc_session::CcError> {
+            Ok(())
+        }
+        fn mark_ready(&self) {}
+        fn pid(&self) -> Option<u32> {
+            Some(42)
+        }
+    }
+
+    fn put_status(root: &Path, json: &str) {
+        std::fs::create_dir_all(root.join("sessions")).expect("mkdir");
+        std::fs::write(root.join("sessions/42.json"), json).expect("write");
+    }
+
     #[test]
-    fn the_command_hands_over_the_operators_ctrl_s_time() {
-        let src = include_str!("commands.rs");
-        let body = src
-            .split("pub async fn companion_remote_session(")
-            .nth(1)
-            .expect("the command");
-        let body = &body[..body.find("\n}").expect("its end")];
-        assert!(body.contains("(pid, reg.ctrl_s_at_ms(&session_id))"));
-        let begin = &body[body.find("sessions.begin(").expect("the call")..];
-        assert!(begin[..begin.find("|bytes|").expect("its writer")].contains("ctrl_s_at_ms,"));
+    fn a_tap_reads_the_sessions_own_status_file_and_types_there() {
+        use super::super::remote_session::{Outcome, ENABLE_BYTES};
+        const OFF: &str = r#"{"pid":42,"status":"idle"}"#;
+        const ON: &str = r#"{"pid":42,"status":"idle","bridgeSessionId":"session_01"}"#;
+        let home = tempfile::tempdir().expect("home");
+        let profile = tempfile::tempdir().expect("profile");
+        // The two roots disagree, so reading the wrong one shows.
+        for profile_is_on in [false, true] {
+            let (p, d) = if profile_is_on { (ON, OFF) } else { (OFF, ON) };
+            put_status(profile.path(), p);
+            put_status(&home.path().join(".claude"), d);
+            for target in [
+                ConfigTarget::Dir(profile.path().to_path_buf()),
+                ConfigTarget::Default,
+            ] {
+                let on = profile_is_on == matches!(target, ConfigTarget::Dir(_));
+                let sent = Arc::new(Mutex::new(Vec::new()));
+                let mut reg = SessionRegistry::new();
+                let sink = sent.clone();
+                let id = reg.insert_for_test(move |_| Box::new(Typing(sink)));
+                let sessions = RemoteSessions::default();
+                let mut recorded = 0;
+                let refused = begin_remote_session(
+                    &Mutex::new(reg),
+                    &sessions,
+                    "ws-1",
+                    &id,
+                    Some(home.path()),
+                    || Some(target),
+                    |n| recorded = n,
+                );
+                assert_eq!(refused, Ok(None));
+                let want: &[u8] = if on { b"" } else { ENABLE_BYTES };
+                assert_eq!(*sent.lock().expect("lock"), want);
+                assert_eq!(recorded, want.len());
+                match sessions.take("ws-1") {
+                    Outcome::On(got) => assert!(on && got == "session_01"),
+                    Outcome::Watch { session_id, .. } => assert!(!on && session_id == id),
+                    Outcome::Failed(why) => panic!("{why}"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_tap_after_the_operators_ctrl_s_is_refused_and_types_nothing_more() {
+        let home = tempfile::tempdir().expect("home");
+        put_status(
+            &home.path().join(".claude"),
+            r#"{"pid":42,"status":"idle"}"#,
+        );
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let mut reg = SessionRegistry::new();
+        let sink = sent.clone();
+        let id = reg.insert_for_test(move |_| Box::new(Typing(sink)));
+        reg.operator_input(&id, b"\x13").expect("ctrl+s");
+        let refused = begin_remote_session(
+            &Mutex::new(reg),
+            &RemoteSessions::default(),
+            "ws-1",
+            &id,
+            Some(home.path()),
+            || Some(ConfigTarget::Default),
+            |_| panic!("nothing is typed"),
+        );
+        let code = refused.expect("begin").expect("refused").code;
+        assert_eq!(code, super::super::protocol::ErrorCode::SurfaceAbsent);
+        assert_eq!(*sent.lock().expect("lock"), b"\x13");
     }
 
     #[test]
     fn remote_control_is_for_a_local_claude_session_only() {
-        struct Fake;
-        impl crate::cc_session::CcSession for Fake {
-            fn send_input(&self, _: &[u8]) -> Result<(), crate::cc_session::CcError> {
-                Ok(())
-            }
-            fn resize(&self, _: u16, _: u16) -> Result<(), crate::cc_session::CcError> {
-                Ok(())
-            }
-            fn kill(&self) -> Result<(), crate::cc_session::CcError> {
-                Ok(())
-            }
-            fn mark_ready(&self) {}
-            fn pid(&self) -> Option<u32> {
-                Some(42)
-            }
-        }
+        let fake =
+            |_| -> Box<dyn crate::cc_session::CcSession> { Box::new(Typing(Arc::default())) };
         let mut reg = SessionRegistry::new();
-        let claude = reg.insert_for_test(|_| Box::new(Fake));
-        let agy = reg.insert_agy_for_test(|_| Box::new(Fake));
-        let ssh = reg.insert_remote_for_test("host", |_| Box::new(Fake));
+        let claude = reg.insert_for_test(fake);
+        let agy = reg.insert_agy_for_test(fake);
+        let ssh = reg.insert_remote_for_test("host", fake);
         assert_eq!(remote_control_pid(&reg, &claude), Ok(Some(42)));
         for refused in [agy.as_str(), ssh.as_str(), "cc-nope"] {
             assert!(remote_control_pid(&reg, refused).is_err(), "{refused}");

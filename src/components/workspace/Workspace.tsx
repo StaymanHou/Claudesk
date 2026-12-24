@@ -54,6 +54,7 @@ import {
 import {
   registerWorkspaceTargets,
   type Refusal,
+  type HeaderCommand,
 } from "../../companion/companionTargets";
 import { sendTerminalBytes, sendTerminalKeys } from "../../companion/keyBytes";
 import { NOTHING_TO_SCROLL } from "../../companion/panelScroll";
@@ -158,6 +159,14 @@ import {
   recycleTitle,
   showRecycleButton,
 } from "./recycleButton";
+
+/** What the phone is told when it sends a command this workspace does not have right now. */
+const COMMAND_ABSENT: Record<HeaderCommand, string> = {
+  clear: "This workspace has no clear button right now.",
+  session_restore: "This workspace has no restore button right now.",
+  remote_session:
+    "This workspace has no running Claude Code session on this Mac.",
+};
 
 /** Why both turn buttons are closed while Claude Code draws fullscreen (operator ruling R4). */
 export const TURN_NAV_FULLSCREEN_TITLE =
@@ -1034,12 +1043,7 @@ export function Workspace({
           if (!commandsFor(workspaceId).includes(command))
             return {
               code: "surface_absent",
-              message:
-                command === "remote_session"
-                  ? "This workspace has no running Claude Code session on this Mac."
-                  : command === "clear"
-                    ? "This workspace has no clear button right now."
-                    : "This workspace has no restore button right now.",
+              message: COMMAND_ABSENT[command],
             };
           if (command === "remote_session")
             // `null` = accepted: Rust types `/rc` if it must and pushes the ID to the phone.

@@ -22,10 +22,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::protocol::{ErrorCode, OutMsg};
+use super::protocol::{ErrorBody, ErrorCode, OutMsg};
 use crate::cc_status_file::{Activity, CcStatus, StatusUnread};
 
 /// Ctrl+S (stash the draft), `/rc`, Enter, in ONE write.
@@ -34,6 +33,11 @@ pub const ENABLE_BYTES: &[u8] = b"\x13/rc\r";
 /// How long after typing the connection may take. The phone is promised its push within 20 s.
 pub const WATCH_FOR: Duration = Duration::from_secs(19);
 const WATCH_EVERY: Duration = Duration::from_millis(250);
+
+/// How often the first read is tried before its failure is final, and the gap between tries: CC
+/// rewrites the file, and a tap can land in the middle. Short, because the phone's `result` waits.
+const FIRST_READ_TRIES: u32 = 4;
+const FIRST_READ_GAP: Duration = Duration::from_millis(100);
 
 const WAITING_WORDS: &str =
     "Claude Code is showing a question or a menu there. Answer it first, then try again.";
@@ -49,13 +53,6 @@ const NO_OUTCOME_WORDS: &str = "Claudesk could not turn on Remote Control there.
 
 /// Reads the session's status now. A closure so tests drive it without a process.
 pub type StatusRead = Arc<dyn Fn() -> Result<CcStatus, StatusUnread> + Send + Sync>;
-
-/// A refused request (the webview hands it to the phone as the `result`'s error).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Refused {
-    pub code: ErrorCode,
-    pub message: String,
-}
 
 /// What an accepted request left to push.
 pub enum Outcome {
@@ -98,16 +95,32 @@ fn decide(
             remote_id: Some(id),
             ..
         }) => Decision::On(id.clone()),
+        // Before `connecting`: the question may be `/rc`'s own first-use consent dialog.
+        Ok(s) if s.activity == Activity::Waiting => {
+            Decision::Refuse(ErrorCode::WaitingForAnswer, WAITING_WORDS)
+        }
         Ok(_) if connecting => Decision::Watch,
         Ok(s) => match s.activity {
             Activity::TakesInput if stash_may_be_held(ctrl_s_at_ms, s.prompted_at_ms) => {
                 Decision::Refuse(ErrorCode::SurfaceAbsent, STASH_WORDS)
             }
             Activity::TakesInput => Decision::Type,
-            Activity::Waiting => Decision::Refuse(ErrorCode::WaitingForAnswer, WAITING_WORDS),
-            Activity::Unknown => Decision::Fail(UNRECOGNISED_WORDS),
+            Activity::Waiting | Activity::Unknown => Decision::Fail(UNRECOGNISED_WORDS),
         },
     }
+}
+
+/// The status now, read again a few times while it cannot be read.
+fn first_read(read: &StatusRead) -> Result<CcStatus, StatusUnread> {
+    let mut got = read();
+    for _ in 1..FIRST_READ_TRIES {
+        if got.is_ok() {
+            break;
+        }
+        std::thread::sleep(FIRST_READ_GAP);
+        got = read();
+    }
+    got
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -117,8 +130,11 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// Per-session "typed at" times and the outcomes waiting for their request's answer.
 #[derive(Default)]
 pub struct RemoteSessions {
-    /// PTY session id → when `/rc` was typed there. Held across the check AND the write, so two
-    /// requests can never both type.
+    /// PTY session id → its gate, held by [`Self::begin`] across the check AND the write, so two
+    /// requests for one session can never both type. Only `begin` (a blocking worker) takes one.
+    gates: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// PTY session id → when `/rc` was typed there. ⚠️ Never held across a read or a write:
+    /// [`Self::push_outcome`] takes it on a tokio worker.
     typed: Mutex<HashMap<String, Instant>>,
     /// Workspace id → what its accepted request left to push.
     outcomes: Mutex<HashMap<String, Outcome>>,
@@ -134,25 +150,29 @@ impl RemoteSessions {
         ctrl_s_at_ms: Option<u64>,
         read: StatusRead,
         type_it: impl FnOnce(&[u8]) -> Result<(), String>,
-    ) -> Result<Option<Refused>, String> {
-        let mut typed = lock(&self.typed);
+    ) -> Result<Option<ErrorBody>, String> {
+        let gate = self.gate(session_id);
+        let _one_at_a_time = lock(&gate);
+        // ⚠️ Taken BEFORE the read. The other way round, a connection that lands in between clears
+        // the mark after a read that still said "off", and `/rc` would be typed into it.
+        let connecting = self.connecting(session_id);
+        let status = first_read(&read);
         let now = Instant::now();
-        typed.retain(|_, at| now.duration_since(*at) < WATCH_FOR);
-        let outcome = match decide(&read(), typed.contains_key(session_id), ctrl_s_at_ms) {
+        let outcome = match decide(&status, connecting, ctrl_s_at_ms) {
             Decision::Refuse(code, why) => {
-                return Ok(Some(Refused {
+                return Ok(Some(ErrorBody {
                     code,
                     message: why.to_string(),
                 }))
             }
             Decision::On(id) => {
-                typed.remove(session_id);
+                lock(&self.typed).remove(session_id);
                 Outcome::On(id)
             }
             Decision::Fail(why) => Outcome::Failed(why),
             Decision::Type => {
                 type_it(ENABLE_BYTES)?;
-                typed.insert(session_id.to_string(), Instant::now());
+                lock(&self.typed).insert(session_id.to_string(), Instant::now());
                 Outcome::Watch {
                     session_id: session_id.to_string(),
                     read,
@@ -167,6 +187,20 @@ impl RemoteSessions {
         };
         lock(&self.outcomes).insert(workspace_id.to_string(), outcome);
         Ok(None)
+    }
+
+    /// `session_id`'s gate. Gates nobody holds are dropped here, so ended sessions leave nothing.
+    fn gate(&self, session_id: &str) -> Arc<Mutex<()>> {
+        let mut gates = lock(&self.gates);
+        gates.retain(|_, g| Arc::strong_count(g) > 1);
+        gates.entry(session_id.to_string()).or_default().clone()
+    }
+
+    /// Whether `/rc` was typed there less than [`WATCH_FOR`] ago and no ID has been seen since.
+    fn connecting(&self, session_id: &str) -> bool {
+        let mut typed = lock(&self.typed);
+        typed.retain(|_, at| at.elapsed() < WATCH_FOR);
+        typed.contains_key(session_id)
     }
 
     /// The outcome the answered request left. None left = a Claudesk bug, but the phone was told
@@ -268,7 +302,7 @@ mod tests {
     fn begin(
         s: &RemoteSessions,
         r: Result<CcStatus, StatusUnread>,
-    ) -> (Option<Refused>, Vec<Vec<u8>>) {
+    ) -> (Option<ErrorBody>, Vec<Vec<u8>>) {
         let mut typed = Vec::new();
         let refused = s
             .begin("ws-1", "cc-1", None, reads(r), |b| {
@@ -320,6 +354,116 @@ mod tests {
         assert_eq!(refused.expect("refused").code, ErrorCode::WaitingForAnswer);
         assert!(typed.is_empty());
         assert!(lock(&s.outcomes).is_empty());
+    }
+
+    #[test]
+    fn an_open_question_is_refused_while_connecting_too() {
+        let s = RemoteSessions::default();
+        begin(&s, status(Activity::TakesInput, None));
+        s.forget("ws-1");
+        let (refused, typed) = begin(&s, status(Activity::Waiting, None));
+        assert_eq!(refused.expect("refused").code, ErrorCode::WaitingForAnswer);
+        assert!(typed.is_empty());
+        assert!(lock(&s.outcomes).is_empty());
+        // Answered: still connecting from the first tap, so still nothing typed.
+        let (refused, typed) = begin(&s, status(Activity::TakesInput, None));
+        assert_eq!((refused, typed.len()), (None, 0));
+        // An unknown status while connecting is watched, not failed.
+        begin(&s, status(Activity::Unknown, None));
+        assert!(matches!(s.take("ws-1"), Outcome::Watch { .. }));
+    }
+
+    #[test]
+    fn a_first_read_that_lands_mid_rewrite_is_tried_again() {
+        for bad in [StatusUnread::Missing, StatusUnread::Unrecognised] {
+            let n = std::sync::atomic::AtomicUsize::new(0);
+            let read: StatusRead =
+                Arc::new(
+                    move || match n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                        0 => Err(bad),
+                        _ => status(Activity::TakesInput, None),
+                    },
+                );
+            let s = RemoteSessions::default();
+            let mut typed = 0;
+            s.begin("ws-1", "cc-1", None, read, |_| {
+                typed += 1;
+                Ok(())
+            })
+            .expect("begin");
+            assert_eq!(typed, 1, "{bad:?}");
+            assert!(matches!(s.take("ws-1"), Outcome::Watch { .. }), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_stalled_write_holds_up_its_own_session_only() {
+        use std::sync::mpsc::channel;
+        const SOON: Duration = Duration::from_secs(5);
+        let s = Arc::new(RemoteSessions::default());
+        let (writing, is_writing) = channel();
+        let (release, released) = channel::<()>();
+        let stalled = s.clone();
+        let first = std::thread::spawn(move || {
+            let off = reads(status(Activity::TakesInput, None));
+            stalled.begin("ws-1", "cc-1", None, off, |_| {
+                writing.send(()).expect("send");
+                let _ = released.recv_timeout(SOON * 2);
+                Ok(())
+            })
+        });
+        is_writing.recv_timeout(SOON).expect("the first is writing");
+
+        // Another session goes through, and the mark `push_outcome` needs is free.
+        let (done, is_done) = channel();
+        let other = s.clone();
+        std::thread::spawn(move || {
+            let off = reads(status(Activity::TakesInput, None));
+            let mut typed = 0;
+            let r = other.begin("ws-2", "cc-2", None, off, |_| {
+                typed += 1;
+                Ok(())
+            });
+            lock(&other.typed).remove("cc-2");
+            let _ = done.send((r, typed));
+        });
+        assert_eq!(is_done.recv_timeout(SOON), Ok((Ok(None), 1)));
+
+        // The same session waits, and then types nothing.
+        let (done, is_done) = channel();
+        let same = s.clone();
+        std::thread::spawn(move || {
+            let mut typed = 0;
+            let off = reads(status(Activity::TakesInput, None));
+            let r = same.begin("ws-1", "cc-1", None, off, |_| {
+                typed += 1;
+                Ok(())
+            });
+            let _ = done.send((r, typed));
+        });
+        assert!(is_done.recv_timeout(Duration::from_millis(200)).is_err());
+        release.send(()).expect("release");
+        assert_eq!(first.join().expect("join"), Ok(None));
+        assert_eq!(is_done.recv_timeout(SOON), Ok((Ok(None), 0)));
+    }
+
+    #[test]
+    fn a_connection_that_lands_during_the_read_is_not_typed_into() {
+        let s = Arc::new(RemoteSessions::default());
+        begin(&s, status(Activity::TakesInput, None));
+        let watcher = s.clone();
+        // The read says "off", and the first tap's watch sees the ID right after it.
+        let read: StatusRead = Arc::new(move || {
+            lock(&watcher.typed).remove("cc-1");
+            status(Activity::TakesInput, None)
+        });
+        let mut typed = 0;
+        s.begin("ws-1", "cc-1", None, read, |_| {
+            typed += 1;
+            Ok(())
+        })
+        .expect("begin");
+        assert_eq!(typed, 0);
     }
 
     #[test]

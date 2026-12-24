@@ -127,8 +127,8 @@ const LEDGER: &[(&str, &str)] = &[
 const ASYNC_COMMANDS: &[(&str, &str)] = &[
     (
         "companion_remote_session",
-        "reads one small file and writes to the PTY, holding the link's typed-at lock across both; \
-         the work runs on `on_blocking_worker`",
+        "reads one small file (again for ~300 ms while it cannot be read) and writes to the PTY, \
+         holding that session's gate across both; the work runs on `on_blocking_worker`",
     ),
     (
         "agent_availability",

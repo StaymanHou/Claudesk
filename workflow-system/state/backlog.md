@@ -213,9 +213,3 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Suggested action:** after `remote_session` ships, reuse its typing path for these buttons.
 - **Priority:** low
 - **Status:** open
-
-## Code-quality findings — companion-remote-session (2026-12-24)
-- **Pointer:** 1 MAJOR + 5 MINOR in [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md): the first status read does not retry, the check order while connecting, an untested command body, a shared lock, a duplicate type, a nested ternary.
-- **Priority:** medium (1), low (5)
-- **Status:** pending
-- **Pickup shape:** one `/feature-refactor` pass; the first two are worth doing before the release that carries `remote_session`.

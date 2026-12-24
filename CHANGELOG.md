@@ -114,6 +114,13 @@
 - **Task closed:** Pruned the project `CLAUDE.md` from 38.8k to about 33k characters: duplicated decisions and closed-milestone rules now live only in the architecture and lesson docs, and stale claims (a menu-bar popover, the drive-mode selector's place) are corrected.
 - **Feature shipped:** one tap on the paired phone (`run_command remote_session`) turns on Claude Code Remote Control in a workspace's live local session and sends its ID, so the phone opens it in the Claude app; it never answers an open question, and an unsent draft is kept.
 - **Backlog resolved:** SURFACE-2026-12-24-COMPANION-REMOTE-SESSION-COMMAND — built as the `remote_session` command (the entry stays open only to tell the companion project which release has it).
+- **Task closed:** The six code-review findings on the phone's `remote_session` command are fixed, two of them small behavior fixes.
+- **Backlog resolved:** SURFACE-2026-12-24-QUALITY-BEGIN-FAILS-ON-ONE-BAD-STATUS-READ — a phone tap that catches Claude Code rewriting its status file now reads it again for about 300 ms instead of reporting a healthy session as failed.
+- **Backlog resolved:** SURFACE-2026-12-24-QUALITY-CONNECTING-ARM-HIDES-AN-OPEN-QUESTION — a second tap while Remote Control is connecting is now refused with `waiting_for_answer` when a question or menu is open.
+- **Backlog resolved:** SURFACE-2026-12-24-QUALITY-REMOTE-SESSION-COMMAND-BODY-UNTESTED — the command's body is split from its app handle, and tests drive it with a fake session: which status file it reads, the operator's Ctrl+S, and what it types.
+- **Backlog resolved:** SURFACE-2026-12-24-QUALITY-TYPED-LOCK-HELD-ACROSS-A-PTY-WRITE — each session has its own gate for the check and the write, so a stalled write no longer holds this lock for other workspaces or for the push.
+- **Backlog resolved:** SURFACE-2026-12-24-QUALITY-REFUSED-DUPLICATES-ERRORBODY — `Refused` is gone; the command returns the protocol's own `ErrorBody`.
+- **Backlog resolved:** SURFACE-2026-12-24-QUALITY-RUN-COMMAND-REFUSAL-NESTED-TERNARY — the refusal messages are a table keyed by command, so a new command without one fails to compile.
 
 ## 2026-12-23
 
