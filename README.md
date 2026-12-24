@@ -151,6 +151,10 @@ projects, 3–4 in flight on any given day.
   <500 ms launch, always dark. A daily driver that disappears into the work instead
   of competing with it.
 
+- **Optional phone app.** Claudesk Companion (Android) shows your workspaces and their
+  status dots on your phone and lets you answer from there. See
+  [Phone app](#phone-app-claudesk-companion-for-android).
+
 ## Philosophy & design choices
 
 Claudesk is **deliberately opinionated software.** It is not meant to fit every
@@ -353,6 +357,36 @@ The companion system lives at
 It is a personal workflow, shared as-is — Claudesk does not require it, and tier 1 does
 not degrade without it.
 
+## Phone app: Claudesk Companion for Android
+
+[**Claudesk Companion**](https://github.com/StaymanHou/claudesk-companion) is a separate,
+optional Android app (MIT) that turns a phone into a control surface for Claudesk. It is
+unrelated to the companion *workflow system* above, and neither needs the other.
+
+**What it does:**
+
+- Shows each open workspace with its name and live status dot, and switches between them.
+- Answers a session with arrow, Enter, Esc and short-reply keys, and scrolls the panels.
+- Lets you dictate into the Prompt panel and send.
+- Runs Clear, and Restore when the [Tier 2 workflow layer](#tier-2--the-opt-in-workflow-layer-default-off) is on.
+- **RC key** (Claudesk v0.12.2 or later): one tap turns on Claude Code's Remote Control in
+  the selected workspace and opens that session in the official Claude app. It works for
+  Claude Code workspaces running on the Mac itself, not for remote-host ones.
+- Doubles as a Bluetooth keyboard and trackpad for the Mac, which works without Claudesk.
+
+**What it needs:**
+
+- **Claudesk v0.12.0 or later**, and a phone on **Android 12 or later**.
+- **A network path to the Mac:** [Tailscale](https://tailscale.com) on both devices, or a
+  Wi-Fi network you have marked as trusted in Claudesk.
+- **Building it yourself.** There is no Play Store listing and no ready-made APK, so you
+  build and sideload it. It is a personal project, tested on one phone (a Pixel 8a).
+
+**Pairing:** open **Claudesk → Pair Phone…** (`⌘⇧M`), scan the QR code with the app, then
+confirm on the Mac. The link is mutual TLS with pinned certificates. Treat a paired phone
+like your own keyboard: Claudesk does not ask you to confirm each command it sends. You can
+unpair it or turn the link off in the same sheet.
+
 ## Develop / contribute
 
 Make sure you have the [build prerequisites](#prerequisites) (Rust, Node + pnpm,
@@ -455,6 +489,7 @@ plain copy) — irrelevant for an unsigned local build, but if you ever copy a *
 - [`workflow-system/product/vision.md`](workflow-system/product/vision.md) — full product vision
 - [`workflow-system/product/arch.md`](workflow-system/product/arch.md) — architecture and key decisions
 - [`CHANGELOG.md`](CHANGELOG.md) — what has shipped
+- [Claudesk Companion](https://github.com/StaymanHou/claudesk-companion) — the Android phone app
 
 ## License
 
