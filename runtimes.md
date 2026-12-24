@@ -1,6 +1,6 @@
 ---
 shape: runtime-registry
-updated: 2026-12-21
+updated: 2026-12-24
 ---
 
 # Runtime Registry
@@ -422,9 +422,10 @@ real chronology.
 
 ## pnpm tauri build --debug --bundles app --config src-tauri/tauri.dev.json --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
-- **Last:** 63s (2026-12-03, m19-wp7 Phase 2 fix-absent debug bundle; cold cargo after the v0.11.0 release's `cargo clean`)
+- **Last:** 38s (2026-12-24, standalone dev app rebuild for claudesk-companion; warm cargo, timeout kept at the cold-run value)
 - **Use timeout:** 155000
 - **History:**
+  - 38s — 2026-12-24 (standalone dev app rebuild, warm cargo)
   - 63s — 2026-12-03 (m19-wp7 Phase 2, cold cargo)
 
 ## cargo build (src-tauri)
