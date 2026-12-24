@@ -18,7 +18,7 @@
 //!
 //! 1. **Injectable roots everywhere.** Every function here takes its roots as parameters.
 //!    There is **no ambient `home_dir()` / `env::var("HOME")` in this file**, and a standing
-//!    source guard ([`tests::roots_are_injected_never_ambient`]) fails if one appears. Only
+//!    source guard (`tests::roots_are_injected_never_ambient`) fails if one appears. Only
 //!    the thin `commands` layer resolves real paths. This is the `hook_install` /
 //!    `workflow_substrate` split, adopted here for a stronger reason than testability: it is
 //!    what makes a sandbox possible at all.

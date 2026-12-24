@@ -1214,7 +1214,7 @@ impl GapContext {
     }
 
     /// Whether any AwaitingInput span STARTS within `[start, end)` — a prompt raised mid-gap
-    /// (vs [`awaiting_at`], which tests membership at a single instant). Extracted so
+    /// (vs [`Self::awaiting_at`], which tests membership at a single instant). Extracted so
     /// `classify_gap`'s working-credit predicate reads as a named check, not an inline rescan.
     fn awaiting_in_gap(&self, start: i64, end: i64) -> bool {
         self.awaiting.iter().any(|&(s, _)| s >= start && s < end)

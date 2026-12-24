@@ -115,7 +115,7 @@ One `**Backlog resolved:**` CHANGELOG line per ID, in the same commit as its del
   day of desktop switching, so take a second reading (recipe: `pip-stuck-on-one-desktop.md` →
   Appendix) at least several hours later; all 4 again → close.
 
-## WP2: Comments and docs only  `[impact: Med · effort: S · risk: Lowest]` · task
+## WP2: Comments and docs only ✅ DONE 2026-12-24  `[impact: Med · effort: S · risk: Lowest]` · task
 
 No executable change. ⚠️ Keep the RUSTDOC gate step (D9) in its own commit: it is the one exception.
 

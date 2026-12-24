@@ -28,22 +28,10 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Suggested action:** one name, and fix the stale comment.
 - **Priority:** low
 
-## SURFACE-2026-11-27-QUALITY-HOST-STORE-RETRY-NEEDS-A-LATER-SUBSCRIBER
-- **Source:** feature-review-quality (paydown-2026-11-27 WP5, MINOR)
-- **Summary:** `useHostSubstrate.ts` → `ensureStarted`: after a failed listen the retry happens on the next `subscribe`; the mounted workspace that hit the failure keeps reading closed until something else subscribes. The comment reads as if that workspace is covered.
-- **Suggested action:** state the dependence in the comment, or retry the listen once on a short timer.
-- **Priority:** low
-
 ## SURFACE-2026-11-27-QUALITY-LISTENER-COUNT-REGEX-MISSES-INFERRED-CALLS
 - **Source:** feature-review-quality (paydown-2026-11-27 WP5, MINOR)
 - **Summary:** `remoteRunPanelListenerCount.test.ts` counts `\buseTauriListen\s*<`, so a `useTauriListen("evt", …)` with an inferred type would not count; `RUN_LISTENERS` is declared inside the component body.
 - **Suggested action:** `\buseTauriListen\s*[<(]` plus a one-spelling near-miss; hoist the constant to module scope.
-- **Priority:** low
-
-## SURFACE-2026-11-27-QUALITY-WP5-DOC-LINES-PAST-WRAP-WIDTH
-- **Source:** feature-review-quality (paydown-2026-11-27 WP5, MINOR)
-- **Summary:** the edited first lines of `workspaceSurfaces.ts` → `shortHost`'s doc and `workflowApplicableGuard.test.ts` → `checkCall`'s doc run past the wrap width.
-- **Suggested action:** rewrap by hand.
 - **Priority:** low
 
 ## SURFACE-2026-11-27-QUALITY-DRIFT-COPY-UNEVEN-ORIGIN-WORDING
@@ -109,20 +97,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Suggested action:** assert with an explicit framing margin, or reword the comment to "strictly below".
 - **Priority:** low
 
-## SURFACE-2026-11-27-QUALITY-WP6-CHECKRESULT-NAME-DOC-OMITS-ZSH-127
-- **Source:** feature-review-quality (paydown-2026-11-27 WP6, MINOR)
-- **Type:** doc precision
-- **Summary:** `remote_cmd::preflight::CheckResult.name`'s doc says a check-script transport failure is named `script`, without the exception that a zsh exit 127 stays `tools` (pinned by `a_missing_zsh_is_named`).
-- **Suggested action:** add the one clause.
-- **Priority:** low
-
-## SURFACE-2026-11-27-QUALITY-WP6-RENAME-LEFT-LONG-DOC-LINES
-- **Source:** feature-review-quality (paydown-2026-11-27 WP6, MINOR)
-- **Type:** style
-- **Summary:** `subprocess::CAPTURED_PIPE_MAX`'s doc reads "an [`RunError::OutputTooLarge`]" (should be "a"), and the mechanical `MAX_OUTPUT` → `CAPTURED_PIPE_MAX` rename left over-long doc lines in `adjudicator/mod.rs`, `subprocess/captured.rs` (two), `remote_fs/mod.rs` and `remote_cmd/mod.rs` (rustfmt does not wrap comments).
-- **Suggested action:** fix the article and rewrap those doc lines.
-- **Priority:** low
-
 # paydown-2026-11-27-wp8-workspace-notices — 2026-11-27
 
 *(feature-review-quality on ship commit `53bac5a`, window `53bac5a^..53bac5a`; drive_mode=autopilot. 0 CRITICAL, 0 MAJOR, 7 MINOR, all auto-backlogged.)*
@@ -160,13 +134,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Type:** typing
 - **Summary:** `autoResumeFire.ts` → `FireRun.inject` was widened to `Promise<unknown>` rather than `Promise<InjectRefusal | null>`, dropping the new typed refusal at that seam (a double may return anything).
 - **Suggested action:** type it `Promise<InjectRefusal | null | void>` (the existing doubles return void) or migrate the doubles to return `null`.
-- **Priority:** low
-
-## SURFACE-2026-11-27-QUALITY-WP8-PROJECT-LABEL-SECOND-DERIVATION
-- **Source:** feature-review-quality (paydown-2026-11-27 WP8, MINOR)
-- **Type:** duplication / doc precision
-- **Summary:** `cc_session::remote::project_label`'s doc says it is "the project as its picker row names it", but the row shows the stored `display_name` (`config_store`'s `derive_display_name`), a separate derivation. Equal today; the doc asserts an equivalence nothing pins.
-- **Suggested action:** read the row's stored `display_name` for the emit (or reuse `derive_display_name`), or reword the doc to "the remote path's last segment".
 - **Priority:** low
 
 ## SURFACE-2026-11-27-QUALITY-WP8-CLOSE-NOT-ENDED-MIRROR-WHOLE-FILE-CONTAINS
@@ -208,13 +175,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Suggested action:** a one-line property statement in front of each dump, as their neighbouring asserts already have.
 - **Priority:** low
 
-## SURFACE-2026-11-27-QUALITY-WP9-ARCH-SPAWNTARGET-PARENT-STALE
-- **Source:** feature-review-quality (paydown-2026-11-27 WP9, MINOR)
-- **Type:** doc drift
-- **Summary:** `arch/remote-workspaces.md` §C: WP9's new "As built" sub-bullet sits under a parent that still reads `SpawnTarget::{Local { cwd }, Remote { target }}`, while the real shape is `Local` / `Remote(Box<RemoteSpawn>)`. A reader sees two spellings one line apart.
-- **Suggested action:** correct the parent line to the as-built shape (or mark it as the design-time sketch). Doc-only.
-- **Priority:** low
-
 # paydown-2026-11-27-wp10-remote-link-lifecycle — 2026-11-27
 
 *(feature-review-quality on ship commit `226f863`, window `226f863^..226f863`; drive_mode=autopilot. 0 CRITICAL, 0 MAJOR, 6 MINOR, all auto-backlogged.)*
@@ -224,22 +184,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Location:** src-tauri/src/status_broadcaster/commands.rs: `every_status_emit_is_settled`
 - **Finding:** The site count matches only `emit(STATUS_EVENT,`-shaped forms, so `emit_to(<target>, STATUS_EVENT, …)`, `emit_filter`, and UFCS `Emitter::emit(&app, STATUS_EVENT, …)` would bypass it. The "inside a settle" check is the text since the previous `;`, so `if emit_settled(…).is_err() { emit_raw(&app, u) }` passes.
 - **Suggested action:** Add the `emit_to(`/`emit_filter(`/`Emitter::emit(` forms to the crate-wide count; tighten the use check to "is an argument of the `emit_settled(`/`apply_link_edge(` call" (e.g. the closure `|u|emit_raw(&app,u)` as the third argument). Mutation-prove each form alone.
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-11-27-QUALITY-WP10-FORGET-MASTER-WINDOW-UNDOCUMENTED
-- **Source:** feature-review-quality (paydown-2026-11-27 WP10, MINOR)
-- **Location:** src-tauri/src/remote_link/mod.rs: `forget_master`, `run_worker`, `SshMaster::try_exit`
-- **Finding:** `forget_master` runs after `try_exit` has already reaped the child (plus a 50 ms stderr sleep) and after the up-timeout `kill` reaped it, so a `halt()` in that window can still `killpg` a freed pid. The ship commit message says "as soon as a master exits", which overstates it.
-- **Suggested action:** Document the residual window at `forget_master` (or publish/clear the pid inside the `Master` impl around its reap if it ever matters). No behaviour change needed.
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-11-27-QUALITY-WP10-ORPHANED-MASTERS-DOC-SAYS-DIRECTLY-UNDER
-- **Source:** feature-review-quality (paydown-2026-11-27 WP10, MINOR)
-- **Location:** src-tauri/src/remote_link/mod.rs: `orphaned_masters` doc
-- **Finding:** The doc says `-S` names a path "directly under `ssh_dir/`", but `cmd.contains(&needle)` accepts any depth (`ssh/sub/x`). It affects only the doc: real ControlPaths are one level deep.
-- **Suggested action:** Reword to "under `ssh_dir/`", or match exactly one path component after the needle (then add a `ssh/sub/x` near-miss and mutation-prove it).
 - **Priority:** low
 - **Status:** pending
 
@@ -288,14 +232,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Priority:** low
 - **Status:** pending
 
-## SURFACE-2026-12-02-QUALITY-RUNTIMES-PRIOR-BULLETS-PER-RUN
-- **Source:** feature-review-quality (M19 WP3, MINOR)
-- **Type:** doc drift (schema)
-- **Summary:** WP3 added 9 `**Prior:**` bullets to `runtimes.md` → `## pnpm verify:auto`, one per run; the file's own header says ONE bullet per feature/WP and exactly one `**Use timeout:**` / `**History:**` per command. The pattern pre-dates WP3 (89 lines).
-- **Suggested action:** Collapse WP3's bullets to one; consider a one-time sweep of the entry back to its documented schema.
-- **Priority:** low
-- **Status:** pending
-
 # m19-wp4-agy-surfaces-picker — 2026-12-02
 
 ## SURFACE-2026-12-02-QUALITY-AGENT-SWITCH-DROPS-RESTORE-ANNOUNCEMENT
@@ -304,15 +240,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Summary:** `ProjectPicker`'s `handleAgentCommitted` drops the row's WHOLE announce-map entry on any agent change (`withoutAnnouncement`). Only the flag-based `continue` is retired by the backend (`apply_project_agent` clears the unclean flag); a `restore` announcement comes from `.session.md`, which the switch leaves in place. Claude → agy → Claude within one picker mount loses the `↻ restore` label, and the next open fires NO `/session-restore` (`handleOpenRecent` derives the action from `announceMap`) until the picker remounts.
 - **Context:** A silently missed auto-resume, the failure direction the resume code guards against. Introduced by the P2.verify-human.6 fix ("the ↻ continue state should just be reset and gone") being wider than the flag-clear it mirrors.
 - **Suggested action:** drop only a `continue` entry (or re-read `picker_announce_actions` for the row after the commit), with a live picker test: a row announced `restore`, switched away and back, still opens with the `/session-restore` inject.
-- **Priority:** medium
-- **Status:** pending
-
-## SURFACE-2026-12-02-QUALITY-UNKNOWN-AGENT-REVERSAL-STALE-COMMENTS
-- **Source:** feature-review-quality (M19 WP4, MAJOR)
-- **Type:** tech-debt (docs in code)
-- **Summary:** Comments still state the WP2/WP3 unknown-agent REFUSAL that WP4 reversed (unknown → Claude Code): `src/state/workspace.ts` (⚠️ block: "The picker refuses to open a row whose stored agent is unknown"), `src/state/workflowApplicable.ts` ("an unknown stored value" as an `undefined` source), `ProjectModelCell.tsx` ("`undefined` = unknown → closed"), `announce_actions_with`'s doc ("an UNKNOWN stored agent announces nothing"), and `apply_project_agent`'s doc ("A previously UNKNOWN stored value counts as a change", now false: `read_project_agent` reads it as Claude, so setting Claude does not clear the flag).
-- **Context:** The WP's post-reversal sweep grepped identifiers, not the retracted claim in prose; in this repo comments carry the invariants (`doc-correction-scope-list-is-a-floor`).
-- **Suggested action:** grep the retracted claim repo-wide ("unknown" + "refus"/"agent") and rewrite each; decide whether an unknown→Claude switch SHOULD clear the flag (then make `apply_project_agent` compare the raw stored string) or fix the doc.
 - **Priority:** medium
 - **Status:** pending
 
@@ -330,14 +257,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Type:** gap (guard precision)
 - **Summary:** `injectionFunnelGuard`'s `corePassers()` excludes the whole of `autoResumeFire.ts` because the `InjectPurpose` type spells `"core"`; a future `injectCommand(..., "core")` in that module (the auto-resume fire's home) would pass the guard.
 - **Suggested action:** strip the type declaration before matching instead of excluding the file; mutation-prove with a planted `"core"` call there.
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-12-02-QUALITY-TRANSCRIPT-GATE-COMMENT-CONTRADICTS
-- **Source:** feature-review-quality (M19 WP4, MINOR)
-- **Type:** tech-debt (docs in code)
-- **Summary:** `transcript_tail`'s call-site comment says withholding is "the binding failure direction here", while `session_supervisable` deliberately returns `true` (reads) for no id / unknown id / a poisoned lock.
-- **Suggested action:** reword the call-site comment to the documented rule (only a KNOWN capless agent withholds).
 - **Priority:** low
 - **Status:** pending
 
@@ -376,22 +295,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Priority:** low
 - **Status:** pending
 
-## SURFACE-2026-12-02-QUALITY-IS-NONE-OR-RAISES-MSRV
-- **Source:** feature-review-quality (M19 WP5, MINOR)
-- **Type:** tech-debt (toolchain)
-- **Summary:** `table_event_to_state` uses `Option::is_none_or` (stable since Rust 1.82); CLAUDE.md's prerequisite says "Rust (stable, ≥1.77)" and `Cargo.toml` declares no `rust-version`. (It replaced `map_or(true, …)` because clippy's `unnecessary_map_or` fails `-D warnings` on the current toolchain.)
-- **Suggested action:** raise the documented prerequisite to ≥1.82 (and optionally set `rust-version`), rather than reverting to the form clippy rejects.
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-12-02-QUALITY-ARCH-SUPERSEDED-LINE-KEPT
-- **Source:** feature-review-quality (M19 WP5, MINOR)
-- **Type:** tech-debt (docs)
-- **Summary:** `arch/time-analytics.md` (M19 section) and `arch/agent-clis.md` §F keep the superseded design sentence ("drops every hook line that carries an `agent` field") with an inline "superseded" note, rather than rewriting it; a grep for the rule finds the wrong statement first in the as-built authority.
-- **Suggested action:** rewrite both sentences to the as-built cap rule ("refuses a line whose agent lacks `time_analytics`; an explicit `claude` tag is recorded"), at the next `/product-finalize` resync at the latest.
-- **Priority:** low
-- **Status:** pending
-
 # m19-wp6-agy-hooks-install — 2026-12-03
 
 ## SURFACE-2026-12-03-QUALITY-HOOK-INSTALL-ERROR-HAS-NO-SUBSCRIBER
@@ -401,15 +304,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Context:** WP6 adds a likelier failure: the user owns `~/.gemini/config/hooks.json`, so a malformed file (refused, correctly) leaves the `agy` dot dark with no visible cause. The CLAUDE.md rule "silence from a component whose success is invisible is not evidence it works" applies.
 - **Suggested action:** either add a subscriber (a toast, buffered so a pre-listener emit isn't lost, e.g. a managed "last install errors" state the frontend reads on mount) or reword the docs to say stderr / `status-channel.log` is the only surface, and write the failure into `status-channel.log` so a dot investigation finds it. A test that a refused install leaves a reader-visible record.
 - **Priority:** medium
-- **Status:** pending
-
-## SURFACE-2026-12-03-QUALITY-AGY-HOOK-HEADER-NAMES-A-GHOST-MODULE
-- **Source:** feature-review-quality (M19 WP6, MINOR)
-- **Type:** tech-debt (doc)
-- **Summary:** `src-tauri/resources/claudesk-agy-hook.pl`'s header says "Registered by `hook_install::agy`"; the module is `hook_install::named_entry` (the merge) plus `hook_install::commands::install_agent_hooks` (the wiring). The name was a plan-time name, renamed at Phase 3 build (recorded deviation).
-- **Context:** a stale pointer in the file that documents the R-9 safety contract.
-- **Suggested action:** fix the header line; grep the repo for any other `hook_install::agy` mention (the WIP's plan text is archival).
-- **Priority:** low
 - **Status:** pending
 
 ## SURFACE-2026-12-03-QUALITY-NAMED-ENTRY-DUPLICATE-CHECK-ONLY-FIRST
@@ -486,17 +380,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Priority:** low
 - **Status:** pending
 
-# m21-wp2-link-backend-core — 2026-12-18
-
-## SURFACE-2026-12-18-QUALITY-WP2-RUSTLS-TLS12-FEATURE-VS-COMMENT
-- **Source:** feature-review-quality (M21 WP2, MINOR)
-- **Type:** tech-debt
-- **Summary:** `Cargo.toml` enables rustls `tls12` under a comment saying "TLS 1.3 only".
-- **Context:** The manifest contradicts its own comment (the server config is TLS 1.3 only; the feature is needed by the test client's TLS 1.2 refusal case and possibly reqwest's unification).
-- **Suggested action:** Say why in the comment, or move the TLS 1.2 test dependency so the feature can drop.
-- **Priority:** low
-- **Status:** pending
-
 # m21-wp4-input-commands — 2026-12-19
 
 ## SURFACE-2026-12-19-QUALITY-WP4-NO-BLOCK-GUARD-RENAME-NOT-LEDGERED
@@ -559,15 +442,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Summary:** `ControllerOptions::production`'s placeholder `activate` answers `Ok(())`; `request_emit`'s placeholder fails.
 - **Context:** A missing `install` override would report a no-op as done.
 - **Suggested action:** Make the placeholder answer `internal`.
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-12-19-QUALITY-WP4-PHONE-INPUT-COUNTS-AS-KEYSTROKES
-- **Source:** feature-review-quality (M21 WP4, MINOR)
-- **Type:** tech-debt
-- **Summary:** Phone keys and wheel ticks go through `cc_inject`, which records keystroke activity by byte count (a 500-line scroll ≈ 6 KB).
-- **Context:** Time analytics may read phone scrolling as heavy typing.
-- **Suggested action:** Decide deliberately: a `cc_inject` flag to skip activity for companion bytes, or accept and document.
 - **Priority:** low
 - **Status:** pending
 

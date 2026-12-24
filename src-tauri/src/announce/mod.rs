@@ -269,7 +269,7 @@ pub fn announce_actions(
 /// [`announce_actions`] with the conversation-id lookup injected (`has_conversation`), so a test
 /// can drive a basic-tier row without the operator's real `$HOME`.
 ///
-/// M19 WP3, per row: an UNKNOWN stored agent announces nothing (its open is refused); an agent
+/// M19 WP3, per row: an UNKNOWN stored agent announces as Claude Code (M19 WP4 ruling); an agent
 /// without the `session_restore_signal` cap never reaches the restore arm (and its project dir is
 /// never stat'ed for it); a conversation-id agent's continue arm needs the unclean flag AND an
 /// exact cache key.

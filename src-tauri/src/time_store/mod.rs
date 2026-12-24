@@ -25,7 +25,7 @@
 //! ## Privacy invariant
 //! A row NEVER stores prompt text or tool I/O — only `prompt_length_chars` (a
 //! length) reaches `meta`. [`event_to_row`] reads `HookEvent::prompt_length_chars`,
-//! never `HookEvent::prompt`. Pinned by [`tests::row_never_carries_prompt_text`].
+//! never `HookEvent::prompt`. Pinned by `tests::row_never_carries_prompt_text`.
 //!
 //! ## Layout (mirrors `config_store` / `hook_socket`)
 //! - Pure functions here ([`event_to_row`], [`bootstrap`], [`insert_row`]) operate on
@@ -90,7 +90,7 @@ pub enum NativeSignal {
     /// The Claudesk main window gained focus. Attributed to the currently-active
     /// workspace/surface (from the frontend's `time_set_active_context`), if any.
     WindowFocus,
-    /// The Claudesk main window lost focus. Paired with a later [`WindowFocus`] so
+    /// The Claudesk main window lost focus. Paired with a later [`Self::WindowFocus`] so
     /// WP3 can derive blur *duration*; `preceded_by_launch` lets WP3 resolve the
     /// "blur-but-working" case (operator popped an external tool then looked at it).
     WindowBlur { preceded_by_launch: bool },
@@ -156,7 +156,7 @@ pub struct NativeContext {
 ///
 /// **Privacy:** every value written to `meta` here is a count, an enum tag, a bool,
 /// or an opaque handle — never keystroke content, never a file path beyond `cwd`.
-/// Pinned by [`tests::native_row_never_carries_content`].
+/// Pinned by `tests::native_row_never_carries_content`.
 pub fn native_row(signal: &NativeSignal, ctx: &NativeContext) -> TimeRow {
     let mut meta = serde_json::Map::new();
     if let Some(ws) = &ctx.workspace_id {
@@ -331,7 +331,7 @@ pub fn bootstrap(conn: &Connection) -> rusqlite::Result<()> {
 
 /// INSERT one [`TimeRow`]. Parameterized (no string interpolation — SQL-injection-
 /// safe by construction, unlike claude-time's hand-quoted `sql_q`). The caller gates
-/// on the tracking toggle BEFORE calling this ([`commands::write_gated`]).
+/// on the tracking toggle BEFORE calling this ([`commands::TimeStore::write_gated`]).
 pub fn insert_row(conn: &Connection, row: &TimeRow) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT INTO events (ts, session_id, cwd, event, tool_name, agent_type, source, meta)

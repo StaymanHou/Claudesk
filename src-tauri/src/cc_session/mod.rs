@@ -365,7 +365,7 @@ pub fn slash_command_bytes(command: &str) -> Vec<u8> {
 /// Widening it to carry a CC-only variable (the M12 WP4b trap) leaks that variable into the
 /// user's interactive shell, which is not a CC session. CC-only environment is composed at
 /// the CC call site by [`cc_spawn_env`] instead. Pinned by
-/// [`tests::color_tty_env_carries_nothing_beyond_color_and_locale`].
+/// `tests::color_tty_env_carries_nothing_beyond_color_and_locale`.
 fn color_tty_env() -> [(&'static str, &'static str); 4] {
     [
         ("TERM", "xterm-256color"),
@@ -1106,7 +1106,7 @@ fn resolve_gate_enabled(read: Option<Result<bool, crate::config_store::ConfigErr
 /// A source-text predicate can only encode shapes you thought of
 /// (`[[extract-for-import-when-a-raw-guard-cant-express-the-property]]`), so the property is
 /// expressed structurally instead: **there is exactly one path from the raw reads to the env**,
-/// and [`tests::the_resolved_cc_env_honors_the_gate_end_to_end`] drives it with real degraded
+/// and `tests::the_resolved_cc_env_honors_the_gate_end_to_end` drives it with real degraded
 /// inputs. `SessionRegistry::spawn` calls only this.
 fn resolve_cc_spawn_env(
     gate_read: Option<Result<bool, crate::config_store::ConfigError>>,
@@ -1163,7 +1163,7 @@ struct ResolvedCcSpawnEnv {
 /// ⚠️ **This exists to make the SHELL side's env source assertable, mirroring [`borrow_env`] on
 /// the CC side.** Before M12 WP4b, `spawn_shell` called [`color_tty_env`] inline, and the only
 /// protection against the CC-side `CLAUDESK_DRIVE_MODE` reaching a login shell was
-/// [`tests::color_tty_env_carries_nothing_beyond_color_and_locale`] — which pins what is *in*
+/// `tests::color_tty_env_carries_nothing_beyond_color_and_locale` — which pins what is *in*
 /// that array but says nothing about **which** env `spawn_shell` passes. A change routing the
 /// CC env here (exactly the leak constraint 5 forbids, and the one verified live at
 /// P2.verify-human.3) would have passed the entire suite. Same caller-vs-primitive gap that
@@ -1283,7 +1283,7 @@ fn record_remote_spawn(
 /// ⚠️ The `spawn_ok` term is load-bearing and must be checked FIRST-class rather than
 /// relied upon implicitly via an early `?` return: the `?` is correct today, but it makes
 /// the guarantee a property of *statement order* — invisible to tests, and exactly what
-/// [`spawn_failure_must_not_set_the_flag`](tests::spawn_failure_must_not_set_the_flag)
+/// `tests::spawn_failure_must_not_set_the_flag`
 /// mutation-proves.
 ///
 /// M19 WP3 (operator ruling, Phase 2 verify-human) — `consumed`: this open SPENT a set flag
@@ -1578,7 +1578,7 @@ impl PtyCcSession {
     /// Two parameters that are one concept give a caller a way to supply the mode and forget
     /// the gate. With the composition done by one function, "gate off ⇒ no var" cannot be
     /// re-decided here — and
-    /// [`tests::the_cc_spawn_wires_the_gate_through_the_fail_closed_resolver`] guards that this
+    /// `tests::the_cc_spawn_wires_the_gate_through_the_fail_closed_resolver` guards that this
     /// receives `cc_spawn_env`'s output rather than the shell-shared [`color_tty_env`] array.
     fn spawn(
         app: AppHandle,
@@ -1772,7 +1772,7 @@ impl PtyCcSession {
 
     /// The child's exit code once it has been reaped, polling for up to `window`; `None` if it
     /// has not exited by then (or the lock is poisoned). Used after EOF, when the child is
-    /// exiting, by a remote session's classifier ([`classify_inner_exit`]).
+    /// exiting, by a remote session's classifier ([`remote::classify_inner_exit`]).
     fn exit_code_within(&self, window: Duration) -> Option<u32> {
         let deadline = Instant::now() + window;
         loop {

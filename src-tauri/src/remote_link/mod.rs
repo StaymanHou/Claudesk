@@ -57,7 +57,7 @@ use crate::remote_cmd::{hook_origin, quote, ValidTarget, TOKEN_FILE};
 use crate::remote_substrate::{HostSubstrate, SubstrateEvent};
 use crate::subprocess::{in_own_group, kill_and_reap, kill_group, run_captured, RunError};
 
-/// How long [`LinkRegistry::ensure`] waits for a link to come Up.
+/// How long [`LinkRegistry::ensure_and_hold`] waits for a link to come Up.
 pub const LINK_UP_TIMEOUT: Duration = Duration::from_secs(15);
 /// The reconnect backoff: doubles from [`BACKOFF_MIN`] after each failed attempt, capped here.
 pub const BACKOFF_MAX: Duration = Duration::from_secs(30);
@@ -167,7 +167,7 @@ pub const PS_ARGS: [&str; 3] = ["-axww", "-o", "pid=,ppid=,pgid=,command="];
 /// - `pgid == pid`: it leads its own group, as [`in_own_group`] makes every master, so
 ///   [`kill_group`] reaches it and nothing else;
 /// - it is `/usr/bin/ssh` with `-M`, so a `-S … -O check` or a terminal is never selected;
-/// - its `-S` names a path directly under `ssh_dir/`. The trailing `/` keeps a sibling such as
+/// - its `-S` names a path under `ssh_dir/` (at any depth; real ControlPaths sit one level down). The trailing `/` keeps a sibling such as
 ///   `ssh2/` out. `com.claudesk.app` vs `com.claudesk.app.dev` is decided before it, by the `/ssh`
 ///   that follows the identifier in both dirs.
 pub fn orphaned_masters(ps_out: &str, ssh_dir: &Path) -> Vec<u32> {
@@ -546,7 +546,7 @@ pub trait Master: Send {
     fn try_exit(&mut self) -> Option<String>;
     /// Kill its process group and reap it.
     fn kill(&mut self);
-    /// Its pid (= its process group, [`in_own_group`]), so [`LinkRegistry::stop`] can kill it
+    /// Its pid (= its process group, [`in_own_group`]), so [`halt`] can kill it
     /// without waiting for the worker.
     fn pid(&self) -> Option<u32>;
 }
@@ -876,6 +876,11 @@ fn run_worker(cfg: WorkerCfg, shared: Arc<Shared>) {
 }
 
 /// Unpublish the master's pid: it has been reaped or killed, so [`halt`] must not signal it.
+///
+/// ⚠️ This narrows the window, it does not close it. It runs AFTER `try_exit` (which reaps, then
+/// waits briefly for stderr) or `kill` has returned, so a [`halt`] in between can still signal a
+/// group id the OS has freed. Accepted: the window is tens of milliseconds and needs the pid reused
+/// inside it. Closing it means clearing the pid inside the `Master` impl, around its reap.
 fn forget_master(shared: &Shared) {
     if let Ok(mut g) = shared.inner.lock() {
         g.master_pid = None;
@@ -992,8 +997,8 @@ impl LinkRegistry {
     ///
     /// ⚠️ The baseline is read here, under the registry lock and BEFORE a new worker exists
     /// (so 0 for a new link). Read after the worker started, it could already include that
-    /// worker's first failure, and [`Self::ensure`] would then miss it and wait through the next
-    /// attempt (seen as a flake in a live check).
+    /// worker's first failure, and [`Self::ensure_and_hold`] would then miss it and wait through
+    /// the next attempt (seen as a flake in a live check).
     ///
     /// ⚠️ Takes the caller's `links` guard: [`Self::start_and_hold`] must find-or-start AND count
     /// its hold under ONE lock (`SURFACE-2026-11-16-QUALITY-M17WP3-ENSURE-THEN-HOLD-IS-NOT-ATOMIC`).
@@ -1246,8 +1251,8 @@ impl LinkRegistry {
     }
 
     /// Block until `host`'s link is Up again, for a remote session that lost its terminal (M17
-    /// WP3 Phase 5). Unlike [`Self::ensure`] this waits THROUGH failed attempts: the worker keeps
-    /// retrying with backoff while a session holds the link, and a passive drop must reconnect
+    /// WP3 Phase 5). Unlike [`Self::ensure_and_hold`] this waits THROUGH failed attempts: the worker
+    /// keeps retrying with backoff while a session holds the link, and a passive drop must reconnect
     /// (R-2). Returns `Err` when the link is stopped (no link, or Down) or `cancelled()` turns
     /// true (the workspace was closed meanwhile).
     ///

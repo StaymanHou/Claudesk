@@ -250,7 +250,7 @@ and anti-goals.
 
 **Additionally, to build from source:**
 
-- **Rust** stable ≥ 1.77 via `rustup`
+- **Rust** stable ≥ 1.88 via `rustup`
 - **Node** 20 LTS+ and **pnpm** (`corepack enable` or `npm i -g pnpm`)
 - **Xcode Command Line Tools** — `xcode-select --install`
 

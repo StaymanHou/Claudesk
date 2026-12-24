@@ -27,7 +27,7 @@
 //! kind, else the path is clean and omitted from the map.
 //!
 //! ## Key space: workspace-root-relative, NOT repo-root-relative
-//! `open_repo` discovers the repository *upward* from `repo_root` ([`Repository::discover`]),
+//! `open_repo` discovers the repository *upward* from `repo_root` ([`git2::Repository::discover`]),
 //! so a workspace nested below its repo root still finds the repo — but libgit2 then
 //! reports every status path relative to the **repo working dir**, e.g. `subdir/file.txt`.
 //! The file tree, however, keys its rows on **workspace-root-relative** paths (the

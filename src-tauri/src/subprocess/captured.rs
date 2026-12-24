@@ -171,8 +171,8 @@ pub fn run_captured(mut cmd: Command, prompt: &str, timeout_ms: u64) -> Result<S
 /// ⚠️ **The thread must never stop reading while the child runs.** A pipe the reader stops
 /// emptying fills (64 KB), and then the CHILD blocks on its own write and never exits. That
 /// deadlock is what a `sync_channel` nobody drained during the wait produced (~45–205 KB of the
-/// child's own output was enough). So memory is bounded by DISCARDING past [`CAPTURED_PIPE_MAX`], never by
-/// backpressure on the pipe.
+/// child's own output was enough). So memory is bounded by DISCARDING past
+/// [`CAPTURED_PIPE_MAX`], never by backpressure on the pipe.
 struct Drain {
     buf: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
     done: std::sync::Arc<std::sync::atomic::AtomicBool>,

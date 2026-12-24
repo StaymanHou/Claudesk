@@ -72,8 +72,8 @@ const callers = files.filter((f) => callSites(f.flat).length > 0);
  *   direct  — `isWorkflowApplicable(useWorkflowFeaturesEnabled(), …)`;
  *   binding — `const <x>[: T] = useWorkflowFeaturesEnabled()`, where EVERY other read of `<x>` is
  *             a funnel's first argument: `isWorkflowApplicable(<x>, …)` or
- *             `isWorkflowHostBlocked(<x>, …)` (`Workspace` reads the gate once for both). Needed where the hook result spans many rows (the
- *             picker), and where an inline call trips the React Compiler (`ProjectModelCell`:
+ *             `isWorkflowHostBlocked(<x>, …)` (`Workspace` reads the gate once for
+ *             both). Needed where the hook result spans many rows (the picker), and where an inline call trips the React Compiler (`ProjectModelCell`:
  *             passing a prop into an opaque call widened its hand-memoized callbacks' deps).
  * Returns a violation string, or null.
  */

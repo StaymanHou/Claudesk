@@ -16,7 +16,7 @@
 // third input is the HOST (`HostInput`, ./hostSubstrate.ts): local, or a remote host's substrate.
 // M19 WP4: the FOURTH is the AGENT (`arch/agent-clis.md` §E): `agentCaps(agent).workflow` is
 // ANDed in, so every gated workflow surface disappears for a basic-tier agent (`agy`) through this
-// funnel, with no per-site check. An unknown agent (`undefined`) is NOT applicable.
+// funnel, with no per-site check. An agent not yet read (`undefined`) is NOT applicable.
 
 import { invoke } from "@tauri-apps/api/core";
 import type { HostInput } from "./hostSubstrate";
@@ -76,8 +76,8 @@ export function isWorkflowApplicable(
 
 /**
  * M19 WP4 — the agent half of the funnel: a KNOWN agent whose caps include the workflow layer.
- * ⚠️ `undefined` (not yet read, or an unknown stored value) fails closed, like the profile and
- * the host. Asked through `agentCaps`, never by comparing the agent.
+ * ⚠️ `undefined` (not yet read) fails closed, like the profile and the host. An unknown STORED
+ * value never gets here: `readAgent` reads it as Claude Code. Asked through `agentCaps`, never by comparing the agent.
  */
 function isAgentApplicable(agent: Agent | undefined): boolean {
   return agent !== undefined && agentCaps(agent).workflow;

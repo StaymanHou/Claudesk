@@ -87,8 +87,8 @@ export interface Workspace {
    *
    * ⚠️ Fixed for the workspace's life. A respawn re-reads `projects.json`, so the row must not
    * change while the workspace is open: the picker's agent line is read-only for an open project
-   * (WP4 Phase 2, D2). The picker refuses to open a row whose stored agent is unknown, so this is
-   * always a known agent.
+   * (WP4 Phase 2, D2). Always a known agent: an unknown stored value reads as Claude Code
+   * (`readAgent`).
    *
    * ⚠️ Threaded through the `onOpen` chain, which is arity-sensitive: a handler declaring fewer
    * parameters type-checks and silently drops the trailing ones (`pickerOnOpenArity.test.ts`

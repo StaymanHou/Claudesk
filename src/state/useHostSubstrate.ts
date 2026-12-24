@@ -59,8 +59,8 @@ function ensureStarted(): void {
           console.error("[claudesk] remote_host_substrates failed:", e);
         }),
     (e) => {
-      // ⚠️ A failed LISTEN un-latches the store, so the next subscriber starts it again.
-      // Latched, every remote host would read closed for the whole session and its workflow
+      // ⚠️ A failed LISTEN un-latches the store, so the next SUBSCRIBER starts it again.
+      // Until one subscribes, the workspace that hit the failure keeps reading closed. Latched, every remote host would read closed for the whole session and its workflow
       // rows would vanish with no note (`absentHostNote` shows nothing for `undefined`).
       started = false;
       console.error("[claudesk] remote-substrate listen failed:", e);

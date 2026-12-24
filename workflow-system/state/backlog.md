@@ -204,10 +204,9 @@ the durability half holds — that is what the pain point was about, not the WBS
 
 ## Code-quality findings — paydown-2026-11-27-wp5-input-and-listeners (2026-11-27)
 
-- **Pointer:** **2 MAJOR + 5 MINOR** from the review of `bc161e8`. MAJOR: the `restoreFocus` fallback selects the CC pane by a test hook + xterm class, and both its tests hand-build that DOM; the StrictMode test fakes a sync throw, so the async-rejection branch that fixes the live symptom is unpinned. MINOR: a redundant `workflowFeaturesEnabled` + stale comment; the host-store retry needs a later subscriber; the listener-count regex misses inferred calls; two over-wide doc lines; uneven "origin" wording. Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp5-input-and-listeners — 2026-11-27`.
-- **Priority:** medium (the 2 MAJORs), low (the rest)
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
-- **Pickup shape:** one small test-precision follow-up task; the two MAJORs are both "test against the real shape" fixes.
+- **Pointer:** 5 open: `2026-11-27-QUALITY-RESTOREFOCUS-FALLBACK-USES-TEST-HOOK-SELECTOR`, `2026-11-27-QUALITY-STRICTMODE-TEST-FAKES-A-SYNC-THROW-NOT-THE-REAL-REJECTION`, `2026-11-27-QUALITY-WORKSPACE-REDUNDANT-WORKFLOW-DERIVATION`, `2026-11-27-QUALITY-LISTENER-COUNT-REGEX-MISSES-INFERRED-CALLS`, `2026-11-27-QUALITY-DRIFT-COPY-UNEVEN-ORIGIN-WORDING`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp5-input-and-listeners — 2026-11-27`.
+- **Priority:** medium
+- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
 ## Code-quality findings — hook-listener-read-timeout (2026-11-27)
 
@@ -218,42 +217,33 @@ the durability half holds — that is what the pain point was about, not the WBS
 
 ## Code-quality findings — paydown-2026-11-27-wp6-rust-small-correctness (2026-11-27)
 
-- **Pointer:** **3 MINOR** open from the review of `7f14181` (its MAJOR, the §H doc drift, was resolved at the feature's finalize): the `remote_fs` const assertion is weaker than its comment; `CheckResult.name`'s doc omits the zsh-127 → `tools` exception; an article + over-long doc lines left by the rename. Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp6-rust-small-correctness — 2026-11-27`.
-- **Priority:** low (all)
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
-- **Pickup shape:** one small comments-only task.
+- **Pointer:** 1 open: `2026-11-27-QUALITY-WP6-REMOTE-READ-ASSERT-WEAKER-THAN-ITS-COMMENT`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp6-rust-small-correctness — 2026-11-27`.
+- **Priority:** low
+- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
 ## Code-quality findings — paydown-2026-11-27-wp8-workspace-notices (2026-11-27)
 
-- **Pointer:** **7 MINOR** from the review of `53bac5a`: the toast stack's empty area blocks clicks to the pane (CSS `pointer-events`); OSC 52's failure sink is optional; `osc52Text` is a test-only wrapper; `OpenTimeNotice` duplicates the toast types; `FireRun.inject` was widened to `unknown`; `project_label` derives the project name separately from the picker's `display_name`; the close-not-ended mirror's new TS checks match the whole file. Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp8-workspace-notices — 2026-11-27`.
-- **Priority:** low (all)
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
-- **Pickup shape:** one small task. The CSS click-through fix is the only one a person would notice; the rest are typing, duplication and guard precision.
+- **Pointer:** 6 open: `2026-11-27-QUALITY-WP8-TOAST-STACK-GAPS-BLOCK-CLICKS`, `2026-11-27-QUALITY-WP8-OSC52-FAILURE-SINK-OPTIONAL`, `2026-11-27-QUALITY-WP8-OSC52TEXT-TEST-ONLY-WRAPPER`, `2026-11-27-QUALITY-WP8-OPENTIMENOTICE-DUPLICATES-TOAST-TYPES`, `2026-11-27-QUALITY-WP8-FIRERUN-INJECT-WIDENED-TO-UNKNOWN`, `2026-11-27-QUALITY-WP8-CLOSE-NOT-ENDED-MIRROR-WHOLE-FILE-CONTAINS`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp8-workspace-notices — 2026-11-27`.
+- **Priority:** low
+- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
 ## Code-quality findings — paydown-2026-11-27-wp9-cc-session-shape (2026-11-27)
 
-- **Pointer:** **5 MINOR** from the review of `ee37ae3`: a third `DriveMode` → wire-string conversion (with failure handling that differs from the other two); the env's drive-mode lookup is written twice; `SessionRegistry::spawn` has four parallel `match &target` blocks; some re-spelled guards' failure messages dump the whole body; arch §C's `SpawnTarget` parent line is stale. Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp9-cc-session-shape — 2026-11-27`.
-- **Priority:** low (all)
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
-- **Pickup shape:** one small task. The arch line is a doc fix; the other four are duplication and guard precision inside `cc_session`, best taken together (two of them re-spell the same caller guards).
+- **Pointer:** 4 open: `2026-11-27-QUALITY-WP9-DRIVE-MODE-WIRE-THIRD-COPY`, `2026-11-27-QUALITY-WP9-ENV-DRIVE-MODE-LOOKUP-TWICE`, `2026-11-27-QUALITY-WP9-SPAWN-PARALLEL-TARGET-MATCHES`, `2026-11-27-QUALITY-WP9-GUARD-FAILURE-MESSAGES-DUMP-BODY`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp9-cc-session-shape — 2026-11-27`.
+- **Priority:** low
+- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
 ## Code-quality findings — paydown-2026-11-27-wp10-remote-link-lifecycle (2026-11-27)
 
-- **Pointer:** **6 MINOR** from the review of `226f863` (0 CRITICAL, 0 MAJOR): the status-funnel guard's blind spots (`emit_to`/`emit_filter`/UFCS, a textual "inside a settle" check); the undocumented post-reap window before `forget_master`; the `orphaned_masters` doc's "directly under" claim; a second `try_state` in `drain_loop`; `apply_link_edge` ignoring a failed emit; a test placed above the `use` lines.
-
-  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp10-remote-link-lifecycle — 2026-11-27`.
-- **Priority:** low (all)
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
-- **Pickup shape:** one cleanup task (the guard forms + the two doc fixes + the drain-loop handle).
+- **Pointer:** 4 open: `2026-11-27-QUALITY-WP10-STATUS-FUNNEL-GUARD-BLIND-SPOTS`, `2026-11-27-QUALITY-WP10-DRAIN-LOOP-SECOND-TRY-STATE`, `2026-11-27-QUALITY-WP10-LINK-EDGE-EMIT-IGNORES-FAILURE`, `2026-11-27-QUALITY-WP10-FUNNEL-GUARD-ABOVE-USE-LINES`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp10-remote-link-lifecycle — 2026-11-27`.
+- **Priority:** low
+- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
 ## Code-quality findings — m19-wp3-agy-session (2026-12-02)
 
-- **Pointer:** **1 MAJOR + 2 MINOR** open from the review of `92aea81` (0 CRITICAL; a 5th MINOR was fixed before WP3's finalize, and 2 MINOR were resolved by M19 WP4: `from_stored` dead error paths, the arch `ResumeFlag`/rename drift). MAJOR: the "conversation-id agent needs an exact key" continue rule is duplicated between `resolve_agent_resume` (spawn) and `announce_actions_with`, with two home sources and no test tying label to click. MINOR: `spawn` re-resolves home/data dir; `runtimes.md` per-run bullets.
-
-  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp3-agy-session — 2026-12-02`.
-- **Priority:** medium (the MAJOR); low (the 2 MINOR)
-- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
-- **Pickup shape:** one small refactor: a shared `continue_arm_available` predicate in `cc_session` with one home source (fold in `SURFACE-2026-12-02-ANNOUNCE-NO-STAT-PROPERTY-UNTESTED`), then the runtimes collapse.
+- **Pointer:** 2 open: `2026-12-02-QUALITY-CONTINUE-RULE-DUPLICATED-IN-ANNOUNCE`, `2026-12-02-QUALITY-SPAWN-RE-RESOLVES-HOME-AND-DATA-DIR`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp3-agy-session — 2026-12-02`.
+- **Priority:** medium
+- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
 ## SURFACE-2026-12-19-PROMPT-FOCUS-CHORD-LIVE-TEST-COLD-CACHE-FLAKE
 - **Source:** feature:build (m21-wp3-phone-sheet Phase 3)
@@ -278,12 +268,9 @@ the durability half holds — that is what the pain point was about, not the WBS
 
 ## Code-quality findings — m19-wp4-agy-surfaces-picker (2026-12-02)
 
-- **Pointer:** **2 MAJOR + 5 MINOR** from the review of `df43da8` (0 CRITICAL). MAJOR: an agent switch drops a `restore` announcement too (only `continue` is retired backend-side), so Claude → agy → Claude in one picker mount skips the next `/session-restore`; and comments still state the reversed unknown-agent refusal (incl. a now-false `apply_project_agent` doc). MINOR: lossy caps→surfaces mapping named after one agent; the `"core"` guard excludes `autoResumeFire.ts`; a contradictory transcript-gate comment; switch losses computed twice; `RightPanelHost` passes `undefined` while holding the agent.
-
-  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp4-agy-surfaces-picker — 2026-12-02`.
-- **Priority:** medium (the 2 MAJOR: the restore drop is a behaviour bug); low (the 5 MINOR)
-- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
-- **Pickup shape:** one small paydown task: narrow `withoutAnnouncement` to `continue` (+ a live picker test), sweep the unknown-agent prose, then the MINOR polish.
+- **Pointer:** 5 open: `2026-12-02-QUALITY-AGENT-SWITCH-DROPS-RESTORE-ANNOUNCEMENT`, `2026-12-02-QUALITY-SURFACES-CAPS-MAPPING-LOSSY`, `2026-12-02-QUALITY-CORE-PASSER-GUARD-EXCLUDES-AUTORESUMEFIRE`, `2026-12-02-QUALITY-SWITCH-LOSSES-COMPUTED-TWICE`, `2026-12-02-QUALITY-RIGHTPANEL-SURFACES-UNDEFINED-AGENT`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp4-agy-surfaces-picker — 2026-12-02`.
+- **Priority:** medium
+- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
 ## SURFACE-2026-12-02-ANNOUNCE-NO-STAT-PROPERTY-UNTESTED
 - **Source:** feature:verify-self (M19 WP3 Phase 3)
@@ -308,12 +295,9 @@ the durability half holds — that is what the pain point was about, not the WBS
 
 ## Code-quality findings — m19-wp5-agy-status-backend (2026-12-02)
 
-- **Pointer:** **1 MAJOR + 3 MINOR** open from the review of `8ab2cb9` (0 CRITICAL; 2 MINOR resolved at M19 WP6: the fixture copy and the `REGISTRY` agent). MAJOR: the "unknown agent tag is dropped" rule is re-enforced at four `HookEvent` consumers instead of being parsed once at the wire boundary, so a fifth consumer could forget it. MINOR: 84 test call sites spell `crate::agent::Agent::Claude` (churn); `is_none_or` needs Rust ≥1.82 (CLAUDE.md says ≥1.77); two arch lines keep a superseded design sentence.
-
-  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp5-agy-status-backend — 2026-12-02`.
-- **Priority:** medium (the MAJOR); low (the 3 MINOR)
-- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
-- **Pickup shape:** the MAJOR fits a small paydown task (typed agent tag at `HookEvent` parse, the four consumers switched to it, existing tests as the net); the rest are one-line polish.
+- **Pointer:** 2 open: `2026-12-02-QUALITY-AGENT-TAG-VALIDATED-PER-CONSUMER`, `2026-12-02-QUALITY-WP5-TEST-CALLSITE-CHURN`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp5-agy-status-backend — 2026-12-02`.
+- **Priority:** medium
+- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
 ## SURFACE-2026-12-02-AGY-HOOK-COSMETIC-GUARD-GAPS
 - **Source:** feature:verify-self (M19 WP6 Phase 2, re-verify #4)
@@ -335,24 +319,11 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Priority:** low
 - **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
 
-## SURFACE-2026-12-03-TIME-NATIVE-ROWS-RECORDED-FOR-AN-AGY-WORKSPACE
-- **Source:** feature:build (M19 WP6 Phase 4, P4.2 live run)
-- **Target level:** product:arch
-- **Type:** gap
-- **Summary:** With time tracking on, typing into an `agy` workspace writes `claudesk-native` `KeystrokeActivity` rows (and an `ActiveSurface` row) keyed by the workspace's PTY session id (`cc-1`), with `workspace_id` and the scratch `cwd` in `meta`. The R-6 exclusion (`time_store::write_gated` refuses a hook line whose agent lacks `time_analytics`) covers only the HOOK path; the native input tap never asks the caps.
-- **Context:** Seen live 2026-12-03 (12 + 1 rows during a short `agy` session; 0 hook rows, so the WP5 exclusion itself holds). Arch §F says `agy` turns are never recorded as CC sessions; a native row is human input, not an `agy` turn, so whether it should count (time spent in Claudesk, any agent) or be dropped (the cap says no time analytics for that agent) is a product decision. A report that groups native rows by session id may show an `agy` workspace as an unpaired CC-like session.
-- **Suggested action:** decide; if dropped, gate the native writers (`time_set_active_context` / the keystroke path) on the active workspace's agent through `agent_caps(..).time_analytics`, with a test on the write gate and a positive control for a CC workspace.
-- **Priority:** low
-- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
-
 ## Code-quality findings — m19-wp6-agy-hooks-install (2026-12-03)
 
-- **Pointer:** **1 MAJOR + 4 MINOR** from the review of `c36f54a` (0 CRITICAL). MAJOR: `hook-install-error` has no frontend subscriber, so an install failure (e.g. a malformed user-owned `~/.gemini/config/hooks.json`) is invisible in an installed build (the M3 CC path shares the orphan emit). MINOR: the hook script's header names a ghost module (`hook_install::agy`); `NamedRoot::merge` checks only the first duplicate of our key; the read-modify-write race between dev and prod is undocumented (and a rewrite resets the file mode); two socket-capture test harnesses for the same script.
-
-  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp6-agy-hooks-install — 2026-12-03`.
-- **Priority:** medium (the MAJOR); low (the 4 MINOR)
-- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)* — incl. SURFACE-2026-12-03-QUALITY-HOOK-INSTALL-ERROR-HAS-NO-SUBSCRIBER: operator ruling at the M19 close (2026-12-03): **leave backlogged** (not fixed before M20)
-- **Pickup shape:** the MAJOR is a small task (a buffered install-error state + a toast, or a status-log line plus a doc fix), and covers the CC path too; the MINORs are one-line doc or test polish.
+- **Pointer:** 4 open: `2026-12-03-QUALITY-HOOK-INSTALL-ERROR-HAS-NO-SUBSCRIBER`, `2026-12-03-QUALITY-NAMED-ENTRY-DUPLICATE-CHECK-ONLY-FIRST`, `2026-12-03-QUALITY-NAMED-ENTRY-RMW-RACE-UNDOCUMENTED`, `2026-12-03-QUALITY-TWO-AGY-SOCKET-HARNESSES`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp6-agy-hooks-install — 2026-12-03`.
+- **Priority:** medium
+- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
 ## Code-quality findings — m20-wp2-new-project-sheet (2026-12-04)
 
@@ -414,28 +385,7 @@ the durability half holds — that is what the pain point was about, not the WBS
 
 ## Code-quality findings — m21-wp4-input-commands (2026-12-19)
 
-- **Pointer:** **1 MAJOR + 7 MINOR** remain from the review of `287bc0e^..72eeb0f` (the picker-rows and request-deadline MAJORs were fixed at M21 WP5, `0a2bff2`; see CHANGELOG 2026-12-21): MAJOR — the no-block guard renamed around rather than ledgered; MINOR — a second blank check, two restore constants, three named-key lists, `ErrorCode::from_wire` untested, token-length words, a placeholder `activate` reading ok, phone input counted as keystrokes.
+- **Pointer:** 7 open: `2026-12-19-QUALITY-WP4-NO-BLOCK-GUARD-RENAME-NOT-LEDGERED`, `2026-12-19-QUALITY-WP4-SEND-PROMPT-SECOND-BLANK-CHECK`, `2026-12-19-QUALITY-WP4-RESTORE-COMMAND-TWO-CONSTANTS`, `2026-12-19-QUALITY-WP4-NAMED-KEYS-THREE-LISTS`, `2026-12-19-QUALITY-WP4-ERRORCODE-FROM-WIRE-UNTESTED`, `2026-12-19-QUALITY-WP4-TOKEN-TOO-LONG-WORDS`, `2026-12-19-QUALITY-WP4-PLACEHOLDER-ACTIVATE-READS-OK`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m21-wp4-input-commands — 2026-12-19`.
+- **Priority:** medium
+- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
-  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m21-wp4-input-commands — 2026-12-19`.
-- **Priority:** medium (1 MAJOR), low (7 MINOR)
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
-- **Pickup shape:** a paydown sweep (the guard ledger + the MINORs are independent of each other).
-
-## Code-quality findings — m21-wp2-link-backend-core (2026-12-18)
-
-- **Pointer:** **1 MINOR** remains from the review of `0d8a0cd^..2b0001d` (the 3 MAJORs were fixed at M21 WP3, `d34cfa1`; the write deadline / bounded outbound and the phone-label cap at WP4, `287bc0e`; the port-override branch, the key-write retry and the pairing window without a listener at WP5, `0a2bff2`; see the CHANGELOG): the `tls12` feature vs the "TLS 1.3 only" comment.
-
-  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m21-wp2-link-backend-core — 2026-12-18`.
-- **Priority:** low (1 MINOR)
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
-- **Pickup shape:** a paydown sweep (a Cargo.toml comment or a test-dependency move).
-
-## SURFACE-2026-12-21-RUSTDOC-47-BROKEN-INTRA-DOC-LINKS
-- **Source:** task:verify (m21-wp5-networks-module)
-- **Target level:** task
-- **Type:** tech-debt
-- **Summary:** `cargo doc --no-deps --document-private-items` with `-W rustdoc::broken_intra_doc_links` reports 47 unresolved links across ~20 Rust modules (most in `time_store`, `cc_session`, `remote_link`, `config_store`, `fs_watch`, `session_state`). Many are `[`tests::…`]` links, which can never resolve outside `cfg(test)`; others name moved or renamed items (`validate_frontend_root`, `LinkRegistry::ensure`, `ConfigError`, `PtyCcSession::kill`). No gate runs rustdoc, so they pass `verify:auto`.
-- **Context:** The memory `rustdoc-link-to-a-nonexistent-test-fails-no-gate` records the class; this is its size. A doc link that names a test or a moved item tells the next reader something false, and new ones keep landing unseen. The companion_link module is clean (checked with a planted-link positive control).
-- **Suggested action:** One task: fix or unlink the 47 (a `tests::` link becomes backticked plain text naming the test), then decide whether `verify:auto` gains a `cargo doc` step with `-D rustdoc::broken_intra_doc_links` (cost: one doc build, ~a minute incremental).
-- **Priority:** low
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*

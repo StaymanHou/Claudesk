@@ -423,7 +423,7 @@ pub fn cc_resize(
 ///
 /// ⚠️⚠️ **THE TEARDOWN RUNS ON A WORKER THREAD, AND THAT IS THE WHOLE POINT — do not "simplify"
 /// this back to a direct `reg.kill(..)` call.** A synchronous command runs on the main thread, and
-/// [`PtyCcSession::kill`] polls with `thread::sleep`, so a direct call froze the whole app whenever
+/// `PtyCcSession`'s `kill` polls with `thread::sleep`, so a direct call froze the whole app whenever
 /// a leader was slow to reap (the 2026-08-25 P1; the chain and the guard that now fails on it are
 /// in `tests/sync_commands_do_not_block.rs`).
 ///

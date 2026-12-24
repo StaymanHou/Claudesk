@@ -140,7 +140,7 @@ pub struct AppSettings {
 /// `skipped_version` for permanent suppression.)
 ///
 /// Serializes to `"acknowledged"` / `"dismissed"`, matching the TS union byte-for-byte and
-/// following the [`PipMode`](crate::pip::layout::PipMode) mold.
+/// following the [`PipMode`] mold.
 ///
 /// ⚠️ The attribute below says `kebab-case`, but **both variants are single words**, so
 /// kebab-case is indistinguishable from `lowercase` here — the docs previously described a

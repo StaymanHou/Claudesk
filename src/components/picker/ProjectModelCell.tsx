@@ -201,7 +201,7 @@ export function ProjectModelCell({
   // closed until that host has been open-checked once in this app session: D9).
   const rowHost = useHostSubstrate(projectPath);
   // M19 WP4 — and the row's agent: the funnel's fourth input, and the caps for the two lines
-  // only Claude Code has (model, profile). `undefined` = unknown → closed. Phase 2: seeded from
+  // only Claude Code has (model, profile). An unknown value reads as Claude Code. Phase 2: seeded from
   // the row and updated on commit, like the profile, so a switch hides or shows the CC-only
   // lines at once.
   const [agentValue, setAgentValue] = useState<string | null>(agent);

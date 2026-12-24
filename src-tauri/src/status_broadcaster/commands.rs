@@ -1,5 +1,5 @@
 //! Runtime wiring for the status broadcaster: take WP3's held `mpsc::Receiver`,
-//! drain it on a dedicated thread, and emit each mapped [`WorkspaceStatusUpdate`]
+//! drain it on a dedicated thread, and emit each mapped [`super::WorkspaceStatusUpdate`]
 //! on the `workspace-status` Tauri event channel.
 //!
 //! The pure transform ([`super::to_update`], [`super::event_to_state`],

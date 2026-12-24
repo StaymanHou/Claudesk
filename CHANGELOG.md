@@ -17,6 +17,25 @@
 - **Backlog resolved:** SURFACE-2026-09-14-SUPERVISOR-NEVER-OBSERVED-FIRING-IN-A-LIVE-SESSION — closed by the operator: installed builds logged 14 fires and 4 recycles (v0.7.1 to v0.11.1) and adjudicator verdicts on v0.12.0; the checks for Esc on an injected turn, a fire with another app focused, and ESCALATE withholding are WAIVED, not passed.
 - **Backlog resolved:** SURFACE-2026-09-15-SUPERVISOR-DOGFEEDBACK-BATCH-1 — closed by the operator: the unsent-input fix shipped in v0.5.1 and no UI freeze was reported again; its seven hands-on typing checks are WAIVED, not passed.
 - **Task closed:** The 2026-12-24 backlog paydown opened with nine work packages, and its first removed 13 settled entries from the backlog and corrected the docs that still called them open.
+- **Task closed:** Eighteen stale or missing comments and docs were corrected across the Rust and frontend code, and the verify gate now fails on a Rust doc link that points at nothing.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-UNKNOWN-AGENT-REVERSAL-STALE-COMMENTS — every comment now says an unknown stored agent reads as Claude Code, and that switching such a row to Claude Code keeps its unclean flag.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-TRANSCRIPT-GATE-COMMENT-CONTRADICTS — the call-site comment now states the real rule: only a known capless agent withholds.
+- **Backlog resolved:** SURFACE-2026-12-03-QUALITY-AGY-HOOK-HEADER-NAMES-A-GHOST-MODULE — the `agy` hook script's header names the functions that really register it.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-HOST-STORE-RETRY-NEEDS-A-LATER-SUBSCRIBER — the comment says the retry waits for the next subscriber.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP8-PROJECT-LABEL-SECOND-DERIVATION — the doc no longer claims `project_label` equals the picker row's stored name.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP10-FORGET-MASTER-WINDOW-UNDOCUMENTED — the short window after a master is reaped is documented as an accepted risk.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP10-ORPHANED-MASTERS-DOC-SAYS-DIRECTLY-UNDER — the doc says a path at any depth under `ssh_dir/` matches.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP6-CHECKRESULT-NAME-DOC-OMITS-ZSH-127 — the doc names the exit-127 exception, which is reported as `tools`.
+- **Backlog resolved:** SURFACE-2026-12-18-QUALITY-WP2-RUSTLS-TLS12-FEATURE-VS-COMMENT — the manifest comment says the server speaks TLS 1.3 only and the `tls12` feature serves the refusal test.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP9-ARCH-SPAWNTARGET-PARENT-STALE — the arch doc shows the as-built `SpawnTarget` shape.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-ARCH-SUPERSEDED-LINE-KEPT — both arch files state the as-built cap rule only.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-IS-NONE-OR-RAISES-MSRV — the documented Rust minimum is now 1.88, measured from the dependency tree (the finding's 1.82 was also too low).
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-RUNTIMES-PRIOR-BULLETS-PER-RUN — `runtimes.md` is back to one history bullet per work unit, with no per-run `Prior` bullets.
+- **Backlog resolved:** SURFACE-2026-12-19-QUALITY-WP4-PHONE-INPUT-COUNTS-AS-KEYSTROKES — accepted and documented: analytics reads only the presence of keystroke rows, so phone scrolling is not heavy typing.
+- **Backlog resolved:** SURFACE-2026-12-03-TIME-NATIVE-ROWS-RECORDED-FOR-AN-AGY-WORKSPACE — accepted and documented: native rows record the operator's own work, whatever agent the pane runs.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP5-DOC-LINES-PAST-WRAP-WIDTH — both comments are rewrapped.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP6-RENAME-LEFT-LONG-DOC-LINES — the article is fixed and the long doc lines are rewrapped.
+- **Backlog resolved:** SURFACE-2026-12-21-RUSTDOC-47-BROKEN-INTRA-DOC-LINKS — every broken doc link is fixed, and `pnpm verify:auto` now runs `cargo doc` with broken links denied.
 
 ## 2026-12-23
 

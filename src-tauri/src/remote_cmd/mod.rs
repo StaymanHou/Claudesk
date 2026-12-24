@@ -94,7 +94,8 @@ claude auth status --json 2>/dev/null | grep -q '\"loggedIn\": *true' \
 /// variable value and enters through [`quote`]. Prints one `ok:<check>` line per passing check
 /// and stops at the first `fail:<check>[:<detail>]` line. Just before `ok:tools` it prints
 /// `claude-at:<where claude resolved>`, so a token failure can name a fix that works over a plain
-/// `ssh -t` (M18 WP6: `claude` may be reachable only through [`CLAUDE_PATH_FALLBACK`]). Always exits 0, so a non-zero exit
+/// `ssh -t` (M18 WP6: `claude` may be reachable only through [`CLAUDE_PATH_FALLBACK`]).
+/// Always exits 0, so a non-zero exit
 /// means ssh (255) or the shell itself failed, never a check.
 pub fn preflight_script(path: &str) -> String {
     format!(
@@ -156,7 +157,8 @@ pub fn validate_host(host: &str) -> Result<String, HostError> {
 }
 
 /// Normalize a remote path as typed, to the ONE form a remote row's identity key is built from.
-/// `~` / `~/…` are expanded with the REMOTE `home` (read by the preflight's connect exec, `remote_link::print_home_command`); the
+/// `~` / `~/…` are expanded with the REMOTE `home` (read by the preflight's
+/// connect exec, `remote_link::print_home_command`); the
 /// result must be absolute and free of control characters. Empty and `.` segments are dropped
 /// (`/a//b/./c/` → `/a/b/c`), so every spelling of one folder gives one key.
 ///

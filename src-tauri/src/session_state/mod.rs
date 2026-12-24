@@ -89,9 +89,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Basename of the session-state file within the per-identity app-data directory.
-/// Consumer: Phase 2 (the live-file assertions in verify-self) + [`read`]/[`write`].
+/// Consumer: Phase 2 (the live-file assertions in verify-self) + [`read`]/[`write()`].
 pub const SESSION_STATE_FILE: &str = "session-state.json";
-/// Sidecar temp file used for the atomic write-then-rename. Consumer: [`write`].
+/// Sidecar temp file used for the atomic write-then-rename. Consumer: [`write()`].
 const SESSION_STATE_TMP_FILE: &str = "session-state.json.tmp";
 
 /// The on-disk map: project path → unclean. A `BTreeMap` (not `HashMap`) so the
@@ -192,8 +192,8 @@ pub(crate) fn is_unclean(map: &SessionStateMap, project_path: &str) -> bool {
 /// Whether `project_path` is marked unclean, canonicalizing the path first.
 ///
 /// **This is the reader for anyone holding a real project path** — e.g. M12 WP3's announce
-/// batch, which reads the map ONCE and then queries it per project (so it must not use
-/// [`is_unclean_on_disk`], which re-reads the file on every call).
+/// batch, which reads the map ONCE and then queries it per project (so it must not
+/// re-read the file on every call).
 ///
 /// Exists because the alternative shape is a documented footgun: [`is_unclean`] takes a bare
 /// map key, and the whole reason [`key_for`] exists is that the spawn path receives the

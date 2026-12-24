@@ -16,6 +16,10 @@
 
 ## M19 — `agy` events are excluded (designed 2026-12-01; built at M19 WP5, 2026-12-02)
 
-`time_store` ingest **drops every hook line that carries an `agent` field** (⚠️ design wording; as built it drops a line whose agent lacks the `time_analytics` cap, see below): `agy` turns must never be recorded as CC sessions (the capture is machine-global). A test feeds an `agy` line and asserts no row is written. → [agent-clis](agent-clis.md) §F.
+`time_store` ingest **refuses a hook line whose agent lacks the `time_analytics` cap** (an explicit `claude` tag is recorded): `agy` turns must never be recorded as CC sessions (the capture is machine-global). A test feeds an `agy` line and asserts no row is written. → [agent-clis](agent-clis.md) §F.
 
 ⚙️ **As built (WP5):** the rule is "refuse unless the line's agent has the `time_analytics` cap", asked through `agent::event_agent` + `agent_caps`. An `agy` line and a line tagged with an unknown agent are refused; an untagged CC line, or one tagged `claude` explicitly, is recorded as before. The check sits in `write_gated` right after the remote-`origin` refusal.
+
+**Native rows ARE recorded for an `agy` workspace, on purpose** (decided 2026-12-24). The exclusion covers the hook path, i.e. an agent's turns. A `KeystrokeActivity` or `ActiveSurface` row is the OPERATOR working in Claudesk, whatever agent the pane runs. A reader grouping native rows by `session_id` will therefore see such a workspace with no `cc-hook` rows.
+
+**Phone input counts as operator activity, on purpose** (decided 2026-12-24). Companion keys and wheel ticks go through `cc_inject` and write `KeystrokeActivity` rows. A long scroll is not "heavy typing": `reclassify` reads only the PRESENCE of these rows (`has_keystrokes`, the activity marks), never `byte_count`. ⚠️ A future consumer that weighs `byte_count` must exclude companion bytes first.

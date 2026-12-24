@@ -40,7 +40,7 @@ pub const DRAIN_GRACE: Duration = Duration::from_millis(250);
 
 /// The most bytes [`run_captured`] keeps PER PIPE. A grandchild can hold a pipe and write without
 /// end, and an unbounded buffer turned that into a measured 1.9 GB allocation. Past it, stdout is
-/// an [`RunError::OutputTooLarge`] and stderr is cut with a note.
+/// a [`RunError::OutputTooLarge`] and stderr is cut with a note.
 ///
 /// ⚠️ Only `run_captured` reads this. The streaming runner has its own budget and line limit
 /// (`workflow_install::runner`), so tuning one never moves the other. What leans on THIS value:

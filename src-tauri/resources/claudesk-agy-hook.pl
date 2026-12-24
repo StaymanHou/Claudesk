@@ -3,7 +3,8 @@
 # from Claudesk's OWN `agy` sessions to Claudesk's hook socket, as one NDJSON line.
 # Design: workflow-system/product/arch/agent-clis.md §C ("The script").
 #
-# Registered by `hook_install::agy` in the GLOBAL ~/.gemini/config/hooks.json as
+# Registered by `hook_install::commands::install_agent_hooks` (merged by
+# `hook_install::named_entry`) in the GLOBAL ~/.gemini/config/hooks.json as
 #
 #   CLAUDESK_HOOK_SOCK='<sock>' /usr/bin/perl '<this script>' <Event> || true
 #

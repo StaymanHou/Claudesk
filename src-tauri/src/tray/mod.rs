@@ -19,7 +19,8 @@
 //! `workspace-status` subscription) live in [`commands`].
 //!
 //! It subscribes to the existing M3 `status_broadcaster` `workspace-status` event — no
-//! broadcaster change. Each event carries ONE workspace's [`WorkspaceStatusUpdate`]; the
+//! broadcaster change. Each event carries ONE workspace's
+//! [`WorkspaceStatusUpdate`](crate::status_broadcaster::WorkspaceStatusUpdate); the
 //! tray accumulates the latest state per workspace and re-folds on every event +
 //! register/deregister.
 

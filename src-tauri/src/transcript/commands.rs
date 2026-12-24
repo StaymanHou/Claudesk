@@ -113,7 +113,8 @@ pub fn transcript_tail(
     }
     // M19 WP4 — the Rust mirror of `workspaceSurfaces`' `AGY.supervisor: false`: a session whose
     // agent has no `supervisor` cap gets no transcript (its supervisor never runs, and a CC
-    // transcript dir is not its store). Withholding is the binding failure direction here.
+    // transcript dir is not its store). ⚠️ Only a KNOWN capless agent withholds: no session id, an
+    // unknown id or a poisoned lock still read (`session_supervisable`'s doc).
     if !session_supervisable(&registry, pty_session_id.as_deref()) {
         return TranscriptTail::default();
     }

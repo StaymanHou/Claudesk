@@ -83,8 +83,8 @@ impl RemoteExec for SshExec {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CheckResult {
     /// `host` · `connect` · `path-format` · `script` · `tools` · `path` · `token` · `auth`.
-    /// `script` is the check script's exec failing as a transport (it never ran its checks); a
-    /// script that stopped early is named for the first check it did not report.
+    /// `script` is the check script's exec failing as a transport (it never ran its checks),
+    /// except that exit 127 (no zsh on the host) is named `tools`; a script that stopped early is named for the first check it did not report.
     pub name: &'static str,
     pub ok: bool,
     /// Plain words. On a failure, what failed and how to fix it.

@@ -33,7 +33,7 @@ The companion workflow-system project (`my-claude-code-customization`) is symlin
 ## Tech Stack
 
 - **Tauri 2** (2.9.x line) — Rust desktop framework with native WKWebView on macOS; ~3MB bundle, ~30–40MB RAM idle. Single `WebviewWindow` hosts all workspaces (no multi-webview).
-- **Rust** (stable, ≥1.77) — backend: process lifecycle, PTY, filesystem, external-tool launch (Sublime via `sublime_open`), project config persistence. Phase 2 also: Unix-socket hook listener + status broadcaster.
+- **Rust** (stable, ≥1.88) — backend: process lifecycle, PTY, filesystem, external-tool launch (Sublime via `sublime_open`), project config persistence. Phase 2 also: Unix-socket hook listener + status broadcaster.
 - **TypeScript + React 19 + Vite** — frontend. WorkspaceList in React state; all workspaces stay mounted, switching center stage is `display: none` toggling.
 - **xterm.js** (`@xterm/xterm` + `@xterm/addon-fit`) — terminal renderer. **DOM renderer only — no `@xterm/addon-webgl`.** Research established that WebGL contexts cap at ~16 per browser page; with a multi-workspace tab shell, the DOM renderer is simpler and good enough for the foreground.
 - **`tauri-plugin-pty`** (wraps `portable-pty`) — embedded PTY in the Rust core (NOT node-pty + sidecar).
@@ -112,7 +112,7 @@ Commands run directly on the host. Standard setup and tooling apply.
 ### Prerequisites
 
 - **macOS** (this project is macOS-only and will not be tested on Linux or Windows)
-- **Rust** (stable, ≥1.77) via `rustup`
+- **Rust** (stable, ≥1.88) via `rustup`
 - **Node** 20 LTS or newer (recommend `fnm` or `nvm`)
 - **pnpm** (preferred) — `npm i -g pnpm` or via `corepack enable`
 - **Xcode Command Line Tools** — `xcode-select --install`

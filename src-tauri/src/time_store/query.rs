@@ -1,7 +1,7 @@
 //! Time-analytics query layer (M9 WP4) — rows → segment-model DTOs.
 //!
-//! The synchronous data path: read `events` rows from the [`TimeStore`](super::
-//! commands::TimeStore) SQLite DB for a window, run the WP3 reclassifier
+//! The synchronous data path: read `events` rows from the
+//! [`TimeStore`](super::commands::TimeStore) SQLite DB for a window, run the WP3 reclassifier
 //! ([`crate::reclassify`]), and emit the segment-model contract the WP6 dashboard
 //! consumes. This is the Rust adaptation of `claude-time`'s `viz_data.py`
 //! (events → segment-model JSON), **as revised by WP3's locked 6-kind enum**
@@ -12,8 +12,8 @@
 //! - **Segment production.** `viz_data.py` built each session's segs from
 //!   `active_bursts` + the old `gap_buckets` (reading/thinking/away by magic
 //!   thresholds). WP3 replaced that with the **two-tiler** model: the AI tiler
-//!   ([`reclassify::ai_segments_for_window`]) over each AI-busy span, and the human
-//!   tiler ([`reclassify::human_segments_for_window`]) over the AI-idle complement.
+//!   ([`crate::reclassify::ai_segments_for_window`]) over each AI-busy span, and the human
+//!   tiler ([`crate::reclassify::human_segments_for_window`]) over the AI-idle complement.
 //!   This module composes those two over each viz-session window — the WP3 hand-off's
 //!   explicit instruction. The emitted `kind`s are the 6-kind enum's stable tags.
 //! - **`chars_per_sec` dropped** (WP4 P1.4) — the human classifier is
@@ -129,8 +129,8 @@ pub struct DayPayload {
     /// `"YYYY-MM-DD"`.
     pub iso: String,
     pub projects: Vec<ProjectPayload>,
-    /// `[start_hour, end_hour_exclusive]`, adaptive + 1h pad, clamped [0,24],
-    /// fallback [6,23].
+    /// `[start_hour, end_hour_exclusive]`, adaptive + 1h pad, clamped `[0,24]`,
+    /// fallback `[6,23]`.
     pub hour_range: [i64; 2],
     /// Present + `true` only on an empty day (absent on a non-empty day).
     ///
@@ -591,7 +591,7 @@ fn session_display_id(key: &LifeKey) -> String {
 const MISC_LABEL: &str = "misc";
 
 /// Resolve a cwd to a project alias:
-/// 1. explicit `project_names` entry (name → [paths]) containing this cwd → that name
+/// 1. explicit `project_names` entry (name → `[paths]`) containing this cwd → that name
 /// 2. cwd inside a git repo → basename of the repo root
 /// 3. otherwise → [`MISC_LABEL`]
 ///

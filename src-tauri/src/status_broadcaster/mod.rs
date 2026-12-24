@@ -1,6 +1,6 @@
 //! Status broadcaster — Milestone 3's central node (WP4).
 //!
-//! WP3 delivers a stream of parsed [`HookEvent`](crate::hook_socket::HookEvent)s on
+//! WP3 delivers a stream of parsed [`HookEvent`]s on
 //! an `mpsc::Receiver` held in `HookSocketState`. This module is the transform on
 //! top of that stream: it **normalizes** each event to a [`WorkspaceState`], **maps**
 //! the event's `cwd` to a known open workspace via the [`WorkspaceRegistry`], builds
@@ -47,7 +47,7 @@
 //! ## Serde shape
 //! [`WorkspaceStatusUpdate`] is **snake_case end-to-end** — NO `rename_all`, no field
 //! rename — so WP6's TS type can mirror the field names verbatim with no camelCase
-//! drift. The contract is pinned by [`tests::dto_serde_shape_is_snake_case`], folding
+//! drift. The contract is pinned by `tests::dto_serde_shape_is_snake_case`, folding
 //! in `SURFACE-2026-06-21-IPC-DTO-FIELD-CASE-TESTS-MISS-SERDE-SHAPE`.
 //!
 //! The `commands` submodule (the receiver-drain thread + the Tauri `app.emit`

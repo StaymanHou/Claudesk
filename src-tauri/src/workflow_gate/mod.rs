@@ -25,7 +25,7 @@
 //!    consumption seam (`src/state/workflowGate.ts`) plus its OFF-invariant guard test
 //!    are what make it mechanical. This module's job is to be the single source of truth
 //!    that seam reads.
-//! 2. **Enabling writes NOTHING into `~/.claude/`.** [`workflow_set_features_enabled`]
+//! 2. **Enabling writes NOTHING into `~/.claude/`.** [`commands::workflow_set_features_enabled`]
 //!    touches Claudesk's own `settings.json` and nothing else. The operator's skills are
 //!    live symlinks into the companion repo, so an install-on-enable step could clobber
 //!    the source. "Enable the UI" and "install the substrate" are strictly separate acts

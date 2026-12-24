@@ -314,7 +314,7 @@ fn supervisor_enabled_default() -> bool {
 /// Per-variant `rename` is deliberate over `rename_all`: it puts each wire value on the
 /// line you read when adding a 5th variant, so a new mode cannot inherit a derived shape
 /// that happens to be wrong. Pinned by
-/// [`tests::drive_mode_serializes_to_these_literal_strings`], which asserts the literal
+/// `tests::drive_mode_serializes_to_these_literal_strings`, which asserts the literal
 /// strings transcribed from `transitions.md` — **not** a round-trip through this
 /// serializer, which would prove symmetry rather than correctness.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -673,7 +673,7 @@ pub fn set_default_model(
 ///
 /// ⚠️ Unlike the model override, the value is **typed** ([`DriveMode`]), so an
 /// unrecognized on-disk string fails the read rather than reaching the caller — see
-/// [`tests::an_unknown_drive_mode_string_fails_the_whole_project_list`] for that blast
+/// `tests::an_unknown_drive_mode_string_fails_the_whole_project_list` for that blast
 /// radius. The spawn-side caller degrades a read error to `None` for exactly this reason.
 ///
 /// ⚠️ **The `#[allow(dead_code)]` this fn carried was REMOVED at M12 WP4c Phase 2** — and it

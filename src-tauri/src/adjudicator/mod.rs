@@ -36,8 +36,8 @@ pub enum AdjudicateError {
     Failed { code: Option<i32>, stderr: String },
     /// The spawn itself failed for some other reason (pipe, permissions, …).
     Spawn(String),
-    /// It succeeded but wrote more than [`crate::subprocess::CAPTURED_PIPE_MAX`] bytes to stdout. ⚠️ An error, never a
-    /// truncated `Ok`: a verdict written after the cap would otherwise vanish from an answer
+    /// It succeeded but wrote more than [`crate::subprocess::CAPTURED_PIPE_MAX`] bytes to
+    /// stdout. ⚠️ An error, never a truncated `Ok`: a verdict written after the cap would otherwise vanish from an answer
     /// that looks complete.
     OutputTooLarge(usize),
 }

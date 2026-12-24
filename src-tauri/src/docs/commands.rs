@@ -13,7 +13,7 @@
 //!
 //! ⚠️ **Scope of the tests below:** they exercise the path-confinement half
 //! ([`read_file_core`]) directly, since constructing an `AppHandle` needs a Tauri runtime.
-//! The root-*authentication* half ([`validate_frontend_root`]) is therefore asserted by
+//! The root-*authentication* half ([`crate::editor_fs::commands::validate_frontend_root`]) is therefore asserted by
 //! this comment rather than pinned by a unit test — it is covered live at verify-self,
 //! and it is now literally the same function the six editor-fs commands exercise in
 //! production. Stated explicitly so the claim is not mistaken for a tested one.
@@ -26,7 +26,7 @@
 //! implementation. Re-implementing it here would be a second security boundary to keep in
 //! sync, which is how such guards drift.
 //!
-//! That principle now covers **both** halves: [`validate_frontend_root`] is imported from
+//! That principle now covers **both** halves: `validate_frontend_root` is imported from
 //! [`crate::editor_fs::commands`] rather than copied. It was a verbatim duplicate until the
 //! 2026-08-18 paydown sweep narrowed the original to `pub(crate)`.
 

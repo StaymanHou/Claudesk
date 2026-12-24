@@ -158,7 +158,8 @@ pub fn short_host(host: &str) -> &str {
     h.split('.').next().unwrap_or(h)
 }
 
-/// `~/work/proj/` → `proj`: the project as its picker row names it (the path's last segment).
+/// `~/work/proj/` → `proj`: the remote path's last segment. ⚠️ Not read from the picker row, which
+/// shows the stored `display_name`; the two are derived separately and agree today.
 pub fn project_label(path: &str) -> &str {
     let p = path.trim_end_matches('/');
     p.rsplit('/')

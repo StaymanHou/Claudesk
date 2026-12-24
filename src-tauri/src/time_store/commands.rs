@@ -101,7 +101,7 @@ impl TimeStore {
     }
 
     /// Persist a **Claudesk-native** signal row **iff `gate_on`** — the WP2.5 sibling
-    /// of [`write_gated`], sharing the SAME connection + gate discipline. When the
+    /// of [`Self::write_gated`], sharing the SAME connection + gate discipline. When the
     /// toggle is OFF this is a zero-IO no-op (no lock, no INSERT), matching the
     /// CC-hook path. When ON it maps the signal + attribution to a [`TimeRow`] with
     /// `source = "claudesk-native"` and INSERTs it. An INSERT error is surfaced
@@ -139,13 +139,13 @@ impl TimeStore {
 
     /// Startup reconciliation (M9 WP6.5 Phase 4): close out sessions left **dangling** by a
     /// prior crash / power-loss / force-quit / ⌘Q that never wrote a session-end marker.
-    /// Reads every row, computes the dangling set ([`reclassify::dangling_sessions`] — no
+    /// Reads every row, computes the dangling set ([`crate::reclassify::dangling_sessions`] — no
     /// authoritative marker + last event older than `cap_ms` before `now_ms`), and writes a
     /// `WorkspaceClose` marker **at each dangling session's last-seen ts** (NOT `now`).
     ///
     /// **Idempotent:** after the first run each closed session HAS a `WorkspaceClose` marker,
     /// so `authoritative_end` is `Some` and it is no longer dangling — a second run writes
-    /// nothing. Read-time capping ([`resolve_session_end`]) already bounds the render; this
+    /// nothing. Read-time capping ([`crate::reclassify::resolve_session_end`]) already bounds the render; this
     /// makes the row STREAM honest so the data matches the display. Returns the count closed.
     /// All under one lock (read + writes atomic w.r.t. the drain thread). Errors surfaced.
     pub fn reconcile_dangling(&self, now_ms: i64, cap_ms: i64) -> Result<usize, String> {
@@ -215,7 +215,7 @@ pub fn open_and_bootstrap(app: &AppHandle) -> Result<TimeStore, String> {
 ///
 /// **WP5 (2026-07-08)** wired the body to the persisted universal-vs-workflow-coupled
 /// feature flag in `AppSettings` (`settings.json`, bundle-identity-isolated). Reads
-/// [`read_time_tracking_enabled`], which **defaults `false`** — so a fresh install ships
+/// [`crate::config_store::settings::read_time_tracking_enabled`], which **defaults `false`** — so a fresh install ships
 /// with the write path built but dormant (the WP3 fan-out drain still runs
 /// `write_gated(event, tracking_enabled(app))`, a zero-IO no-op while this is off). Kept
 /// as a single function so the gate is one body, not a call-site sweep.
@@ -287,8 +287,8 @@ pub fn time_set_tracking_enabled(app: AppHandle, enabled: bool) -> Result<(), St
     Ok(())
 }
 
-/// Managed-state holder for the live [`TimeStore`], so [`write_gated`](TimeStore::
-/// write_gated) reaches the connection from the drain thread via `app.try_state`.
+/// Managed-state holder for the live [`TimeStore`], so
+/// [`TimeStore::write_gated`] reaches the connection from the drain thread via `app.try_state`.
 pub type SharedTimeStore = TimeStore;
 
 /// Managed-state holder for the **active-context** signal (M9 WP2.5): which workspace

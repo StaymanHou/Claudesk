@@ -1,7 +1,7 @@
 //! Tauri command wrappers over the pure [`super`] store functions.
 //!
 //! These are thin: resolve the real app-data dir from the `AppHandle`, ensure it
-//! exists, delegate to the pure store function, and map [`ConfigError`] to a
+//! exists, delegate to the pure store function, and map [`super::ConfigError`] to a
 //! `String` so it can cross the IPC boundary (Tauri requires command errors to
 //! be `Serialize`). All persistence logic and ordering live in [`super`]; these
 //! wrappers add only the runtime-dependent path resolution and the wall clock.
@@ -612,8 +612,8 @@ pub fn project_set_agent(app: AppHandle, path: String, agent: String) -> Result<
 /// ⚠️ **A CHANGE clears the row's unclean-exit flag** (through `session_state`'s `key_for`, the
 /// F-b A.11 profile rule). The flag records that the PREVIOUS agent's session died; left set, it
 /// would drive the new agent's first resume against a conversation store that agent does not
-/// own. Setting the same agent again leaves the flag alone. A previously UNKNOWN stored value
-/// counts as a change.
+/// own. Setting the same agent again leaves the flag alone. A stored UNKNOWN value reads as Claude
+/// Code (M19 WP4), so switching such a row to Claude Code is NOT a change and keeps the flag.
 pub(crate) fn apply_project_agent(data_dir: &Path, path: &str, agent: &str) -> Result<(), String> {
     let next = crate::agent::Agent::from_wire(agent)
         .ok_or_else(|| super::ConfigError::UnknownAgent(agent.to_string()).to_string())?;

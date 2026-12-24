@@ -140,8 +140,8 @@ fn deploy_file(src: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `chmod +x` the deployed script. NOTE: the registered `command` runs `/usr/bin/perl
-/// <script>` (see `hook_command`), so the +x bit isn't exercised for invocation today — it's
+/// `chmod +x` the deployed script. NOTE: the registered `command` runs
+/// `/usr/bin/perl <script>` (see `hook_command`), so the +x bit isn't exercised for invocation today — it's
 /// defensive future-proofing in case the command form ever invokes the script path directly.
 #[cfg(unix)]
 fn set_executable(path: &Path) -> Result<(), String> {

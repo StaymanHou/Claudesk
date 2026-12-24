@@ -142,7 +142,9 @@ tauri-plugin-window-state = "2.4.1"
 # M21 WP2 (companion link): the paired phone's pinned mutual-TLS listener (`companion_link/`,
 # design `workflow-system/product/arch/companion-link.md`). All but `rcgen` and `qrcodegen` are
 # already in the lock transitively (tauri-plugin-updater's reqwest pulls rustls with `ring`), so
-# promoting them adds no crate. `rustls`: TLS 1.3 only, the `ring` provider (operator decision A
+# promoting them adds no crate. `rustls`: the server speaks TLS 1.3 ONLY (`tls.rs` names the version);
+# the `tls12` feature is here for the test client that proves a TLS 1.2 phone is refused, and
+# enables nothing in the server. The `ring` provider (operator decision A
 # at WP1, arch §D: NOT aws-lc-rs, which would add a second crypto stack). `rcgen`: the P-256
 # self-signed certificate (ring backend; never `KeyPair::generate()`, which is P-384 in 0.14).
 # `security-framework`: the prod key store (login Keychain generic password). `subtle`:

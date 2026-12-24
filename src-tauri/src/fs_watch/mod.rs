@@ -3,7 +3,7 @@
 //! another editor, `git checkout`, or Claude Code itself writing a file).
 //!
 //! ## Split (mirrors `status_broadcaster` / `hook_socket`)
-//! - **This module ([`mod`])** = the pure, Tauri-free, IO-free logic: the [`FsChange`]
+//! - **This module (`mod`)** = the pure, Tauri-free, IO-free logic: the [`FsChange`]
 //!   DTO, the [`FsKind`] event-kind classification, the typed [`FsWatchError`], and the
 //!   pure [`paths_to_change`] transform (debounced raw paths + an ignore matcher →
 //!   `Option<FsChange>`). All of it unit-tests without a Tauri app or a real watcher.
@@ -16,7 +16,7 @@
 //! index) or for build/dep dirs (`node_modules/`, `target/`, …) — both would flood
 //! events and, for build dirs, risk the documented infinite-rerun footgun. M6 WP6
 //! **re-based** this exclusion from "the project's `.gitignore` honored" to the SAME
-//! heavy-dir predicate the walker/tree/finder now use ([`fs_index::is_heavy_dir_name`]):
+//! heavy-dir predicate the walker/tree/finder now use ([`crate::fs_index::is_heavy_dir_name`]):
 //! a path is ignored iff any ancestor component is a heavy-dir NAME (or `.git`).
 //! Watcher + tree therefore still agree — but on the *heavy* axis, not the *gitignored*
 //! axis. The behavior change: a gitignored-but-edited file (`.env`, `.session.md`,
@@ -108,7 +108,7 @@ pub struct FsChange {
 
 /// Whether an absolute changed `path` under `root` should be IGNORED (not emitted).
 /// `.git/` is hard-excluded; everything else is ignored iff any ancestor component is a
-/// heavy-dir NAME ([`fs_index::is_heavy_dir_name`] — `node_modules`, `target`, `dist`, …).
+/// heavy-dir NAME ([`crate::fs_index::is_heavy_dir_name`] — `node_modules`, `target`, `dist`, …).
 ///
 /// NAME-based only, by design (see module doc → "Hot-path heaviness"): pure + FS-free so
 /// it unit-tests trivially and costs O(components) per event with no `read_dir`. A
