@@ -49,6 +49,42 @@ async function openFolder(picked: string) {
   return { el, onOpen };
 }
 
+describe("Open Folder… before the list has loaded", () => {
+  // paydown-2026-12-24 WP5 — "listed?" is answered from the loaded list, so until the first load
+  // settles a listed folder would get the new-project sheet and its choices would be dropped.
+  const button = (el: ParentNode) =>
+    el.querySelector<HTMLButtonElement>('[data-testid="picker-open-folder"]')!;
+
+  async function mountHeld() {
+    let resolve!: (v: unknown) => void;
+    let reject!: (e: unknown) => void;
+    const list = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    const { el } = await mountPicker({
+      projects: list as unknown as unknown[],
+    });
+    return { el, resolve, reject };
+  }
+
+  it("is disabled until the list lands", async () => {
+    const { el, resolve } = await mountHeld();
+    expect(button(el).disabled).toBe(true);
+    resolve([]);
+    await settle();
+    expect(button(el).disabled).toBe(false);
+  });
+
+  it("is enabled after a FAILED load too", async () => {
+    const { el, reject } = await mountHeld();
+    expect(button(el).disabled).toBe(true);
+    reject(new Error("bad projects.json"));
+    await settle();
+    expect(button(el).disabled).toBe(false);
+  });
+});
+
 describe("Open Folder… on an already-listed folder", () => {
   it("adds through the wrapper with initial: null and opens with the row's agent", async () => {
     const { onOpen } = await openFolder(LISTED);

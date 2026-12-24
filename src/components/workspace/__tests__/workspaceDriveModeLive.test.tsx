@@ -58,6 +58,14 @@ async function choose(el: HTMLElement, mode: string) {
     '[data-testid="workspace-header-drivemode-select"]',
   );
   if (!select) throw new Error("the drive-mode editor did not open");
+  // The shared `DriveModeOptions`: unset first, then the four modes.
+  expect([...select.options].map((o) => [o.value, o.text])).toEqual([
+    ["", "None (skills will ask)"],
+    ["stepping", "stepping"],
+    ["orchestrated", "orchestrated"],
+    ["autopilot", "autopilot"],
+    ["fsd", "fsd"],
+  ]);
   await act(async () => {
     select.value = mode;
     select.dispatchEvent(new Event("change", { bubbles: true }));

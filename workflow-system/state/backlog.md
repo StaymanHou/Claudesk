@@ -302,3 +302,12 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Priority:** medium
 - **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
+## SURFACE-2026-12-24-TWO-TESTS-FAIL-UNDER-A-FULLY-PARALLEL-GATE
+- **Source:** feature:verify-auto (paydown-2026-12-24 WP5)
+- **Target level:** product:wbs
+- **Type:** tech-debt (test timing)
+- **Summary:** With lint, format, tsc, check:link, vitest and the Rust lane all started at once, one run failed `agy_hook_pl_output` → `print_first_and_the_alarm_bounds_a_stdin_that_never_closes` (stdout closed at 1014 ms, bound 800 ms) and `remoteRightPanelLive.test.tsx` → "⌘P opens the finder and ⌘⇧F opens search" (search panel not mounted yet after a fixed settle). Both passed 4/4 alone and in the two-lane gate.
+- **Context:** Neither file was touched by WP5. The Rust bound proves the script closes stdout before its alarm, so it can only grow while it stays below the alarm.
+- **Suggested action:** wait for the panel instead of a fixed settle in the vitest case; for the Rust case raise the bound toward the alarm's own limit, or run the static checks before vitest (36 s, what WP5 did).
+- **Priority:** low
+- **Status:** pending

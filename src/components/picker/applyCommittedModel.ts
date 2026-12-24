@@ -29,6 +29,7 @@
 
 import type { RecentProject } from "./ProjectPicker";
 import type { DriveMode } from "../../cc/driveMode";
+import type { AnnounceMap } from "../../state/predictAction";
 
 /**
  * Fold a just-committed model override back into the `recents` array.
@@ -111,14 +112,19 @@ export function applyCommittedAgent(
 }
 
 /**
- * M19 WP4 — the announce map without one row's entry (the agent switch's reset). The SAME map
- * back when the row had none, so React skips the re-render.
+ * The announce map after an agent or profile change on one row: its `continue` entry goes, any
+ * other entry stays.
+ *
+ * ⚠️ Only `continue`: the backend clears the row's unclean-exit flag in the same write, and nothing
+ * else. A `restore` entry comes from `.session.md`, which the change leaves in place; dropping it
+ * too made Claude → agy → Claude skip the next `/session-restore`. The SAME map back when there is
+ * nothing to drop, so React skips the re-render.
  */
-export function withoutAnnouncement<V>(
-  map: Record<string, V>,
+export function withoutContinue(
+  map: AnnounceMap,
   projectPath: string,
-): Record<string, V> {
-  if (!(projectPath in map)) return map;
+): AnnounceMap {
+  if (map[projectPath] !== "continue") return map;
   return Object.fromEntries(
     Object.entries(map).filter(([path]) => path !== projectPath),
   );

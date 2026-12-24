@@ -64,12 +64,7 @@ import {
   normalizeModelValue,
   modelValueChanged,
 } from "../../cc/modelOverride";
-import {
-  DRIVE_MODES,
-  DRIVE_MODE_UNSET_PLACEHOLDER,
-  cellLines,
-  driveModeChanged,
-} from "../../cc/driveMode";
+import { cellLines, driveModeChanged } from "../../cc/driveMode";
 import { useWorkflowFeaturesEnabled } from "../../state/useWorkflowFeaturesEnabled";
 import { isWorkflowApplicable } from "../../state/workflowApplicable";
 import { useHostSubstrate } from "../../state/useHostSubstrate";
@@ -83,10 +78,10 @@ import {
 import { setProjectAgent } from "../../state/agentIpc";
 import { agentLineFor, agentSwitchLosses, agentSwitchSpec } from "./agentLine";
 import { ConfirmModal } from "../workspace/editor/ConfirmModal";
+import { DriveModeOptions, ProfileOptions } from "../settingOptions";
 import { commitCellValue } from "./commitCellValue";
 import {
   profileLineText,
-  DEFAULT_PROFILE_LABEL,
   NEW_PROFILE_LABEL,
   NEW_PROFILE_OPTION,
 } from "./profileLine";
@@ -246,8 +241,12 @@ export function ProjectModelCell({
   );
 
   const [editingAgent, setEditingAgent] = useState(false);
-  // P2.verify-human.7 — a switch waiting on the operator's confirmation (it would lose something).
-  const [pendingSwitch, setPendingSwitch] = useState<Agent | null>(null);
+  // P2.verify-human.7 — a switch waiting on the operator's confirmation, with the losses that
+  // made it ask: the dialog shows exactly those, never a second computation.
+  const [pendingSwitch, setPendingSwitch] = useState<{
+    to: Agent;
+    losses: readonly string[];
+  } | null>(null);
   const [agentFailed, setAgentFailed] = useState(false);
   const agentRef = useRef<string | null>(agent);
   const agentSelectRef = useRef<HTMLSelectElement>(null);
@@ -440,7 +439,7 @@ export function ProjectModelCell({
                 commitAgent(to);
               } else {
                 setEditingAgent(false);
-                setPendingSwitch(to);
+                setPendingSwitch({ to, losses });
               }
             }}
             onBlur={() => setEditingAgent(false)}
@@ -488,17 +487,12 @@ export function ProjectModelCell({
             <ConfirmModal
               spec={agentSwitchSpec(
                 projectLabel,
-                pendingSwitch,
-                agentSwitchLosses({
-                  from: rowAgent,
-                  to: pendingSwitch,
-                  profile: profileValue,
-                  pendingResume,
-                }),
+                pendingSwitch.to,
+                pendingSwitch.losses,
               )}
               onChoose={(choice) => {
                 setPendingSwitch(null);
-                if (choice === "switch") commitAgent(pendingSwitch);
+                if (choice === "switch") commitAgent(pendingSwitch.to);
               }}
             />
           </div>,
@@ -534,12 +528,7 @@ export function ProjectModelCell({
             }
           }}
         >
-          <option value="">{DEFAULT_PROFILE_LABEL}</option>
-          {profiles.map((p) => (
-            <option key={p.name} value={p.name}>
-              {p.name}
-            </option>
-          ))}
+          <ProfileOptions names={profiles.map((p) => p.name)} />
           {/* The stored-but-unlisted value stays representable, or the select would silently
               show "default" for a row the backend will refuse. */}
           {missingProfile !== null && (
@@ -638,12 +627,7 @@ export function ProjectModelCell({
               }
             }}
           >
-            <option value="">{DRIVE_MODE_UNSET_PLACEHOLDER}</option>
-            {DRIVE_MODES.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
+            <DriveModeOptions />
           </select>
         ) : (
           <CellValueLine

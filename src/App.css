@@ -3227,6 +3227,7 @@ body,
   border: 1px solid #3c3c3c;
   border-radius: 6px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  outline: none;
 }
 .confirm-dialog-title {
   margin: 0 0 0.4rem;
@@ -5850,6 +5851,7 @@ body,
   border: 1px solid #3c3c3c;
   border-radius: 6px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  outline: none;
 }
 
 .new-project-sheet-title {

@@ -245,6 +245,23 @@ describe("the sheet's drive-mode line follows the gate (arm 4's CALLER half)", (
     expect(q("new-project-drive-mode")).not.toBeNull();
   });
 
+  it("the drive-mode and profile selects list the shared options, unset first", async () => {
+    await pickUnlisted({ gateOn: true });
+    const options = (id: string) =>
+      [...q<HTMLSelectElement>(id)!.options].map((o) => [o.value, o.text]);
+    expect(options("new-project-drive-mode")).toEqual([
+      ["", "None (skills will ask)"],
+      ["stepping", "stepping"],
+      ["orchestrated", "orchestrated"],
+      ["autopilot", "autopilot"],
+      ["fsd", "fsd"],
+    ]);
+    expect(options("new-project-profile")).toEqual([
+      ["", "default"],
+      ["work", "work"],
+    ]);
+  });
+
   it("a non-default profile removes the drive-mode line even with the gate ON", async () => {
     await pickUnlisted({ gateOn: true });
     expect(q("new-project-drive-mode")).not.toBeNull();

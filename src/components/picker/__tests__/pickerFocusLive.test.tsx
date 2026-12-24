@@ -3,6 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { mountLive, mountPicker, settle, teardownLive } from "./livePicker";
 import { PickerOverlay, restoreFocus } from "../PickerOverlay";
+import {
+  registerAppTargets,
+  registerWorkspaceTargets,
+  resetCompanionTargetsForTests,
+  type WorkspaceTargets,
+} from "../../../companion/companionTargets";
 
 // SURFACE-2026-11-18-PICKER-SEARCH-BOX-NOT-AUTOFOCUSED — the filter takes focus the moment a
 // picker appears (both surfaces mount `ProjectPicker` fresh per appearance), and the "+"
@@ -137,34 +143,31 @@ describe("restoreFocus", () => {
   });
 
   it("a stale target (detached, or inside [inert]) hands focus to the center-stage CC pane", () => {
-    // paydown-2026-11-27 WP5, operator decision A: never strand focus on <body>.
-    const visible = document.createElement("div");
-    visible.className = "workspace";
-    visible.dataset.visible = "true";
-    visible.innerHTML =
-      '<div data-testid="term-pane"><textarea class="xterm-helper-textarea"></textarea></div>' +
-      '<div data-testid="xterm-pane"><textarea class="xterm-helper-textarea"></textarea></div>';
+    // paydown-2026-11-27 WP5, operator decision A: never strand focus on <body>. The handle is the
+    // center-stage workspace's own; the real pane behind it is `pickerFocusRealPane.test.tsx`.
+    const focused: string[] = [];
+    for (const id of ["ws-bg", "ws-center"])
+      registerWorkspaceTargets(id, {
+        focusTerminal: () => focused.push(id),
+      } as unknown as WorkspaceTargets);
+    registerAppTargets({
+      promote: () => {},
+      openPicker: () => false,
+      centerStage: () => "ws-center",
+    });
     const background = document.createElement("div");
-    background.className = "workspace";
-    background.dataset.visible = "false";
     background.setAttribute("inert", "");
-    background.innerHTML =
-      '<div data-testid="xterm-pane"><textarea class="xterm-helper-textarea"></textarea></div>';
-    document.body.append(visible, background);
-    const ccPane = visible.querySelector<HTMLTextAreaElement>(
-      '[data-testid="xterm-pane"] textarea',
-    )!;
+    background.innerHTML = "<textarea></textarea>";
+    document.body.append(background);
     try {
-      // Closed workspace: the target is detached.
       restoreFocus(document.createElement("textarea"));
-      expect(document.activeElement).toBe(ccPane);
-      ccPane.blur();
-      // Background workspace: the target is inside [inert]. Never the right-panel terminal.
+      expect(focused).toEqual(["ws-center"]);
       restoreFocus(background.querySelector("textarea"));
-      expect(document.activeElement).toBe(ccPane);
+      expect(focused).toEqual(["ws-center", "ws-center"]);
+      expect(background.contains(document.activeElement)).toBe(false);
     } finally {
-      visible.remove();
       background.remove();
+      resetCompanionTargetsForTests();
     }
   });
 });

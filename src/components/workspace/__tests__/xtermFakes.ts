@@ -71,12 +71,23 @@ export class FakeTerminal {
     },
   };
   loadAddon() {}
-  open() {}
-  focus() {}
+  /** xterm's own focus target: a helper textarea it puts in the host. */
+  private helper: HTMLTextAreaElement | null = null;
+  open(host?: HTMLElement) {
+    if (!host) return;
+    this.helper = document.createElement("textarea");
+    this.helper.className = "xterm-helper-textarea";
+    host.appendChild(this.helper);
+  }
+  focus() {
+    this.helper?.focus();
+  }
   write(data: unknown) {
     this.rec.writes.push(data);
   }
-  dispose() {}
+  dispose() {
+    this.helper?.remove();
+  }
   scrollToLine() {}
   registerMarker() {
     return undefined;

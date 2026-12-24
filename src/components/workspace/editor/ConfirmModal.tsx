@@ -11,6 +11,7 @@
 // the same escValue rule, so a conflict can't be dismissed by clicking away.
 
 import { useEffect, useRef } from "react";
+import { trapTab } from "../../focusTrap";
 import type { ConfirmSpec } from "./confirmDialog";
 
 interface ConfirmModalProps<V extends string> {
@@ -45,9 +46,13 @@ export function ConfirmModal<V extends string>({
       className="confirm-dialog-backdrop"
       data-testid="confirm-dialog"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) dismiss();
+        if (e.target !== e.currentTarget) return;
+        // Focus stays in the dialog when the backdrop does not dismiss (`focusTrap.ts`).
+        e.preventDefault();
+        dismiss();
       }}
       onKeyDown={(e) => {
+        trapTab(e, e.currentTarget);
         if (e.key === "Escape") {
           e.preventDefault();
           dismiss();
@@ -58,6 +63,7 @@ export function ConfirmModal<V extends string>({
         className="confirm-dialog"
         role="alertdialog"
         aria-label={spec.title}
+        tabIndex={-1}
       >
         <p className="confirm-dialog-title">{spec.title}</p>
         <p className="confirm-dialog-message">{spec.message}</p>

@@ -80,7 +80,7 @@ import {
 } from "./applyDriveMode";
 import { useDriveModeApply } from "./useDriveModeApply";
 import { DriveModeConfirm } from "./DriveModeConfirm";
-import { DRIVE_MODES, DRIVE_MODE_UNSET_PLACEHOLDER } from "../../cc/driveMode";
+import { DriveModeOptions } from "../settingOptions";
 import {
   getProjectDefaultDriveMode,
   getSessionDriveMode,
@@ -1169,7 +1169,7 @@ export function Workspace({
                override's "do NOT validate" rule must NOT be generalized to it: the four modes are
                a CLOSED set, and one bad string fails serde on read and takes the WHOLE project
                list down (not just this row). See `cc/driveMode.ts`'s blast-radius table.
-               ⚠️ Options come from `DRIVE_MODES` — no second vocabulary. */
+               ⚠️ Options come from the shared `DriveModeOptions` — no second vocabulary. */
             <select
               ref={driveModeSelectRef}
               className="workspace-header-drivemode-select"
@@ -1192,12 +1192,7 @@ export function Workspace({
                 }
               }}
             >
-              <option value="">{DRIVE_MODE_UNSET_PLACEHOLDER}</option>
-              {DRIVE_MODES.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
+              <DriveModeOptions />
             </select>
           ) : (
             /* ⚠️ ITS OWN HIT REGION. The header now carries several adjacent clickable

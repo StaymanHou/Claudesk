@@ -28,8 +28,13 @@ let listed: (typeof neo)[] = [];
 
 const settle = () => settleFor(25);
 
-function mount(rowProfile: string | null, onOpen = vi.fn()) {
+function mount(
+  rowProfile: string | null,
+  onOpen = vi.fn(),
+  announce?: () => unknown,
+) {
   return mountPicker({
+    announce,
     projects: [
       {
         project_path: ROW,
@@ -136,6 +141,33 @@ describe("ProjectPicker × profiles — live (F-b Phase 4)", () => {
       { cmd: "set_project_profile", args: { path: ROW, profile: "neo" } },
     ]);
     expect(profileLine(el)?.textContent).toBe("Profile: neo");
+  });
+
+  it("a profile change retires the row's ↻ continue (the backend cleared its flag)", async () => {
+    // paydown-2026-12-24 WP5 — the agent switch's rule. The re-read never answers here, so what
+    // is asserted is the immediate drop.
+    listed = [neo];
+    let reads = 0;
+    const { el } = await mount(null, vi.fn(), () =>
+      reads++ === 0 ? { [ROW]: "continue" } : new Promise(() => {}),
+    );
+    const label = () =>
+      el.querySelector('[data-testid="picker-recent-announce"]');
+    expect(label()).not.toBeNull();
+    await act(async () => {
+      (profileLine(el) as HTMLElement).click();
+    });
+    await act(async () =>
+      setNativeValue(
+        el.querySelector<HTMLSelectElement>(
+          '[data-testid="project-profile-select"]',
+        )!,
+        "neo",
+      ),
+    );
+    await settle();
+    expect(label()).toBeNull();
+    expect(reads).toBe(2);
   });
 
   it("F-b Phase 5 — a profile created from the row's New profile… is committed to it and the row OPENS under it", async () => {

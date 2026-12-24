@@ -96,8 +96,8 @@ export async function setGate(on: boolean): Promise<void> {
 export interface PickerFixture {
   /** What `list_projects` returns (backend order). */
   projects: unknown[];
-  /** What `picker_announce_actions` returns. */
-  announce?: Record<string, string>;
+  /** What `picker_announce_actions` returns; a function is re-read on every call. */
+  announce?: Record<string, string> | (() => unknown);
   /** What `profiles_list` returns; a function is re-read on every call. */
   profiles?: unknown[] | (() => unknown[]);
   /** Any other command. */
@@ -120,7 +120,9 @@ export async function mountPicker(f: PickerFixture) {
         case "list_projects":
           return f.projects;
         case "picker_announce_actions":
-          return f.announce ?? {};
+          return typeof f.announce === "function"
+            ? f.announce()
+            : (f.announce ?? {});
         case "profiles_list":
           return typeof f.profiles === "function"
             ? f.profiles()

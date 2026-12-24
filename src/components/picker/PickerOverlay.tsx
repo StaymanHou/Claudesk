@@ -10,7 +10,11 @@
 // First-open (no workspace yet) does NOT use this overlay — App renders the picker
 // full-screen in that case. This component is only the RE-ENTRY path at N>=1.
 
-import { registerPickerCancel } from "../../companion/companionTargets";
+import {
+  appTargets,
+  registerPickerCancel,
+  workspaceTargetsFor,
+} from "../../companion/companionTargets";
 import { useCallback, useEffect, useState } from "react";
 import { ProjectPicker } from "./ProjectPicker";
 
@@ -32,8 +36,8 @@ interface PickerOverlayProps {
  * inside an inert subtree is a no-op in WKWebView, so the restore used to strand focus on
  * <body> and the new center-stage pane took no keys until clicked (measured live,
  * paydown-2026-11-27 WP5). A stale target (inside `[inert]`, or detached because its workspace
- * closed) therefore hands focus to the CENTER-STAGE workspace's CC pane instead, the same pane a
- * plain center-stage switch focuses. The inert check is explicit, not left to the browser, so it
+ * closed) therefore hands focus to the CENTER-STAGE workspace's CC pane instead, through the handle
+ * that workspace registered (`focusTerminal`, the call a plain center-stage switch makes). The inert check is explicit, not left to the browser, so it
  * also holds where `inert` is not enforced (jsdom).
  */
 export function restoreFocus(el: Element | null): void {
@@ -42,11 +46,8 @@ export function restoreFocus(el: Element | null): void {
     el.focus();
     return;
   }
-  document
-    .querySelector<HTMLElement>(
-      '.workspace[data-visible="true"] [data-testid="xterm-pane"] .xterm-helper-textarea',
-    )
-    ?.focus();
+  const centerId = appTargets()?.centerStage() ?? null;
+  if (centerId !== null) workspaceTargetsFor(centerId)?.focusTerminal();
 }
 
 export function PickerOverlay({

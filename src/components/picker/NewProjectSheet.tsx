@@ -10,18 +10,19 @@
 //
 // Keys: initial focus is on Open, so Enter opens on the defaults; Enter in the model field
 // submits too (implicit form submission); Esc and a backdrop click cancel. Every pointer and key
-// event stops here: a picker row or the overlay's own document-level Esc must never see them.
+// event stops here, and Tab cycles inside the sheet (`focusTrap.ts`): a picker row or the overlay's own document-level Esc must never see them.
 //
 // ⚠️ PORTALED to <body> inside a fixed `.picker-dialog-layer` (the `ConfirmModal`-in-a-row
 // precedent): rendered in place it would sit inside the picker's scroller.
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { DRIVE_MODES, DRIVE_MODE_UNSET_PLACEHOLDER } from "../../cc/driveMode";
 import type { DriveMode } from "../../cc/driveMode";
 import { MODEL_UNSET_PLACEHOLDER } from "../../cc/modelOverride";
 import { readAgent, toStored } from "../../state/agentCaps";
+import { trapTab } from "../focusTrap";
 import { NO_TEXT_ASSIST } from "../noTextAssist";
+import { DriveModeOptions, ProfileOptions } from "../settingOptions";
 import type { InitialSettings } from "./addProjectIpc";
 import {
   applySheetChange,
@@ -32,7 +33,6 @@ import {
   type SheetDraft,
   type SheetLineKind,
 } from "./newProjectSheetLines";
-import { DEFAULT_PROFILE_LABEL } from "./profileLine";
 import { MODEL_HINTS_ID } from "./ProjectModelCell";
 
 export interface NewProjectSheetProps {
@@ -60,6 +60,7 @@ export function NewProjectSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const openRef = useRef<HTMLButtonElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
     openRef.current?.focus();
   }, []);
@@ -71,6 +72,9 @@ export function NewProjectSheet({
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
+    // `busy` disables Open; a focused button that gets disabled would drop focus to <body>,
+    // outside the dialog.
+    if (document.activeElement === openRef.current) formRef.current?.focus();
     setBusy(true);
     setError(null);
     const failed = await onSubmit(sheetToInitial(draft, lines));
@@ -114,12 +118,7 @@ export function NewProjectSheet({
                 })
               }
             >
-              <option value="">{DEFAULT_PROFILE_LABEL}</option>
-              {lines.profileNames.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
+              <ProfileOptions names={lines.profileNames} />
             </select>
           </label>
         );
@@ -154,12 +153,7 @@ export function NewProjectSheet({
                 })
               }
             >
-              <option value="">{DRIVE_MODE_UNSET_PLACEHOLDER}</option>
-              {DRIVE_MODES.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
+              <DriveModeOptions />
             </select>
           </label>
         );
@@ -173,11 +167,15 @@ export function NewProjectSheet({
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => {
         e.stopPropagation();
-        if (e.target === e.currentTarget && !busy) onCancel();
+        if (e.target !== e.currentTarget) return;
+        // Focus stays in the sheet while a busy backdrop does nothing (`focusTrap.ts`).
+        e.preventDefault();
+        if (!busy) onCancel();
       }}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
+        trapTab(e, e.currentTarget);
         if (e.key === "Escape") {
           e.preventDefault();
           if (!busy) onCancel();
@@ -185,6 +183,8 @@ export function NewProjectSheet({
       }}
     >
       <form
+        ref={formRef}
+        tabIndex={-1}
         className="new-project-sheet"
         data-testid="new-project-sheet"
         role="dialog"

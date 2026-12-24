@@ -27,7 +27,7 @@ async function mount(
   opts: {
     availability?: Record<string, boolean>;
     openProjectPaths?: string[];
-    announce?: Record<string, string>;
+    announce?: Record<string, string> | (() => unknown);
   } = {},
 ) {
   const onOpen = vi.fn();
@@ -142,9 +142,14 @@ describe("the picker's agent line (M19 WP4 Phase 2)", () => {
     );
   });
 
-  it("a switch drops the row's announcement (the backend cleared its flag)", async () => {
+  it("a switch drops the row's ↻ continue at once (the backend cleared its flag)", async () => {
+    // The re-read never answers, so what is asserted is the immediate drop alone.
+    let reads = 0;
     const { el } = await mount({
-      announce: { [ONE]: "continue", [TWO]: "continue" },
+      announce: () =>
+        reads++ === 0
+          ? { [ONE]: "continue", [TWO]: "continue" }
+          : new Promise(() => {}),
     });
     const label = (name: string) =>
       q(pickerRow(el, name), "picker-recent-announce");
@@ -157,6 +162,79 @@ describe("the picker's agent line (M19 WP4 Phase 2)", () => {
     expect(label("one")).toBeNull();
     // Only THAT row: another row's announcement stays.
     expect(label("two")).not.toBeNull();
+  });
+
+  it("a restore row switched to agy and back still opens with /session-restore", async () => {
+    // paydown-2026-12-24 WP5: `.session.md` survives an agent switch; only the unclean flag is
+    // cleared. The re-read fails here, so the kept entry is what must carry the restore.
+    let reads = 0;
+    const { el, onOpen } = await mount({
+      announce: () => {
+        if (reads++ > 0) throw new Error("announce unavailable");
+        return { [ONE]: "restore" };
+      },
+    });
+    for (const agent of [AGENT_AGY, AGENT_CLAUDE]) {
+      const select = await openSelect(el, "one");
+      await act(async () => setNativeValue(select, agent));
+      await settle();
+    }
+    expect(calls.filter((c) => c.cmd === "project_set_agent")).toHaveLength(2);
+    expect(
+      q(pickerRow(el, "one"), "picker-recent-announce")?.textContent,
+    ).toContain("/session-restore");
+    await act(async () =>
+      pickerRow(el, "one")
+        .querySelector<HTMLElement>("button.picker-recent")!
+        .click(),
+    );
+    await settle();
+    expect(onOpen).toHaveBeenCalledWith(
+      ONE,
+      { kind: "inject", command: "/session-restore" },
+      "fire",
+      AGENT_CLAUDE,
+    );
+  });
+
+  it("a switch re-reads the announcements: a restore the flag was hiding appears", async () => {
+    // The unclean flag beats `.session.md`, so a ↻ continue row can have a pointer underneath.
+    let now: Record<string, string> = { [ONE]: "continue", [TWO]: "restore" };
+    const { el } = await mount({ announce: () => now });
+    now = { [ONE]: "restore", [TWO]: "restore" };
+    for (const agent of [AGENT_AGY, AGENT_CLAUDE]) {
+      const select = await openSelect(el, "one");
+      await act(async () => setNativeValue(select, agent));
+      await settle();
+      if (agent === AGENT_AGY) await choose(el, "switch");
+    }
+    for (const name of ["one", "two"])
+      expect(
+        q(pickerRow(el, name), "picker-recent-announce")?.textContent,
+      ).toContain("/session-restore");
+  });
+
+  it("only the NEWEST re-read applies: a slow older one cannot put a retired label back", async () => {
+    const pending: ((v: unknown) => void)[] = [];
+    let reads = 0;
+    const { el } = await mount({
+      announce: () =>
+        reads++ === 0 ? {} : new Promise((resolve) => pending.push(resolve)),
+    });
+    for (const agent of [AGENT_AGY, AGENT_CLAUDE]) {
+      const select = await openSelect(el, "one");
+      await act(async () => setNativeValue(select, agent));
+      await settle();
+    }
+    // The switch to agy tells the picker twice (agent, then the profile reset), the way back once.
+    expect(pending).toHaveLength(3);
+    const label = () => q(pickerRow(el, "one"), "picker-recent-announce");
+    pending[2]({ [ONE]: "restore" });
+    await settle();
+    expect(label()?.textContent).toContain("/session-restore");
+    pending[0]({ [ONE]: "continue" });
+    await settle();
+    expect(label()?.textContent).toContain("/session-restore");
   });
 
   it("without agy no Claude Code row has a line, and the agy row's line is read-only", async () => {

@@ -32,7 +32,7 @@ import {
 import {
   applyCommittedAgent,
   applyCommittedDriveMode,
-  withoutAnnouncement,
+  withoutContinue,
   applyCommittedProfile,
   applyCommittedModel,
 } from "./applyCommittedModel";
@@ -231,8 +231,8 @@ export function ProjectPicker({
   );
   // M17 WP2 — whether the "Add remote project…" form is showing.
   const [addingRemote, setAddingRemote] = useState(false);
-  // M12 WP3 — the batched auto-resume announcement. ONE call per picker open (never a
-  // per-row probe: M11.5 WP1's review found the model cell issuing an IPC read per row for
+  // M12 WP3 — the batched auto-resume announcement. ONE call for the whole
+  // list, at open and after an agent or profile change (never a per-row probe: M11.5 WP1's review found the model cell issuing an IPC read per row for
   // a value already on the wire, and this is the same surface). `{}` until it resolves.
   //
   // ⚠️ NOT `{}` forever when the gate is off — that claim predates the 2026-08-05 move to a
@@ -310,6 +310,39 @@ export function ProjectPicker({
   // they were not duplicated. The shared discipline they hand-copied three times now
   // lives once in components/settings/useSettingControl.ts.
 
+  // The one announce read: at mount, and again after an agent or profile change. Only the NEWEST
+  // read applies, so a slow older one cannot put a retired label back. A failed read keeps the map
+  // as it is and is logged, never toasted: a missing announcement only costs a click.
+  const announceRead = useRef(0);
+  const readAnnouncements = useCallback(async () => {
+    const mine = ++announceRead.current;
+    try {
+      const announced = await invoke<AnnounceMap>("picker_announce_actions");
+      if (mine === announceRead.current) setAnnounceMap(announced);
+    } catch (e) {
+      console.warn(
+        "picker_announce_actions failed; the announcements were not updated",
+        e,
+      );
+    }
+  }, []);
+
+  // A changed agent or profile clears the row's unclean-exit flag backend-side, so its
+  // `↻ continue` goes at once (operator, M19 WP4: "after switching, the ↻ continue state should
+  // just be reset and gone"). ⚠️ Then re-read: the flag BEATS `.session.md`, so a restore pointer
+  // may have been hidden under the entry just dropped, and dropping alone would skip that restore.
+  const retireContinue = useCallback(
+    (projectPath: string) => {
+      setAnnounceMap((m) => withoutContinue(m, projectPath));
+      void readAnnouncements();
+    },
+    [readAnnouncements],
+  );
+
+  // False until the first list load settles, either way. Open Folder… waits for it: "is this
+  // folder listed?" is answered from `recents`, which says no to everything until then.
+  const [listSettled, setListSettled] = useState(false);
+
   useEffect(() => {
     // Load recents on mount. First prune any project whose folder was deleted
     // between sessions (`prune_missing_projects` returns the dropped records), then
@@ -329,35 +362,25 @@ export function ProjectPicker({
         if (pruneMsg !== null) setToast({ kind: "info", message: pruneMsg });
         const projects = await invoke<RecentProject[]>("list_projects");
         if (!cancelled) setRecents(projects);
-        // M12 WP3 — ONE announce call per picker open, alongside the existing two. Read
+        // M12 WP3 — ONE announce call for the whole list, alongside the existing two. Read
         // AFTER the list so a slow stat never delays the rows appearing; a row simply gains
         // its announcement a moment later. Gate-checked server-side, so this returns `{}`
         // without statting anything when the workflow layer is off.
         //
-        // Its own try/catch: an announce failure must NOT take down the project list, which
-        // is the picker's actual job. A missing announcement degrades to "no prediction"
-        // (the safe direction — a missed auto-fire costs a click), so it is logged rather
-        // than toasted.
-        try {
-          const announced = await invoke<AnnounceMap>(
-            "picker_announce_actions",
-          );
-          if (!cancelled) setAnnounceMap(announced);
-        } catch (e) {
-          console.warn(
-            "picker_announce_actions failed; no rows will announce",
-            e,
-          );
-        }
+        // It never throws: an announce failure must NOT take down the project list, which is
+        // the picker's actual job.
+        if (!cancelled) void readAnnouncements();
       } catch (e) {
         if (!cancelled)
           setToast({ kind: "error", message: mapIpcError("load projects", e) });
+      } finally {
+        if (!cancelled) setListSettled(true);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [readAnnouncements]);
 
   /** M17 WP5 — attach to a live remote session (the reconnect door): stamp recency, open. */
   async function openReconnect(projectPath: string, agent: Agent) {
@@ -646,24 +669,20 @@ export function ProjectPicker({
   const handleProfileCommitted = useCallback(
     (projectPath: string, profile: string | null) => {
       setRecents((rs) => applyCommittedProfile(rs, projectPath, profile));
+      retireContinue(projectPath);
     },
-    [],
+    [retireContinue],
   );
 
   // Same contract, for the agent (M19 WP4). ⚠️ Load-bearing beyond the re-seed: the open path
   // reads `row.agent` from `recents`, so without this fold a switched row would still open with
   // its OLD agent until the next `list_projects`.
-  //
-  // ⚠️ And the row's announcement goes (operator, Phase 2 verify-human: "after switching, the
-  // ↻ continue state should just be reset and gone"). A changed agent clears the row's
-  // unclean-exit flag backend-side (`apply_project_agent`), but the announce map was read when
-  // the picker mounted, so the label would otherwise keep promising a resume that cannot happen.
   const handleAgentCommitted = useCallback(
     (projectPath: string, agent: string | null) => {
       setRecents((rs) => applyCommittedAgent(rs, projectPath, agent));
-      setAnnounceMap((m) => withoutAnnouncement(m, projectPath));
+      retireContinue(projectPath);
     },
-    [],
+    [retireContinue],
   );
 
   // Same contract, same purity requirement, for the drive mode (M12 WP4c).
@@ -987,6 +1006,7 @@ export function ProjectPicker({
         <button
           type="button"
           data-testid="picker-open-folder"
+          disabled={!listSettled}
           onClick={() => void handleOpenFolder()}
         >
           Open Folder…
