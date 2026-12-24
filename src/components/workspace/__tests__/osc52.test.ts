@@ -6,7 +6,6 @@ import {
   MAX_CLIPBOARD_BYTES,
   osc52Decode,
   osc52Handler,
-  osc52Text,
   registerOsc52,
 } from "../osc52";
 
@@ -20,31 +19,37 @@ function b64(s: string): string {
   return btoa(bin);
 }
 
-describe("osc52Text", () => {
+/** The text a payload would copy, or `null`. */
+const textOf = (data: string) => {
+  const w = osc52Decode(data);
+  return w?.kind === "text" ? w.text : null;
+};
+
+describe("osc52Decode: the text it copies", () => {
   it("decodes tmux's own copy form, an EMPTY Pc (`52;;<b64>`, measured)", () => {
-    expect(osc52Text(";UFJPQkUtVEVYVC0xMjM=")).toBe("PROBE-TEXT-123");
+    expect(textOf(";UFJPQkUtVEVYVC0xMjM=")).toBe("PROBE-TEXT-123");
   });
 
   it("decodes an app's `c` form, multi-byte UTF-8 and newlines intact", () => {
     const text = "héllo ✓ — 中文\nline2";
-    expect(osc52Text(`c;${b64(text)}`)).toBe(text);
+    expect(textOf(`c;${b64(text)}`)).toBe(text);
   });
 
   it("never treats a READ query as a write", () => {
-    expect(osc52Text("c;?")).toBeNull();
-    expect(osc52Text(";?")).toBeNull();
+    expect(textOf("c;?")).toBeNull();
+    expect(textOf(";?")).toBeNull();
   });
 
   it("ignores an empty Pd, a missing separator and malformed base64", () => {
-    expect(osc52Text("c;")).toBeNull();
-    expect(osc52Text("cAAAA")).toBeNull();
-    expect(osc52Text("c;@@not-base64@@")).toBeNull();
+    expect(textOf("c;")).toBeNull();
+    expect(textOf("cAAAA")).toBeNull();
+    expect(textOf("c;@@not-base64@@")).toBeNull();
   });
 
   it("accepts a copy at the cap and refuses one past it", () => {
     const atCap = "a".repeat(MAX_CLIPBOARD_BYTES);
-    expect(osc52Text(`c;${btoa(atCap)}`)?.length).toBe(MAX_CLIPBOARD_BYTES);
-    expect(osc52Text(`c;${btoa(atCap + "a")}`)).toBeNull();
+    expect(textOf(`c;${btoa(atCap)}`)?.length).toBe(MAX_CLIPBOARD_BYTES);
+    expect(textOf(`c;${btoa(atCap + "a")}`)).toBeNull();
   });
 });
 
@@ -84,7 +89,7 @@ describe("osc52Handler", () => {
 
   it("writes once per copy, and always reports the sequence as consumed", () => {
     const sink = vi.fn();
-    const handle = osc52Handler(sink);
+    const handle = osc52Handler(sink, vi.fn());
     expect(handle(`c;${b64("one")}`)).toBe(true);
     expect(handle("c;?")).toBe(true);
     expect(handle("c;@@bad@@")).toBe(true);
@@ -101,7 +106,11 @@ describe("osc52Handler", () => {
         },
       },
     };
-    registerOsc52(term, () => {});
+    registerOsc52(
+      term,
+      () => {},
+      () => {},
+    );
     expect(calls).toEqual([52]);
   });
 });

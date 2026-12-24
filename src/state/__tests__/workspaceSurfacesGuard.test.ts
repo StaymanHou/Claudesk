@@ -131,7 +131,7 @@ const SITES: Record<string, string> = {
   "finder/finderLaunch.ts":
     "helpers called only from pinned gate sites (App, RightPanelHost)",
   "state/supervisor/useSupervisor.ts":
-    "behind Workspace's `enabled: workflowFeaturesEnabled && surfaces.supervisor` (pin: Workspace)",
+    "behind Workspace's `enabled: workflowEnabled && surfaces.supervisor` (pin: Workspace)",
 };
 
 /** A gate pin: in `file`, the nearest `surfaces.<flag>` / `s.<flag>` before `token` is `flag`. */
@@ -359,7 +359,7 @@ describe("workspaceSurfacesGuard — the gate pins", () => {
 
   it("Workspace: the supervisor loop is enabled only when the kind has one (AND, beside the gate)", () => {
     expect(code("components/workspace/Workspace.tsx")).toContain(
-      "enabled: workflowFeaturesEnabled && surfaces.supervisor,",
+      "enabled: workflowEnabled && surfaces.supervisor,",
     );
   });
 

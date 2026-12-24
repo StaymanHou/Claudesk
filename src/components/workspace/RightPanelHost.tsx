@@ -401,7 +401,7 @@ export function RightPanelHost({
   useEffect(() => {
     // M17 WP6 — no local watcher runs for a remote workspace (`useWorkspaceStatus` skips
     // `workspace_watch_start`), and its tree/editor are absent, so there is nothing to refresh.
-    if (!workspaceSurfaces(projectPath, undefined).fsWatch) return;
+    if (!workspaceSurfaces(projectPath, workspaceAgent).fsWatch) return;
     let unlisten: (() => void) | undefined;
     let cancelled = false;
     // The `cancelled`-flag guard is the StrictMode async-listen lesson: the effect's
@@ -438,7 +438,7 @@ export function RightPanelHost({
       cancelled = true;
       unlisten?.();
     };
-  }, [workspaceId, projectPath]);
+  }, [workspaceId, projectPath, workspaceAgent]);
 
   // WP11 Part C — the user-adjustable file-tree rail width (drag handle below).
   // Seeded from localStorage (default 299, the Part-A CSS value); applied as an

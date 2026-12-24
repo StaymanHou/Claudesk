@@ -52,13 +52,7 @@ export function osc52Decode(data: string): Osc52Write | null {
   return { kind: "text", text: new TextDecoder("utf-8").decode(bytes) };
 }
 
-/** The text {@link osc52Decode} would copy, or `null` (refused or nothing to copy). */
-export function osc52Text(data: string): string | null {
-  const w = osc52Decode(data);
-  return w?.kind === "text" ? w.text : null;
-}
-
-/** Where a decoded copy goes. The default sends it to the Mac clipboard through Rust. */
+/** Where a decoded copy goes. */
 export type ClipboardSink = (text: string) => void;
 
 /** Told, in plain words, when a copy did NOT reach the clipboard (the workspace's error notice). */
@@ -76,16 +70,14 @@ export function copyFailedNotice(reason: string): string {
  * The Mac-clipboard sink: `clipboard_write` (→ `pbcopy`). A rejection is told to `onFailure`
  * (paydown-2026-11-27 WP8; it used to reach only `console.warn`, which nobody sees in this app).
  */
-export function macClipboardSink(onFailure?: CopyFailureSink): ClipboardSink {
+export function macClipboardSink(onFailure: CopyFailureSink): ClipboardSink {
   return (text) => {
     invoke("clipboard_write", { text }).catch((e: unknown) => {
       console.warn("[claudesk] OSC 52 copy failed:", e);
-      onFailure?.(copyFailedNotice(e instanceof Error ? e.message : String(e)));
+      onFailure(copyFailedNotice(e instanceof Error ? e.message : String(e)));
     });
   };
 }
-
-export const writeMacClipboard: ClipboardSink = macClipboardSink();
 
 /**
  * The OSC 52 handler for `term.parser.registerOscHandler(52, …)`. It always returns `true`
@@ -93,13 +85,13 @@ export const writeMacClipboard: ClipboardSink = macClipboardSink();
  * (too-large) copy is told to `onFailure`; a read query or a malformed payload is not.
  */
 export function osc52Handler(
-  sink: ClipboardSink = writeMacClipboard,
-  onFailure?: CopyFailureSink,
+  sink: ClipboardSink,
+  onFailure: CopyFailureSink,
 ): (data: string) => boolean {
   return (data) => {
     const w = osc52Decode(data);
     if (w?.kind === "text") sink(w.text);
-    else if (w?.kind === "too-large") onFailure?.(COPY_TOO_LARGE_NOTICE);
+    else if (w?.kind === "too-large") onFailure(COPY_TOO_LARGE_NOTICE);
     return true;
   };
 }
@@ -114,11 +106,15 @@ export interface Osc52Host {
   };
 }
 
-/** Register the write-only OSC 52 handler on `term`. Returns its disposable. */
+/**
+ * Register the write-only OSC 52 handler on `term`: a copy goes to the Mac clipboard, and one that
+ * does not get there is told to `onFailure` (REQUIRED: a silent failed copy pastes the previous
+ * clipboard as if it were this one). `sink` is a test's override. Returns the disposable.
+ */
 export function registerOsc52(
   term: Osc52Host,
-  sink: ClipboardSink = writeMacClipboard,
-  onFailure?: CopyFailureSink,
+  onFailure: CopyFailureSink,
+  sink: ClipboardSink = macClipboardSink(onFailure),
 ): { dispose(): void } {
   return term.parser.registerOscHandler(52, osc52Handler(sink, onFailure));
 }

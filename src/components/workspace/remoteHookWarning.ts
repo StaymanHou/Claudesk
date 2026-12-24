@@ -9,6 +9,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { isRemoteKey } from "../../state/workspaceSurfaces";
+import type { Toast, ToastSource } from "./workspaceToasts";
 
 /**
  * The plain-words install failure for the host of `projectPath`, or `null` when the install
@@ -50,12 +51,10 @@ export async function readRemoteOpenNotice(
 }
 
 /** One open-time notice, with its kind (see {@link readRemoteOpenToast}). */
-export interface OpenTimeNotice {
-  text: string;
-  kind: "error" | "info";
+export type OpenTimeNotice = Pick<Toast, "text" | "kind"> & {
   /** `"hook"` for the hook warning: a dismissed one stays dismissed (`workspaceToasts.ts`). */
-  source?: "hook";
-}
+  source?: Extract<ToastSource, "hook">;
+};
 
 /**
  * The remote workspace's open-time notices, in order: the open notice, then the hook warning,

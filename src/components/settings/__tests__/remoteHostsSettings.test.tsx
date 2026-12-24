@@ -49,7 +49,7 @@ describe("hostReadoutLines — the readout's words, as values", () => {
       stateDetail: "installed by hand; Claudesk doesn't manage it",
       head: "HEAD aaaaaaa",
       root: "/Users/me/repo",
-      drift: "Up to date with its origin.",
+      drift: "Up to date with the clone's origin.",
     });
   });
 
@@ -60,7 +60,9 @@ describe("hostReadoutLines — the readout's words, as values", () => {
         substrate: DEV,
         drift: { drift: "differs", head: A, remote: B },
       }).drift,
-    ).toBe("Behind its origin: this host is at aaaaaaa, origin at bbbbbbb.");
+    ).toBe(
+      "Behind the clone's origin: this host is at aaaaaaa, the origin at bbbbbbb.",
+    );
   });
 
   it("every no-verdict case says why", () => {
@@ -254,7 +256,9 @@ describe("the Remote hosts group, on the real panel", () => {
     expect(up.querySelector("code")?.textContent).toBe("HEAD aaaaaaa");
     expect(
       up.querySelector('[data-testid="remote-host-drift"]')?.textContent,
-    ).toBe("Behind its origin: this host is at aaaaaaa, origin at bbbbbbb.");
+    ).toBe(
+      "Behind the clone's origin: this host is at aaaaaaa, the origin at bbbbbbb.",
+    );
     const down = group!.querySelector(
       '[data-testid="remote-host-me@down-host"]',
     )!;
@@ -553,7 +557,7 @@ describe("Install on a remote host, from its entry", () => {
     expect(q(entry(panel), "remote-run-message")).toBeNull();
     expect(refreshCalls()).toEqual(["me@up-host", "me@up-host"]);
     expect(q(entry(panel), "remote-host-drift")?.textContent).toBe(
-      "Up to date with its origin.",
+      "Up to date with the clone's origin.",
     );
     expect(entry(panel).querySelector("code")?.textContent).toBe(
       "HEAD aaaaaaa",

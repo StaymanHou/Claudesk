@@ -171,12 +171,17 @@ the walk/eviction/`inertAfter` model. Navigation primitive: xterm `registerMarke
 
 ⚠️ **THREE REFUTATIONS BANKED HERE — each closed real work on a false basis. Do not re-derive them.**
 
-1. **"CC runs in the xterm ALTERNATE buffer, so markers/decorations can't work"** — **FALSE**, and it
-   voided a whole escalation. Measured on a live CC pane (v2.1.245): `buffer.active.type` is
-   **`"normal"`**, `buffer.active === buffer.normal` is **`true`**, `buffer.alternate.length` is
-   **`0`** (never used at all), and `onBufferChange` fired **0** times across a full turn *and* a
-   `/clear`. **CC repaints the normal buffer; it never switches.** That claim was written from a
-   **doc comment** instead of a one-line runtime read.
+1. **"CC runs in the xterm ALTERNATE buffer, so markers/decorations can't work"** — it voided a whole
+   escalation, and it was **false for the pane it was about**. ⚠️ **Neither "always" nor "never" is
+   true: it depends on CC's `tui` setting** (measured live 2026-12-24, CC 2.1.358, same two turns):
+   - `"default"`: `buffer.active.type` is `"normal"`; CC repaints that buffer and a turn step moves the
+     viewport (242 → 19 → 225). Also measured on v2.1.245, where `onBufferChange` never fired.
+   - `"fullscreen"`: the ALTERNATE screen with mouse tracking and no scrollback; a step moved nothing
+     while the counter changed.
+   The pane therefore reads `buffer.active.type` at run time (`TurnNavView.fullscreen`, pushed on
+   `onBufferChange`) and the header disables both turn buttons there with a tooltip reason (ruling R4,
+   paydown-2026-12-24 WP6). Never infer it from the setting. The first claim came from a **doc
+   comment** instead of a one-line runtime read.
 2. **The real cause of three failed attempts was a one-line config omission** —
    `registerDecoration` is xterm **proposed API** and throws without `allowProposedApi: true`, which
    is set **nowhere** in this codebase. Proven by controlled A/B. ⚠️ **The throw was SILENT in

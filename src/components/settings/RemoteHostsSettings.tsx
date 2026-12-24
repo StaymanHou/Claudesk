@@ -144,9 +144,10 @@ function driftLine(
     case "checked": {
       const d = check.drift;
       if (d === null) return null;
-      if (d.drift === "up_to_date") return "Up to date with its origin.";
+      if (d.drift === "up_to_date")
+        return "Up to date with the clone's origin.";
       if (d.drift === "differs") {
-        return `Behind its origin: this host is at ${shortSha(d.head)}, origin at ${shortSha(d.remote)}.`;
+        return `Behind the clone's origin: this host is at ${shortSha(d.head)}, the origin at ${shortSha(d.remote)}.`;
       }
       return `Can't check: ${d.reason}`;
     }

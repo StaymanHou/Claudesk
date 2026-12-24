@@ -10,6 +10,7 @@ import {
   uncaught,
   unmountWorkspace,
 } from "./liveWorkspace";
+import { TURN_NAV_FULLSCREEN_TITLE } from "../Workspace";
 
 vi.mock(
   "../XtermPane",
@@ -49,6 +50,7 @@ const nav = (
   ordinal,
   total,
   origin: null,
+  fullscreen: false,
 });
 
 const q = (el: ParentNode, id: string) =>
@@ -93,6 +95,25 @@ describe("turn-nav controls — the surface the operator touches", () => {
     const after = q(el, "workspace-turn-readout");
     expect(after?.textContent).toBe("1/1");
     expect(after).toBe(atRest);
+  });
+
+  it("in Claude Code's fullscreen view both titles say why they are closed, and the usual ones return after it", async () => {
+    // Operator ruling R4 (paydown-2026-12-24): disabled WITH a reason, never a dead click.
+    const el = await mountWorkspace({ gate: true });
+    const titles = () =>
+      ["workspace-turn-prev", "workspace-turn-next"].map(
+        (id) => q(el, id)!.title,
+      );
+    await pushTurnStart({ ...nav(false, false, 0, 0), fullscreen: true });
+    expect(q(el, "workspace-turn-prev")!.disabled).toBe(true);
+    expect(q(el, "workspace-turn-next")!.disabled).toBe(true);
+    expect(q(el, "workspace-turn-readout")?.textContent).toBe("");
+    expect(titles()).toEqual([
+      TURN_NAV_FULLSCREEN_TITLE,
+      TURN_NAV_FULLSCREEN_TITLE,
+    ]);
+    await pushTurnStart(nav(true, false, 2, 2));
+    expect(titles()).toEqual(["Previous turn start", "Next turn start"]);
   });
 
   it("⚠️ disabled tracks EACH flag — the correct flag on each control", async () => {

@@ -156,6 +156,10 @@ import {
   showRecycleButton,
 } from "./recycleButton";
 
+/** Why both turn buttons are closed while Claude Code draws fullscreen (operator ruling R4). */
+export const TURN_NAV_FULLSCREEN_TITLE =
+  "Not available in Claude Code's fullscreen view, which keeps no scrollback to jump through. Scroll with the mouse wheel instead.";
+
 interface WorkspaceProps {
   /**
    * M18 WP4 — open the Settings panel (the absent-host note's button). M18 WP5 (5.2b): at a group
@@ -262,7 +266,7 @@ export function Workspace({
   // read never re-syncs on the broadcast, which is a defect that actually shipped in M10.9 WP3.
   // F-b ruling 4 — the gate is PER WORKSPACE: a non-default profile has no workflow layer.
   // `workspaceProfile` is the one input every workflow surface below reads through
-  // `isWorkflowApplicable`; the second hook call further down and `RightPanelHost` share it.
+  // `isWorkflowApplicable` (once, as `workflowEnabled`); `RightPanelHost` shares it.
   const workspaceProfile = useWorkspaceProfile(
     workspace.project_path,
     workspace.cc_session_id,
@@ -391,15 +395,17 @@ export function Workspace({
   // XtermPane, so this component cannot know the count until it asks". That reasoning produced an
   // affordance that could only learn it was wrong AFTER a dead click — and then lied until the
   // next successful one. `XtermPane` now PUSHES the nav state on every turn-start
-  // (`onTurnStartRecorded`), and each click handler re-reads it (`turnNavState()`) right after its
+  // (`onTurnNavChange`), and each click handler re-reads it (`turnNavState()`) right after its
   // step, so the count is known BEFORE the click and the controls can be honestly `disabled`
-  // instead of dimmed-after-the-fact.
+  // instead of dimmed-after-the-fact. It also pushes when Claude Code enters or leaves its
+  // fullscreen view, where both ends are closed and the titles say why (R4).
   const [turnNav, setTurnNav] = useState<TurnNavView>({
     canPrev: false,
     canNext: false,
     ordinal: 0,
     total: 0,
     origin: null,
+    fullscreen: false,
   });
 
   // The turn-nav `⚙` attribution. Its own gated derivation, so it cannot show with workflow
@@ -718,13 +724,7 @@ export function Workspace({
   // the first arm, but NOT a benign outcome for the second, so it now REPORTS which happened and
   // `onRecycle` below logs the declined case distinctly. (The old comment framed both arms as
   // purely protective; that reading is what let an announced-but-never-started recycle look fine.)
-  // ⚠️ Reuses the app's existing gate hook rather than a second source of truth.
-  const workflowFeaturesEnabled = isWorkflowApplicable(
-    workflowGate,
-    workspaceProfile,
-    workspaceHost,
-    workspaceAgent,
-  );
+  // ⚠️ Gated by the same `workflowEnabled` as every other workflow surface here.
   // M14 WP0 Phase 2 — flip the supervisor toggle for this project.
   //
   // ⚠️ **OPTIMISTIC, WITH AN EXPLICIT REVERT — not fire-and-forget.** The write can genuinely
@@ -771,7 +771,7 @@ export function Workspace({
     // workflow features, so supervision is off entirely rather than merely quiet.
     // M17 WP6 — AND the workspace kind: the supervisor is absent on a remote workspace. The gate
     // value itself is untouched; the kind is a second, independent condition.
-    enabled: workflowFeaturesEnabled && surfaces.supervisor,
+    enabled: workflowEnabled && surfaces.supervisor,
     storedModeRef: storedDriveModeRef,
     // ⚠️ M14 WP0 — the third per-turn condition. A REF, not a value: see the host's doc.
     supervisorEnabledRef,
@@ -993,10 +993,10 @@ export function Workspace({
       companionCommands({
         clear: clearShown,
         restore: skillRowShown,
-        docs: workflowFeaturesEnabled,
+        docs: workflowEnabled,
       }),
     );
-  }, [workspaceId, clearShown, skillRowShown, workflowFeaturesEnabled]);
+  }, [workspaceId, clearShown, skillRowShown, workflowEnabled]);
   // ...and forget this workspace when it closes (workspaces otherwise stay mounted).
   useEffect(() => () => dropWorkspace(workspaceId), [workspaceId]);
 
@@ -1397,7 +1397,11 @@ export function Workspace({
                 data-testid="workspace-turn-prev"
                 disabled={!turnNav.canPrev}
                 aria-label={`Go to the previous turn start in ${workspace.display_name}`}
-                title="Previous turn start"
+                title={
+                  turnNav.fullscreen
+                    ? TURN_NAV_FULLSCREEN_TITLE
+                    : "Previous turn start"
+                }
                 onClick={() => {
                   // The pane owns the position; this re-reads the nav state from the pane right
                   // after the step rather than re-deriving it here (the two could then disagree —
@@ -1445,7 +1449,11 @@ export function Workspace({
                 data-testid="workspace-turn-next"
                 disabled={!turnNav.canNext}
                 aria-label={`Go to the next turn start in ${workspace.display_name}`}
-                title="Next turn start"
+                title={
+                  turnNav.fullscreen
+                    ? TURN_NAV_FULLSCREEN_TITLE
+                    : "Next turn start"
+                }
                 onClick={() => {
                   ccPaneRef.current?.stepTurn("next");
                   const next = ccPaneRef.current?.turnNavState();
@@ -1578,7 +1586,7 @@ export function Workspace({
           // truth from a click, which is the shipped defect: one dead click on a fresh session
           // left it dimmed and asserting "no earlier turn start" forever — a UI that lies.
           // The pane resets its position to the newest at the same moment.
-          onTurnStartRecorded={(nav) => setTurnNav(nav)}
+          onTurnNavChange={(nav) => setTurnNav(nav)}
           // Turn attribution — the supervisor arms an origin just before it injects; the pane
           // claims it on the next turn start (`turnOrigin.ts`).
           claimTurnOrigin={() => claimOrigin(workspace.id, Date.now())}

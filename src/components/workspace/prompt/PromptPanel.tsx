@@ -340,6 +340,11 @@ export function PromptPanel({
     dictatedRef.current = dictated;
   }, [dictated]);
 
+  const viewRef = useRef(view);
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
+
   const send = useCallback(
     (mode: SendMode) => {
       const body = docRef.current;
@@ -389,6 +394,14 @@ export function PromptPanel({
       // would merely schedule a debounced write; the draft must be gone NOW because the text is
       // already on its way to the PTY. So the store is cleared directly and the pending timer is
       // cancelled by running an empty flush through the funnel — which also reports presence.
+      //
+      // ⚠️ Empty the VIEW itself, first. `@uiw/react-codemirror` holds back a `value` change for
+      // ~200 ms after any edit, so `setDoc("")` alone left the sent text in the editor that long:
+      // an edit landing there (a phone's next `deliver_text`) was appended to it, then wiped by the
+      // late clear while the draft kept it. The edit runs `onChange`, which schedules a debounced
+      // write; the lines below cancel it.
+      const editor = viewRef.current;
+      editor?.dispatch({ changes: { from: 0, to: editor.state.doc.length } });
       clearDraft(path);
       setDoc("");
       pendingRef.current = null;

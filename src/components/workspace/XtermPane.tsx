@@ -55,7 +55,7 @@ import {
 import { routeCcInput } from "./ccInputRouting";
 import { trimTrailingBlankRows } from "./mirrorTrim";
 import { loadTerminalFontSize } from "./terminalFontZoom";
-import { macClipboardSink, registerOsc52 } from "./osc52";
+import { registerOsc52 } from "./osc52";
 import { useTauriListen } from "../../useTauriListen";
 import {
   WORKSPACE_STATUS_EVENT,
@@ -84,6 +84,11 @@ import type { SupervisorOrigin } from "../../state/supervisor/turnOrigin";
  */
 export interface TurnNavView extends TurnNavState {
   readonly origin: SupervisorOrigin | null;
+  /**
+   * The pane is showing xterm's ALTERNATE screen (Claude Code's fullscreen view): it keeps no
+   * scrollback, so there is nothing to jump through and both ends are closed.
+   */
+  readonly fullscreen: boolean;
 }
 
 /**
@@ -262,7 +267,8 @@ interface XtermPaneProps {
    */
   markTurnStarts?: boolean;
   /**
-   * M13.5 WP3 — fired each time a turn-start marker is recorded for this pane.
+   * M13.5 WP3 — fired each time a turn-start marker is recorded for this pane, and each time the
+   * pane enters or leaves the alternate screen (R4, paydown-2026-12-24 WP6).
    *
    * ⚠️ **This edge exists because its absence was a shipped defect** (found by the operator at
    * Phase 3 verify-human). The marker list lives in a ref here, so the parent's affordance has
@@ -276,7 +282,7 @@ interface XtermPaneProps {
    * caller that never learns about it (`arch.md` — hit four times in this repo). The fix is the
    * missing edge, not a re-read.
    */
-  onTurnStartRecorded?: (nav: TurnNavView) => void;
+  onTurnNavChange?: (nav: TurnNavView) => void;
   /**
    * Turn attribution — called once per recorded turn start to ask whether the supervisor started
    * it. Returns its origin (consumed: see `turnOrigin.claimOrigin`) or `null`.
@@ -298,6 +304,11 @@ interface XtermPaneProps {
   onCopyFailed?: (notice: string) => void;
 }
 
+/** Whether `term` shows the alternate screen now. Read at call time, never cached. */
+function isFullscreen(term: Terminal | null): boolean {
+  return term?.buffer.active.type === "alternate";
+}
+
 export const XtermPane = forwardRef<XtermPaneHandle, XtermPaneProps>(
   function XtermPane(
     {
@@ -313,7 +324,7 @@ export const XtermPane = forwardRef<XtermPaneHandle, XtermPaneProps>(
       openIntent = "fire",
       spawnIntentRef,
       markTurnStarts = false,
-      onTurnStartRecorded,
+      onTurnNavChange,
       onInputForwarded,
       claimTurnOrigin,
       onAutoResumeWithheld,
@@ -335,13 +346,17 @@ export const XtermPane = forwardRef<XtermPaneHandle, XtermPaneProps>(
     // keeps the pure model in `turnMarkers.ts` free of the supervisor. Pruned with the markers.
     const turnOriginsRef = useRef<Map<number, SupervisorOrigin>>(new Map());
     // The nav state for the current position, with the selected turn's origin. ONE builder, so
-    // the push (`onTurnStartRecorded`) and the pull (`turnNavState()`) cannot disagree.
+    // the push (`onTurnNavChange`) and the pull (`turnNavState()`) cannot disagree.
     const turnNavView = useCallback((): TurnNavView => {
       const markers = turnMarkersRef.current;
       const position = turnPositionRef.current;
+      if (isFullscreen(termRef.current)) {
+        return { ...navState([]), origin: null, fullscreen: true };
+      }
       return {
         ...navState(markers, position),
         origin: selectedTag(markers, position, turnOriginsRef.current),
+        fullscreen: false,
       };
     }, []);
     // ⚠️ THE ONE WRITER of `turnPositionRef` — every position change goes through here.
@@ -445,13 +460,11 @@ export const XtermPane = forwardRef<XtermPaneHandle, XtermPaneProps>(
 
       // ⚠️⚠️ `registerMarker` IS SOUND — probe-proven on a live CC pane 2026-08-25.
       //
-      // ⚠️ A PRIOR "REFUTED — alternate buffer" NOTE STOOD HERE AND WAS WRONG. Do not restore it.
-      // It claimed CC runs in xterm's ALTERNATE buffer, so markers/decorations could never work.
-      // Measured on a live CC pane (v2.1.245): `buffer.active.type === "normal"`,
-      // `buffer.active === buffer.normal` (identity), `buffer.alternate.length === 0` — the alt
-      // buffer is NEVER used, and `onBufferChange` fired ZERO times across a full turn and a
-      // `/clear`. CC repaints the normal buffer; it does not switch buffers. That note was
-      // written from a doc comment instead of a one-line runtime read, and it closed real work.
+      // ⚠️ WHICH BUFFER CC USES DEPENDS ON ITS `tui` SETTING (measured live 2026-12-24, CC 2.1.358):
+      // `"default"` repaints the NORMAL buffer (markers and `scrollToLine` work); `"fullscreen"`
+      // draws in the ALTERNATE screen, which has no scrollback, so a jump moves nothing. Two older
+      // notes each claimed one of these for every session. `turnNavView` reads the buffer type at
+      // run time and closes the controls there; never infer it from the setting.
       //
       // What actually broke the three live tests: `registerDecoration` is xterm PROPOSED API and
       // throws "You must set the allowProposedApi option to true to use proposed API" — a flag
@@ -484,10 +497,10 @@ export const XtermPane = forwardRef<XtermPaneHandle, XtermPaneProps>(
       setTurnPosition(positionAtNewest);
       // ⚠️ Tell the parent, and hand it the FRESH nav state. Without this edge the controls
       // cannot learn that a new turn made a previously-empty list non-empty — the shipped defect
-      // (see `onTurnStartRecorded`'s docs). Passing the state rather than making the parent
+      // (see `onTurnNavChange`'s docs). Passing the state rather than making the parent
       // poll is what keeps AC-4's disabled ends correct without a re-render loop.
       // `useTauriListen` holds this handler in a latest-ref, so no separate ref is needed here.
-      onTurnStartRecorded?.(turnNavView());
+      onTurnNavChange?.(turnNavView());
     });
 
     useImperativeHandle(
@@ -533,7 +546,7 @@ export const XtermPane = forwardRef<XtermPaneHandle, XtermPaneProps>(
         relaunch: () => handleRelaunchRef.current(),
         stepTurn: (direction) => {
           const term = termRef.current;
-          if (!term) return false;
+          if (!term || isFullscreen(term)) return false;
           // Compact FIRST so a disposed marker can neither be selected nor shift the indices
           // the position is expressed in. Both the step and the scroll then see one list.
           turnMarkersRef.current = compact(turnMarkersRef.current);
@@ -601,6 +614,11 @@ export const XtermPane = forwardRef<XtermPaneHandle, XtermPaneProps>(
     useEffect(() => {
       onCopyFailedRef.current = onCopyFailed;
     }, [onCopyFailed]);
+    // Read through a ref at switch time: the buffer listener is registered once per terminal.
+    const onTurnNavChangeRef = useRef(onTurnNavChange);
+    useEffect(() => {
+      onTurnNavChangeRef.current = onTurnNavChange;
+    }, [onTurnNavChange]);
     const onInputForwardedRef = useRef(onInputForwarded);
     useEffect(() => {
       onInputForwardedRef.current = onInputForwarded;
@@ -727,9 +745,14 @@ export const XtermPane = forwardRef<XtermPaneHandle, XtermPaneProps>(
       // program could already write the clipboard with `pbcopy`. `term.dispose()` disposes it.
       // paydown-2026-11-27 WP8 — a refused or failed copy is told to the workspace.
       const copyFailed = (notice: string) => onCopyFailedRef.current?.(notice);
-      registerOsc52(term, macClipboardSink(copyFailed), copyFailed);
+      registerOsc52(term, copyFailed);
       termRef.current = term;
       fitRef.current = fit;
+      // Claude Code enters or leaves its fullscreen view: the turn controls close or reopen.
+      // `term.dispose()` disposes the listener.
+      term.buffer.onBufferChange(() =>
+        onTurnNavChangeRef.current?.(turnNavView()),
+      );
       if (spawnCommand === "cc_spawn") {
         // The mirror must TAIL the latest output. serializeAsHTML anchors at the BOTTOM of
         // the buffer (active screen + `scrollback` rows of history), so a small positive
@@ -836,7 +859,7 @@ export const XtermPane = forwardRef<XtermPaneHandle, XtermPaneProps>(
           sessionIdRef.current = null;
         }
       };
-    }, [workspaceId, fitAndResize, spawnCommand]);
+    }, [workspaceId, fitAndResize, spawnCommand, turnNavView]);
 
     // Spawn (and re-spawn on relaunch) the session. Keyed ONLY on `spawnNonce` (+ path /
     // command). The nonce is bumped by exactly two callers: the deferred-first-spawn trigger

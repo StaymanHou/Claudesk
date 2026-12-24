@@ -52,6 +52,7 @@ export const AT_REST: TurnNavView = {
   ordinal: 0,
   total: 0,
   origin: null,
+  fullscreen: false,
 };
 
 /** The props the stub pane records: the callbacks `Workspace` hands the real pane. */
@@ -59,7 +60,7 @@ interface StubPaneProps {
   workspaceId?: string;
   /** M17 WP4 — what `Workspace` runs when the pane's spawn resolves. */
   onSessionId?: (sessionId: string) => void;
-  onTurnStartRecorded?: (nav: TurnNavView) => void;
+  onTurnNavChange?: (nav: TurnNavView) => void;
   onInputForwarded?: (chunk: string) => void;
   claimTurnOrigin?: () => SupervisorOrigin | null;
   /** M17 WP5 — what `Workspace` runs when the auto-resume fire withheld a remote command. */
@@ -376,13 +377,12 @@ export async function click(el: Element | null | undefined) {
 
 /** Push a turn-start from the pane, the way the real `XtermPane` does on every recorded turn. */
 export async function pushTurnStart(
-  nav: TurnNavState,
+  nav: TurnNavState & Partial<TurnNavView>,
   workspaceId: string = MOUNTED_ID,
 ) {
-  const cb = paneFor(workspaceId).props?.onTurnStartRecorded;
-  if (!cb)
-    throw new Error("Workspace passed no onTurnStartRecorded to the pane");
-  await act(async () => cb({ origin: null, ...nav }));
+  const cb = paneFor(workspaceId).props?.onTurnNavChange;
+  if (!cb) throw new Error("Workspace passed no onTurnNavChange to the pane");
+  await act(async () => cb({ origin: null, fullscreen: false, ...nav }));
 }
 
 /**
@@ -399,10 +399,9 @@ export async function pushClaimedTurnStart(
   const claim = p.props?.claimTurnOrigin;
   if (!claim)
     throw new Error("Workspace passed no claimTurnOrigin to the pane");
-  const cb = p.props?.onTurnStartRecorded;
-  if (!cb)
-    throw new Error("Workspace passed no onTurnStartRecorded to the pane");
-  await act(async () => cb({ ...nav, origin: claim() }));
+  const cb = p.props?.onTurnNavChange;
+  if (!cb) throw new Error("Workspace passed no onTurnNavChange to the pane");
+  await act(async () => cb({ ...nav, fullscreen: false, origin: claim() }));
 }
 
 /** Forward a chunk from the pane, as the real pane does for every `onData`. */

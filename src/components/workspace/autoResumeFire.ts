@@ -209,7 +209,10 @@ export interface FireRun {
   /** M18 WP2 — the bypass-warning read ({@link readBypassCleared} in production). */
   readBypass?: (projectPath: string, ptySessionId: string) => Promise<boolean>;
   /** The injection; its refusal is not read here (`injectCommand` already warned). */
-  inject?: (sessionId: string, command: string) => Promise<unknown>;
+  inject?: (
+    sessionId: string,
+    command: string,
+  ) => Promise<InjectRefusal | null | void>;
   /**
    * Told when a startup dialog withheld the command and something needs saying, with the
    * plain-words notice ({@link withheldNotice}): a REMOTE untrusted folder (M17 WP5), and the

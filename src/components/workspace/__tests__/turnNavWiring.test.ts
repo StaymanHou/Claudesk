@@ -98,7 +98,7 @@ describe("XtermPane turn-navigation wiring", () => {
     //
     // ⚠️ ASSERTS THE ARGUMENTS, NOT JUST THE CALL SHAPE. A mutation probe caught the first draft
     // of this guard passing while the nav state was computed from `positionAtNewest` instead of
-    // the live ref — the call shape was identical, so `onTurnStartRecorded?.(navState(` matched
+    // the live ref — the call shape was identical, so `onTurnNavChange?.(navState(` matched
     // either way. That is the "guard reports green while checking nothing" class from
     // `docs/lessons/source-text-guards.md`: the predicate must name the value that can be wrong.
     // Reading a literal here instead of the ref would report a position the pane is not at.
@@ -106,10 +106,10 @@ describe("XtermPane turn-navigation wiring", () => {
     // Since turn attribution the edge goes through ONE builder, `turnNavView`, shared with the
     // pull (`turnNavState()`), so the argument check moved onto the builder: it must read BOTH live
     // refs, and the origin must come from the same markers and position as the counts.
-    expect(code).toMatch(/onTurnStartRecorded\?\.\(turnNavView\(\)\)/);
+    expect(code).toMatch(/onTurnNavChange\?\.\(turnNavView\(\)\)/);
     expect(code).toMatch(/turnNavState: \(\) => turnNavView\(\)/);
     expect(code).toMatch(
-      /const turnNavView = useCallback\(\(\): TurnNavView => \{\s*const markers = turnMarkersRef\.current;\s*const position = turnPositionRef\.current;\s*return \{\s*\.\.\.navState\(markers, position\),\s*origin: selectedTag\(markers, position, turnOriginsRef\.current\),/,
+      /const turnNavView = useCallback\(\(\): TurnNavView => \{\s*const markers = turnMarkersRef\.current;\s*const position = turnPositionRef\.current;\s*if \(isFullscreen\(termRef\.current\)\) \{\s*return \{ \.\.\.navState\(\[\]\), origin: null, fullscreen: true \};\s*\}\s*return \{\s*\.\.\.navState\(markers, position\),\s*origin: selectedTag\(markers, position, turnOriginsRef\.current\),/,
     );
   });
 
@@ -127,7 +127,7 @@ describe("XtermPane turn-navigation wiring", () => {
     const tagged = listener.indexOf(
       "turnOriginsRef.current.set(marker.id, origin)",
     );
-    const pushed = listener.indexOf("onTurnStartRecorded?.(");
+    const pushed = listener.indexOf("onTurnNavChange?.(");
     expect(marked).toBeGreaterThan(-1);
     expect(claimed).toBeGreaterThan(marked);
     expect(tagged).toBeGreaterThan(claimed);

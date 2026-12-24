@@ -1,10 +1,12 @@
 // M21 WP4 — the phone's `scroll {panel: "left"}` (and a right-panel terminal's): what the mouse
 // wheel does over that terminal, decided from the terminal's own state. Pure.
 //
-// ⚠️ Found live (WP4 Phase 2 verify-self): Claude Code draws in xterm's ALTERNATE screen
-// (`buffer.active.type === "alternate"`: no scrollback, `baseY` 0) with mouse tracking ON and SGR
-// encoding. There `Terminal.scrollLines` moves nothing; a wheel tick is a mouse event the TUI
-// scrolls itself with. So:
+// ⚠️ Found live (WP4 Phase 2 verify-self): Claude Code with `tui: "fullscreen"` draws in xterm's
+// ALTERNATE screen (`buffer.active.type === "alternate"`: no scrollback, `baseY` 0) with mouse
+// tracking ON and SGR encoding; with `tui: "default"` it uses the normal buffer (measured
+// 2026-12-24, CC 2.1.358). So read the terminal, never the setting. In the alternate screen
+// `Terminal.scrollLines` moves nothing; a wheel tick is a mouse event the TUI scrolls itself with.
+// So:
 //   - normal buffer (a shell)                   → scroll xterm's viewport (`scrollLines`);
 //   - alternate screen + mouse tracking         → wheel ticks, written to the PTY (the funnel);
 //   - alternate screen, no mouse tracking       → refuse. NEVER arrow keys: in CC, ↑ is the

@@ -5,6 +5,7 @@ import {
   LOCAL_SURFACES,
   isRemoteKey,
   remoteAuthority,
+  surfacesForCaps,
   workspaceSurfaces,
   type WorkspaceSurfaces,
 } from "../workspaceSurfaces";
@@ -38,6 +39,18 @@ describe("workspaceSurfaces", () => {
     );
     expect(absent.sort()).toEqual(["supervisor", "turnJump"]);
     expect(Object.isFrozen(s)).toBe(true);
+  });
+
+  it("each CC-tier surface follows its own cap (a third agent may have only one)", () => {
+    const absent = (supervisor: boolean, turnMarkers: boolean) =>
+      Object.entries(surfacesForCaps({ supervisor, turnMarkers }))
+        .filter(([, on]) => !on)
+        .map(([k]) => k)
+        .sort();
+    expect(absent(true, true)).toEqual([]);
+    expect(absent(true, false)).toEqual(["turnJump"]);
+    expect(absent(false, true)).toEqual(["supervisor"]);
+    expect(absent(false, false)).toEqual(["supervisor", "turnJump"]);
   });
 
   it("an unknown agent (undefined) fails closed on the CC tier only", () => {

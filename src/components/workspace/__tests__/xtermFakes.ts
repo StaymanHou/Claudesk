@@ -38,7 +38,17 @@ export class FakeTerminal {
       viewportY: 0,
       type: "normal" as "normal" | "alternate",
     },
+    onBufferChange: (cb: () => void) => {
+      this.bufferListeners.push(cb);
+      return { dispose() {} };
+    },
   };
+  private bufferListeners: (() => void)[] = [];
+  /** Switch screens as a TUI does (`CSI ?1049h` / `l`): the type changes, then listeners run. */
+  switchBuffer(type: "normal" | "alternate") {
+    this.buffer.active.type = type;
+    this.bufferListeners.forEach((cb) => cb());
+  }
   /** M21 WP4 — what the companion `scroll` reads (xterm's public `modes`). */
   modes = { mouseTrackingMode: "none" as string };
   /** M21 WP4 — xterm keeps the mouse ENCODING private; the pane reads it from here. */

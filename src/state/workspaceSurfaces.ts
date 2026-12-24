@@ -21,10 +21,10 @@
 //
 // M19 WP4 — the second input is the workspace's AGENT (`Workspace.agent`, from the row at open time): a local workspace
 // running a basic-tier agent (`agy`) keeps the whole IDE half but has no supervisor and no turn
-// jump (`AGY` below). Still beside the workflow gate: the workflow funnel takes the agent as its
+// jump (`BASIC_TIER` below). Still beside the workflow gate: the workflow funnel takes the agent as its
 // OWN fourth input (`isWorkflowApplicable`), and neither funnel reads the other.
 
-import { agentCaps, type Agent } from "./agentCaps";
+import { agentCaps, type Agent, type AgentCaps } from "./agentCaps";
 
 /** The scheme every remote identity key starts with (Rust `config_store::REMOTE_KEY_PREFIX`). */
 export const REMOTE_KEY_PREFIX = "ssh://";
@@ -131,7 +131,7 @@ const REMOTE: WorkspaceSurfaces = Object.freeze({
 // CC transcript and fires slash commands) and the turn jump (CC turn markers). Also the answer
 // while a workspace's agent is not yet KNOWN (`undefined`): fail closed on the CC-tier surfaces,
 // never on the IDE half.
-const AGY: WorkspaceSurfaces = Object.freeze({
+const BASIC_TIER: WorkspaceSurfaces = Object.freeze({
   ...LOCAL,
   supervisor: false,
   turnJump: false,
@@ -153,9 +153,24 @@ export function workspaceSurfaces(
   agent: Agent | undefined,
 ): WorkspaceSurfaces {
   if (isRemoteKey(projectPath)) return REMOTE;
-  if (agent === undefined) return AGY;
-  const caps = agentCaps(agent);
-  return caps.supervisor && caps.turnMarkers ? LOCAL : AGY;
+  if (agent === undefined) return BASIC_TIER;
+  return surfacesForCaps(agentCaps(agent));
+}
+
+/**
+ * A local workspace's surfaces for `caps`: each CC-tier surface follows its OWN cap, so an agent
+ * with only one of the two keeps that one. Both or neither give the shared frozen sets.
+ */
+export function surfacesForCaps(
+  caps: Pick<AgentCaps, "supervisor" | "turnMarkers">,
+): WorkspaceSurfaces {
+  if (caps.supervisor === caps.turnMarkers)
+    return caps.supervisor ? LOCAL : BASIC_TIER;
+  return Object.freeze({
+    ...LOCAL,
+    supervisor: caps.supervisor,
+    turnJump: caps.turnMarkers,
+  });
 }
 
 /** A surface whose trigger cannot be absent (a native menu item, a chord) and so must SAY so. */

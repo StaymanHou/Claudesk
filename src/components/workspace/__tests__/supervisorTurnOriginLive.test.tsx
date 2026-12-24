@@ -146,6 +146,7 @@ describe("the supervisor's ⚙ in the turn readout", () => {
       ordinal: 1,
       total: 2,
       origin: null,
+      fullscreen: false,
     };
     await click(q(el, "workspace-turn-prev"));
     expect(q(el, "workspace-turn-origin")).toBeNull();

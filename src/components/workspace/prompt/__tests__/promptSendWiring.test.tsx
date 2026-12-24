@@ -19,6 +19,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 const { PromptPanel } = await import("../PromptPanel");
 const { saveDraft, loadDraft, DRAFT_KEY_PREFIX } =
   await import("../../draftStore");
+const { EditorView } = await import("@codemirror/view");
 const { loadHistory, clearHistory } = await import("../../draftHistory");
 const { PASTE_START, PASTE_END, DICTATED_OPEN, DICTATED_CLOSE } =
   await import("../../stagedPayload");
@@ -29,6 +30,7 @@ const { promptInjectFailure } = await import("../../injectFailure");
 const wrapped = (body: string) =>
   `${PASTE_START}${DICTATED_OPEN}\r${body}\r${DICTATED_CLOSE}${PASTE_END}`;
 type SendMode = import("../sendStagedDraft").SendMode;
+type PromptCompanionHandle = import("../PromptPanel").PromptCompanionHandle;
 
 // F-a WP4 Phase 2 (task 4.5), rebuilt at paydown 2026-09-23 WP7 (AH1) — the send's BEHAVIOUR:
 // bytes, label, and clear-and-archive, performed BY THE MOUNTED PANEL.
@@ -63,6 +65,8 @@ const onError = (e: ErrorEvent) => uncaught.push(e.error ?? e.message);
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 let registered: ((mode: SendMode) => void) | null = null;
+/** The companion link's handle, as `RightPanelHost` receives it. */
+let companion: PromptCompanionHandle | null = null;
 /** M17 WP3 P4.verify-human.2 — every toast the panel asked its host to show. */
 const failures: string[] = [];
 
@@ -75,6 +79,9 @@ function panel(ccSessionId: string | null) {
       ccSessionId={ccSessionId}
       onRegisterSend={(fn) => {
         registered = fn;
+      }}
+      onRegisterCompanion={(handle) => {
+        companion = handle;
       }}
       onSendFailure={(toast) => failures.push(toast)}
     />
@@ -363,5 +370,38 @@ describe("a REFUSED send (M17 WP3 P4.verify-human.2, operator decision A)", () =
     mount("arrives");
     await send("auto-submit");
     expect(failures).toEqual([]);
+  });
+});
+
+describe("text that arrives right after a send", () => {
+  // SURFACE-2026-12-19-PROMPT-EXTERNAL-VALUE-DEFERRED-BY-UIW-TYPING-LATCH. `@uiw/react-codemirror`
+  // holds back a `value` change for ~200 ms after any edit, so a clear that relied on the prop
+  // left the SENT text in the view: a phone's next `deliver_text` was appended to it, and the late
+  // clear then wiped the view while the draft kept both.
+  const pause = (ms: number) =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, ms));
+    });
+  const viewText = () =>
+    EditorView.findFromDOM(
+      host!.querySelector<HTMLElement>(".cm-editor")!,
+    )!.state.doc.toString();
+
+  it("the view is empty at once, and holds exactly the new text after the latch would have fired", async () => {
+    mount("");
+    // An edit through the view arms the latch, as typing does.
+    await act(async () => companion!.deliverText("first"));
+    expect(viewText()).toBe("first");
+    await send("auto-submit");
+    expect(viewText()).toBe("");
+    await act(async () => companion!.deliverText("second"));
+    expect(viewText()).toBe("second");
+    await pause(450);
+    expect(viewText()).toBe("second");
+    await send("auto-submit");
+    expect(lastInvoke().text).toContain("second");
+    expect(lastInvoke().text).not.toContain("first");
+    expect(loadDraft(PROJECT)).toBe("");
+    expect(loadHistory(PROJECT)).toEqual(["second", "first"]);
   });
 });

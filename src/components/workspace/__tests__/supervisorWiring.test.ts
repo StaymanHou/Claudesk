@@ -53,7 +53,7 @@ describe("⚠️ Workspace.tsx mounts the supervisor (the consuming surface)", (
     // ⚠️ The OFF-invariant's first half: with the gate OFF the app must be byte-identical to one
     // that never had the workflow features. Hardcoding `enabled: true` here would supervise every
     // project on the machine regardless of the operator's setting.
-    expect(code).toMatch(/enabled:\s*workflowFeaturesEnabled/);
+    expect(code).toMatch(/enabled:\s*workflowEnabled\b/);
     expect(code).not.toMatch(/enabled:\s*true/);
   });
 
