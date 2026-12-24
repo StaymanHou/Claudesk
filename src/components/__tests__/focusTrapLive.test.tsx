@@ -130,6 +130,31 @@ describe("the new-project sheet", () => {
   });
 });
 
+describe("the new-project sheet after a refused open", () => {
+  it("gives focus back to Open, so Enter retries", async () => {
+    await mountLive(
+      sheet(async () => "refused"),
+      () => null,
+    );
+    await act(async () => byId("new-project-open").click());
+    expect(byId("new-project-error").textContent).toBe("refused");
+    expect(focusedId()).toBe("new-project-open");
+  });
+
+  it("leaves focus in the model field when that is where Enter was pressed", async () => {
+    await mountLive(
+      sheet(async () => "refused"),
+      () => null,
+    );
+    byId("new-project-model").focus();
+    await act(async () =>
+      (byId("new-project-sheet") as HTMLFormElement).requestSubmit(),
+    );
+    expect(byId("new-project-error").textContent).toBe("refused");
+    expect(focusedId()).toBe("new-project-model");
+  });
+});
+
 describe("ConfirmModal", () => {
   it("Tab and ⇧Tab cycle through its buttons", async () => {
     await mountLive(confirm("cancel"), () => null);

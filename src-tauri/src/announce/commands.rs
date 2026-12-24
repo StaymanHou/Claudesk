@@ -12,7 +12,8 @@ use super::AnnounceMap;
 
 /// The predicted auto-resume action for every known project, as one map.
 ///
-/// **One call per picker open; zero per-row round-trips.** Absent key = no prediction.
+/// **One call for the whole list (at picker open, and again after a row's agent or profile
+/// changes); zero per-row round-trips.** Absent key = no prediction.
 ///
 /// ⚠️ **An OFF gate does NOT return `{}`** — it suppresses only the gated `/session-restore`
 /// arm, while the ungated `--continue` arm still yields entries (it reads Claudesk's own store

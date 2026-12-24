@@ -8,13 +8,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 
 *(feature-review-quality on ship commit `bc161e8`, window `bc161e8^..bc161e8`; drive_mode=autopilot. 0 CRITICAL, 2 MAJOR, 5 MINOR, all auto-backlogged.)*
 
-## SURFACE-2026-11-27-QUALITY-RESTOREFOCUS-FALLBACK-USES-TEST-HOOK-SELECTOR
-- **Source:** feature-review-quality (paydown-2026-11-27 WP5, MAJOR)
-- **Type:** tech-debt (guard + seam)
-- **Summary:** `PickerOverlay.tsx` → `restoreFocus`'s fallback selects `.workspace[data-visible="true"] [data-testid="xterm-pane"] .xterm-helper-textarea`: a test hook (`XtermPane`'s default `testId`) plus an xterm-internal class, beside the existing `ccPaneRef.current?.focus()` path `Workspace` uses on its visible edge. Both new tests (`pickerFocusLive` unit case, `pickerFocusWiring` App case) hand-build that DOM, so an explicit CC-pane `testId` or an xterm class rename would silently strand focus on `<body>` again with both tests green.
-- **Suggested action:** route the fallback through the existing handle (e.g. a center-stage "focus the CC pane" callback App or the workspace store can call), or at least a dedicated non-test attribute on the CC pane; add a test that mounts the real `XtermPane` under jsdom (`[[real-xtermpane-mounts-under-jsdom]]`) so the selector's assumption is checked against the real component.
-- **Priority:** medium
-
 ## SURFACE-2026-11-27-QUALITY-WORKSPACE-REDUNDANT-WORKFLOW-DERIVATION
 - **Source:** feature-review-quality (paydown-2026-11-27 WP5, MINOR)
 - **Summary:** `Workspace.tsx` → `workflowFeaturesEnabled` is now the same `isWorkflowApplicable(workflowGate, workspaceProfile, workspaceHost)` as `workflowEnabled`; the comment above `workspaceProfile` still mentions "the second hook call further down".
@@ -187,29 +180,12 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 
 # m19-wp4-agy-surfaces-picker — 2026-12-02
 
-## SURFACE-2026-12-02-QUALITY-AGENT-SWITCH-DROPS-RESTORE-ANNOUNCEMENT
-- **Source:** feature-review-quality (M19 WP4, MAJOR)
-- **Type:** bug
-- **Summary:** `ProjectPicker`'s `handleAgentCommitted` drops the row's WHOLE announce-map entry on any agent change (`withoutAnnouncement`). Only the flag-based `continue` is retired by the backend (`apply_project_agent` clears the unclean flag); a `restore` announcement comes from `.session.md`, which the switch leaves in place. Claude → agy → Claude within one picker mount loses the `↻ restore` label, and the next open fires NO `/session-restore` (`handleOpenRecent` derives the action from `announceMap`) until the picker remounts.
-- **Context:** A silently missed auto-resume, the failure direction the resume code guards against. Introduced by the P2.verify-human.6 fix ("the ↻ continue state should just be reset and gone") being wider than the flag-clear it mirrors.
-- **Suggested action:** drop only a `continue` entry (or re-read `picker_announce_actions` for the row after the commit), with a live picker test: a row announced `restore`, switched away and back, still opens with the `/session-restore` inject.
-- **Priority:** medium
-- **Status:** pending
-
 ## SURFACE-2026-12-02-QUALITY-SURFACES-CAPS-MAPPING-LOSSY
 - **Source:** feature-review-quality (M19 WP4, MINOR)
 - **Type:** tech-debt
 - **Summary:** `workspaceSurfaces` maps caps to surfaces lossily (`caps.supervisor && caps.turnMarkers ? LOCAL : AGY`) and names the basic-tier set after one agent. Derive `{ ...LOCAL, supervisor: caps.supervisor, turnJump: caps.turnMarkers }` and call the `undefined` fallback `BASIC_TIER`.
 - **Context:** A third agent with only one of the two caps would silently lose the other surface.
 - **Suggested action:** as above, with the `workspaceSurfaces.test.ts` rows per cap.
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-12-02-QUALITY-SWITCH-LOSSES-COMPUTED-TWICE
-- **Source:** feature-review-quality (M19 WP4, MINOR)
-- **Type:** tech-debt
-- **Summary:** `ProjectModelCell` computes `agentSwitchLosses` in the select's `onChange` (to decide) and again when the modal renders; the dialog's text could in principle differ from the decision that opened it.
-- **Suggested action:** hold `{ to, losses }` in `pendingSwitch`.
 - **Priority:** low
 - **Status:** pending
 
@@ -258,35 +234,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Summary:** `named_entry::install`'s read-modify-write has no lock. The per-identity temp name (added at Phase 3 verify-self) stops dev and prod clobbering one temp, but two launches at the same moment can each read the old root, and the later rename drops the earlier identity's new entry until that identity relaunches. A rewrite also resets the file mode to the umask default.
 - **Context:** dev + prod side by side is a stated dogfooding setup; the window is milliseconds and a relaunch self-heals.
 - **Suggested action:** say so in `write_root`'s doc (or add an advisory `flock` on a sidecar), and preserve the existing file's mode on rewrite.
-- **Priority:** low
-- **Status:** pending
-
-# m20-wp2-new-project-sheet — 2026-12-04
-
-## SURFACE-2026-12-04-QUALITY-SHEET-ROUTES-ON-PRE-LOAD-RECENTS
-- **Source:** feature-review-quality (M20 WP2, MINOR)
-- **Type:** tech-debt (UX edge)
-- **Summary:** `handleOpenFolder`'s "is it listed?" check reads `recents`, which is `[]` until the mount-time `prune_missing_projects` + `list_projects` resolve, and Open Folder… is enabled meanwhile. Picking an already-listed folder in that window shows the sheet; the operator's choices are then silently dropped (the backend only touches the row, by the §S.2 insert-only design) and the workspace opens with the RECORD's agent.
-- **Context:** the design is right (stale `recents` must never reset a row); the cost is a silently ignored choice with no feedback. A tiny window in practice (the picker's first IPC round trip).
-- **Suggested action:** disable Open Folder… until the first list load lands, or toast when the returned record does not reflect the sent `initial` (the row was already listed).
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-12-04-QUALITY-SHEET-ARIA-MODAL-WITHOUT-FOCUS-TRAP
-- **Source:** feature-review-quality (M20 WP2, MINOR)
-- **Type:** tech-debt (a11y / keyboard)
-- **Summary:** `NewProjectSheet` declares `aria-modal="true"` but does not trap focus: Tab leaves the sheet into the picker behind the backdrop, where keys skip the layer's `stopPropagation` (Enter on a row could open a project with the sheet pending; Esc in the "+" overlay would close overlay and sheet together).
-- **Context:** outcomes are benign (the picker unmounts, nothing is written), and `ConfirmModal` shares the gap, so it is an existing pattern, but the `aria-modal` claim is not honored.
-- **Suggested action:** a small shared focus-trap for the portaled dialogs (sheet + `ConfirmModal`), or `inert` on the picker while a sheet is open (⚠️ jsdom does not enforce `inert`: verify live).
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-12-04-QUALITY-DRIVE-MODE-SELECT-OPTIONS-TRIPLICATED
-- **Source:** feature-review-quality (M20 WP2, MINOR)
-- **Type:** tech-debt (duplication)
-- **Summary:** the drive-mode `<select>` option markup (unset placeholder + `DRIVE_MODES.map`) now exists three times (`ProjectModelCell.tsx`, `Workspace.tsx`, `NewProjectSheet.tsx`), the profile options (default label + listed names) twice.
-- **Context:** the vocabulary is shared constants already; only the option markup is copied, so drift risk is in labels/ordering.
-- **Suggested action:** a tiny `<DriveModeOptions />` (and `<ProfileOptions />`) component the three surfaces render inside their own `<select>`.
 - **Priority:** low
 - **Status:** pending
 

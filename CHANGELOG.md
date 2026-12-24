@@ -55,6 +55,14 @@
 - **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP8-CLOSE-NOT-ENDED-MIRROR-WHOLE-FILE-CONTAINS — the TypeScript fields are checked inside their own interface.
 - **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP6-REMOTE-READ-ASSERT-WEAKER-THAN-ITS-COMMENT — the compile-time assertion reserves 64 KiB for the answer's framing.
 - **Backlog resolved:** SURFACE-2026-12-02-QUALITY-WP5-TEST-CALLSITE-CHURN — the test module writes `Agent::Claude`, which puts most of its calls back on one line.
+- **Feature shipped:** Switching a project's agent in the picker and back no longer makes its next open skip `/session-restore`; Open Folder… waits for the project list, Tab stays inside the new-project sheet and confirm dialogs, and closing the "+" overlay always returns focus to the visible workspace's Claude pane.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-AGENT-SWITCH-DROPS-RESTORE-ANNOUNCEMENT — an agent change retires only the row's `↻ continue` and re-reads the announcements, so a pending restore survives or appears.
+- **Backlog resolved:** SURFACE-2026-12-02-PROFILE-SWITCH-LEAVES-STALE-ANNOUNCEMENT — a profile change follows the same rule, so its untrue `↻ continue` goes at once.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-RESTOREFOCUS-FALLBACK-USES-TEST-HOOK-SELECTOR — the overlay's focus fallback calls the center-stage workspace's own handle, tested through the real pane.
+- **Backlog resolved:** SURFACE-2026-12-04-QUALITY-SHEET-ROUTES-ON-PRE-LOAD-RECENTS — Open Folder… is disabled until the first list load settles, also when it fails.
+- **Backlog resolved:** SURFACE-2026-12-04-QUALITY-SHEET-ARIA-MODAL-WITHOUT-FOCUS-TRAP — one shared helper keeps Tab inside the new-project sheet and `ConfirmModal`.
+- **Backlog resolved:** SURFACE-2026-12-04-QUALITY-DRIVE-MODE-SELECT-OPTIONS-TRIPLICATED — the picker row, workspace header and new-project sheet share one drive-mode list, and the profile list is shared too.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-SWITCH-LOSSES-COMPUTED-TWICE — the agent-switch dialog shows the losses that opened it.
 
 ## 2026-12-23
 

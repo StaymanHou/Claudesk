@@ -1,6 +1,7 @@
 //! M12 WP3 — the batched auto-resume announcement (`picker_announce_actions`).
 //!
-//! One call per picker open returns the predicted action for **every** project, so the
+//! One call (at picker open, and again after a row's agent or profile changes) returns the
+//! predicted action for **every** project, so the
 //! picker row can state what a click will fire before you click it.
 //!
 //! ```jsonc

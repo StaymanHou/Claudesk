@@ -37,8 +37,9 @@ interface PickerOverlayProps {
  * <body> and the new center-stage pane took no keys until clicked (measured live,
  * paydown-2026-11-27 WP5). A stale target (inside `[inert]`, or detached because its workspace
  * closed) therefore hands focus to the CENTER-STAGE workspace's CC pane instead, through the handle
- * that workspace registered (`focusTerminal`, the call a plain center-stage switch makes). The inert check is explicit, not left to the browser, so it
- * also holds where `inert` is not enforced (jsdom).
+ * that workspace registered (`focusTerminal`, the call a plain center-stage switch makes). The
+ * inert check is explicit, not left to the browser, so it also holds where `inert` is not enforced
+ * (jsdom).
  */
 export function restoreFocus(el: Element | null): void {
   if (!(el instanceof HTMLElement) || el === document.body) return;

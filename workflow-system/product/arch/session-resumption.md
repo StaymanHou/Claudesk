@@ -178,11 +178,15 @@ probe facts in that module's docs (CC 2.1.327, local and the mini):
 
 ### The announcement: a prediction, never the input to the action
 
-`picker_announce_actions` is a **new sibling command**, one call per picker open, **zero per-row IPC**,
+`picker_announce_actions` is a **new sibling command**, one call for the whole list, **zero per-row IPC**,
 gate-checked **server-side**. ⚠️ Deliberately *not* a widening of `list_projects`: two of its three
 consumers use only `projects.length`, so widening would make both pay N filesystem stats to learn a
 number (pinned by `listProjectsConsumers.test.ts`).
 
+- **When it is read:** at picker open, and again after an agent or profile change on any row. That
+  change clears the row's unclean flag, so its `continue` entry goes at once (`withoutContinue`, only
+  `continue`). ⚠️ The re-read is needed because the flag beats `.session.md`: a restore can be hidden
+  under the entry just dropped. Only the newest read applies (paydown-2026-12-24 WP5).
 - **⚠️ Staleness is display-only and self-correcting, because THE CLICK PATH RE-DERIVES.**
   `.session.md` can vanish while the picker is open (`/session-restore` deletes it at its own step 7
   — observed live). Worst case is a label that promised an action and nothing firing, **never a wrong
@@ -592,6 +596,7 @@ Open Folder… ─▶ native dialog ─▶ picked path
   is no CSS custom-property layer).
 
 - **⚙️ As built (WP2, 2026-12-04, `50fd93f`)** (where this differs from the design text above, this wins):
+  - paydown-2026-12-24 WP5: Open Folder… is disabled until the first list load settles (success or failure), because "is it listed?" reads that list; Tab cycles inside the sheet (`components/focusTrap.ts`, shared with `ConfirmModal`), and a refused open puts focus back on Open.
   - The pure module is **`components/picker/newProjectSheetLines.ts`** (`newProjectSheet.ts` collides case-insensitively with `NewProjectSheet.tsx` on macOS). Exports: `SheetDraft`, `SheetContext`, `freshSheetDraft`, `newProjectSheetLines` (returns `order` = the present lines, agent first, plus `agentOptions` / `profileNames`), `applySheetChange`, `sheetToInitial`, `sheetFolderName`.
   - ⚠️ **The funnel is a CALLBACK, not the raw gate + host.** `SheetContext.workflowApplicable(profile, storedAgent)` is built in `ProjectPicker` as `isWorkflowApplicable(gateOn, profile, hostSubstrateFor(path, hostMap), readAgent(agent))`: `workflowApplicableGuard.test.ts` requires every funnel call's host from a seam call and agent from `readAgent(`, and forbids reading the picker's `gateOn` binding except as the funnel's first argument. The `cellLines` precedent (a derivation takes the funnel's OUTPUT). So the draft holds the agent in its **stored** form (`null` = Claude Code).
   - `applySheetAgentSwitch` became **`applySheetChange(draft, change, ctx)`**: EVERY edit clears what it hides (an `agy` switch clears profile, model, drive mode; a non-default profile clears the drive mode). Switching back restores nothing.

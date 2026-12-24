@@ -620,12 +620,13 @@ pub fn run() {
             // The supervisor activity record: an opaque-line append and a raw-line read (R-4).
             supervisor_activity::commands::supervisor_activity_append,
             supervisor_activity::commands::supervisor_activity_read,
-            // M12 WP3: the batched auto-resume announcement. ONE call per picker open
-            // returning every project's predicted action; gate-checked server-side, so an
-            // OFF gate returns {} without statting any project dir. Deliberately a sibling
-            // of `list_projects` rather than a widening of it — two of that command's three
-            // consumers use only `projects.length`, and widening would make them pay N
-            // filesystem stats to learn a number (WP1 Verdict (b)).
+            // M12 WP3: the batched auto-resume announcement. ONE call for the whole list (at
+            // picker open, and after an agent or profile change) returning every project's
+            // predicted action; gate-checked server-side, so an OFF gate returns {} without
+            // statting any project dir. Deliberately a sibling of `list_projects` rather than a
+            // widening of it: two of that command's three consumers use only `projects.length`,
+            // and widening would make them pay N filesystem stats to learn a number (WP1
+            // Verdict (b)).
             announce::commands::picker_announce_actions,
             cc_session::commands::cc_spawn,
             // WP9: second-terminal panel — spawns the user's login shell (not claude)

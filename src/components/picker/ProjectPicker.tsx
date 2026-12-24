@@ -232,8 +232,9 @@ export function ProjectPicker({
   // M17 WP2 — whether the "Add remote project…" form is showing.
   const [addingRemote, setAddingRemote] = useState(false);
   // M12 WP3 — the batched auto-resume announcement. ONE call for the whole
-  // list, at open and after an agent or profile change (never a per-row probe: M11.5 WP1's review found the model cell issuing an IPC read per row for
-  // a value already on the wire, and this is the same surface). `{}` until it resolves.
+  // list, at open and after an agent or profile change (never a per-row probe: M11.5 WP1's
+  // review found the model cell issuing an IPC read per row for a value already on the wire,
+  // and this is the same surface). `{}` until it resolves.
   //
   // ⚠️ NOT `{}` forever when the gate is off — that claim predates the 2026-08-05 move to a
   // PER-ARM gate and was corrected at the 2026-08-12 paydown sweep. The ungated `--continue`

@@ -1,6 +1,6 @@
 ---
 workflow: feature
-state: ship (complete)
+state: Completed 2026-12-24
 created: 2026-12-24
 drive_mode: autopilot
 ---
@@ -8,7 +8,7 @@ drive_mode: autopilot
 # Feature: Paydown 2026-12-24 WP5 — Picker and dialogs
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** Completed 2026-12-24
 **Created:** 2026-12-24
 **Source:** `workflow-system/product/backlog-paydown-wbs.md` §WP5 (defaults D5, D6)
 
@@ -96,8 +96,8 @@ Folder… can route on a list that has not loaded, two dialogs let Tab escape, a
     Test scope: full — last phase
 
 ## Current Node
-- **Path:** Feature > review-quality
-- **Active scope:** review-quality
+- **Path:** Feature > closed
+- **Active scope:** none
 - **Blocked:** none
 - **Unvisited:** none
 - **Open discoveries:** two load-sensitive tests
@@ -106,3 +106,18 @@ Folder… can route on a list that has not loaded, two dialogs let Tab escape, a
 <!-- Format: [SURFACED-<date>] <target node> — <summary>
      Each entry is also logged to workflow-system/state/backlog.md -->
 - [SURFACED-2026-12-24] Phase 1 verify-auto — two tests fail when every gate step runs at once (6 lanes) and pass in the two-lane form: `print_first_and_the_alarm_bounds_a_stdin_that_never_closes` and `remoteRightPanelLive` "⌘P opens the finder and ⌘⇧F opens search"
+
+## Code-Quality Review — 2026-12-24 (`7250efb..87c1dd4`)
+0 CRITICAL, 0 MAJOR, 4 MINOR. All four FIXED in the finalize commit instead of backlogged (a paydown WP; each was a few lines):
+- **MINOR (fixed)** `NewProjectSheet.submit`: after a refused open, focus never returned to Open. Now it does, only when Open was the control used; 2 tests, 2 mutants killed.
+- **MINOR (fixed)** "one call per picker open" was stale in `arch/session-resumption.md` and three Rust comments.
+- **MINOR (fixed)** `companionTargets.ts` did not say that desktop focus restore also uses it.
+- **MINOR (fixed)** three spliced comments were not re-wrapped.
+
+## Retrospect
+- **What changed in our understanding:** the unclean flag HIDES a restore pointer, so the WBS rule (drop only `continue`) was not enough by itself; the picker must re-read after a switch.
+- **Assumptions that held:** the backend clears only the flag on both switches; the companion registry already had the focus handle the fallback needed.
+- **Assumptions that were wrong:** the inherited ⌘⇧digit test proved the fallback. It did not: the switch itself focuses the new pane, so the fallback could be deleted with the test green.
+- **Approach delta:** the review's four MINOR findings were fixed instead of backlogged; a refused open now returns focus to Open.
+
+**Closure:** Requester = operator; closure notice for self-record.

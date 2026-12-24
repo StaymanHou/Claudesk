@@ -159,7 +159,7 @@ No executable change. ⚠️ Keep the RUSTDOC gate step (D9) in its own commit: 
   · QF `11-27-WP6-REMOTE-READ-ASSERT-WEAKER-THAN-ITS-COMMENT`
 - **Readability:** QF `12-02-WP5-TEST-CALLSITE-CHURN` (last; mechanical, token-diffed)
 
-## WP5: Picker and dialogs  `[impact: Med–High · effort: S · risk: Low–Med]` · feature
+## WP5: Picker and dialogs ✅ DONE 2026-12-24  `[impact: Med–High · effort: S · risk: Low–Med]` · feature
 
 - QF `12-02-AGENT-SWITCH-DROPS-RESTORE-ANNOUNCEMENT` (**MAJOR**, the sweep's one confirmed user-facing
   bug: a missed auto-resume) + BL `12-02-PROFILE-SWITCH-LEAVES-STALE-ANNOUNCEMENT`: one rule, used by

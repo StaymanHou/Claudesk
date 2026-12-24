@@ -167,7 +167,7 @@ the durability half holds — that is what the pain point was about, not the WBS
 
 ## Code-quality findings — paydown-2026-11-27-wp5-input-and-listeners (2026-11-27)
 
-- **Pointer:** 3 open: `2026-11-27-QUALITY-RESTOREFOCUS-FALLBACK-USES-TEST-HOOK-SELECTOR`, `2026-11-27-QUALITY-WORKSPACE-REDUNDANT-WORKFLOW-DERIVATION`, `2026-11-27-QUALITY-DRIFT-COPY-UNEVEN-ORIGIN-WORDING`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp5-input-and-listeners — 2026-11-27`.
+- **Pointer:** 2 open: `2026-11-27-QUALITY-WORKSPACE-REDUNDANT-WORKFLOW-DERIVATION`, `2026-11-27-QUALITY-DRIFT-COPY-UNEVEN-ORIGIN-WORDING`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp5-input-and-listeners — 2026-11-27`.
 - **Priority:** medium
 - **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
@@ -204,7 +204,7 @@ the durability half holds — that is what the pain point was about, not the WBS
 
 ## Code-quality findings — m19-wp4-agy-surfaces-picker (2026-12-02)
 
-- **Pointer:** 4 open: `2026-12-02-QUALITY-AGENT-SWITCH-DROPS-RESTORE-ANNOUNCEMENT`, `2026-12-02-QUALITY-SURFACES-CAPS-MAPPING-LOSSY`, `2026-12-02-QUALITY-SWITCH-LOSSES-COMPUTED-TWICE`, `2026-12-02-QUALITY-RIGHTPANEL-SURFACES-UNDEFINED-AGENT`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp4-agy-surfaces-picker — 2026-12-02`.
+- **Pointer:** 2 open: `2026-12-02-QUALITY-SURFACES-CAPS-MAPPING-LOSSY`, `2026-12-02-QUALITY-RIGHTPANEL-SURFACES-UNDEFINED-AGENT`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp4-agy-surfaces-picker — 2026-12-02`.
 - **Priority:** medium
 - **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
@@ -217,17 +217,6 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Suggested action:** Inject the stat (`has_session_md` as a `&dyn Fn(&Path) -> bool`, like `has_conversation`) into `announce_actions_with`, and assert it is never called for an OFF-gate row and for an `agy` row; mutation-prove both.
 - **Priority:** low
 - **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
-
-## SURFACE-2026-12-02-PROFILE-SWITCH-LEAVES-STALE-ANNOUNCEMENT
-- **Source:** feature:build (M19 WP4 Phase 2 back-loop)
-- **Target level:** product:wbs
-- **Type:** bug (cosmetic)
-- **Summary:** Changing a row's PROFILE in the picker leaves its `↻ continue` announcement on screen, though `set_project_profile` cleared the row's unclean-exit flag backend-side. The announce map is read once at picker mount.
-- **Context:** The agent switch had the same defect and the operator ruled "after switching, the ↻ continue state should just be reset and gone" (M19 WP4 Phase 2 verify-human); that fix (`withoutAnnouncement` in `handleAgentCommitted`) was not extended to the profile handler because it was not asked for. Harmless (the click re-derives and resumes nothing) but the label is untrue.
-- **Suggested action:** call `setAnnounceMap((m) => withoutAnnouncement(m, projectPath))` in `ProjectPicker`'s `handleProfileCommitted` too, with a live test like `pickerAgentLineLive`'s.
-- **Priority:** low
-- **Status:** deferred — carry to next cycle *(M19 close, 2026-12-03)*
-
 
 ## Code-quality findings — m19-wp5-agy-status-backend (2026-12-02)
 
@@ -249,12 +238,6 @@ the durability half holds — that is what the pain point was about, not the WBS
 
 - **Pointer:** 3 open: `2026-12-03-QUALITY-HOOK-INSTALL-ERROR-HAS-NO-SUBSCRIBER`, `2026-12-03-QUALITY-NAMED-ENTRY-DUPLICATE-CHECK-ONLY-FIRST`, `2026-12-03-QUALITY-NAMED-ENTRY-RMW-RACE-UNDOCUMENTED`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp6-agy-hooks-install — 2026-12-03`.
 - **Priority:** medium
-- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
-
-## Code-quality findings — m20-wp2-new-project-sheet (2026-12-04)
-
-- **Pointer:** 3 open: `2026-12-04-QUALITY-SHEET-ROUTES-ON-PRE-LOAD-RECENTS`, `2026-12-04-QUALITY-SHEET-ARIA-MODAL-WITHOUT-FOCUS-TRAP`, `2026-12-04-QUALITY-DRIVE-MODE-SELECT-OPTIONS-TRIPLICATED`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m20-wp2-new-project-sheet — 2026-12-04`.
-- **Priority:** low
 - **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
 ## SURFACE-2026-12-18-PIP-STUCK-ON-ONE-DESKTOP
@@ -309,5 +292,15 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Summary:** With lint, format, tsc, check:link, vitest and the Rust lane all started at once, one run failed `agy_hook_pl_output` → `print_first_and_the_alarm_bounds_a_stdin_that_never_closes` (stdout closed at 1014 ms, bound 800 ms) and `remoteRightPanelLive.test.tsx` → "⌘P opens the finder and ⌘⇧F opens search" (search panel not mounted yet after a fixed settle). Both passed 4/4 alone and in the two-lane gate.
 - **Context:** Neither file was touched by WP5. The Rust bound proves the script closes stdout before its alarm, so it can only grow while it stays below the alarm.
 - **Suggested action:** wait for the panel instead of a fixed settle in the vitest case; for the Rust case raise the bound toward the alarm's own limit, or run the static checks before vitest (36 s, what WP5 did).
+- **Priority:** low
+- **Status:** pending
+
+## SURFACE-2026-12-24-OTHER-ARIA-MODAL-DIALOGS-DO-NOT-TRAP-TAB
+- **Source:** feature:finalize (paydown-2026-12-24 WP5)
+- **Target level:** product:wbs
+- **Type:** tech-debt (a11y / keyboard)
+- **Summary:** WP5 gave the new-project sheet and `ConfirmModal` a shared Tab trap (`src/components/focusTrap.ts`). The Phone sheet, Settings panel, workflow invite, New profile wizard and `DriveModeConfirm` also declare `aria-modal="true"` and still let Tab leave.
+- **Context:** Default D5 covered only the first two. The helper is ready to reuse; each dialog also needs `tabIndex={-1}` and a backdrop that does not move focus.
+- **Suggested action:** call `trapTab` in each, with a case per dialog in `focusTrapLive.test.tsx`.
 - **Priority:** low
 - **Status:** pending

@@ -11,6 +11,9 @@
 //   IS "no such workspace open" (`unknown_workspace`).
 // - App registers the app-level handle (promotion, the picker) once.
 //
+// ⚠️ Not the phone's alone: the desktop's `restoreFocus` (`PickerOverlay.tsx`, also the Phone sheet)
+// calls `centerStage()` + `focusTerminal()`, so registration must never depend on the link being on.
+//
 // A tiny registry, not React state: the bridge reads it at request time.
 
 import type { CompanionCommand } from "./companionStore";
