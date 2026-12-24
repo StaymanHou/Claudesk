@@ -31,7 +31,8 @@ real chronology.
 
 ## pnpm verify:auto
 
-- **Last:** 84s (2026-12-21, task m21-wp5-networks-module T4 (full), EXIT=0; incremental, timeout kept at the cold-run value)
+- **Last:** 68s (2026-12-24, companion-address-only-code task act, every step run as two parallel lanes (webview / Rust), all EXIT=0; incremental, timeout kept at the cold-run value)
+- **Prior:** 84s (2026-12-21, task m21-wp5-networks-module T4 (full), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 85s (2026-12-21, m21-wp5 Phase 2 verify-codify (full, last phase), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 81s (2026-12-21, m21-wp5 Phase 2 P2.5 build (full), EXIT=0; incremental, timeout kept at the cold-run value)
 - **Prior:** 78s (2026-12-21, m21-wp5 Phase 2 verify-auto after F12 (full), EXIT=0; incremental, timeout kept at the cold-run value)

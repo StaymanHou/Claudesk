@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-24
+
+- **Task closed:** With a phone paired, the Phone sheet can show an address-only QR code (the Mac's current address, no pairing code), so the phone can find the Mac on a network that blocks multicast DNS without unpairing; it opens no pairing window.
+
 ## 2026-12-23
 
 - **Product cycle complete:** M21 (companion link) closed after five shipped work packages: a paired phone sees every workspace and drives Claudesk over a pinned mutual-TLS link on the tailnet or a trusted Wi-Fi network, released in v0.12.0; the installed-build acceptance (WP6) was waived by the operator in favour of dogfooding, not passed.
