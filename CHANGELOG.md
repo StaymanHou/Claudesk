@@ -111,6 +111,7 @@
 - **Backlog resolved:** SURFACE-2026-12-02-QUALITY-SPAWN-RE-RESOLVES-HOME-AND-DATA-DIR — the spawn reads the home and the app-data folder once each, and its transcript check is a named, tested function.
 - **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP9-GUARD-FAILURE-MESSAGES-DUMP-BODY — each guard over the spawn's text names the property that broke before it prints the code.
 - **Backlog resolved:** SURFACE-2026-12-18-PIP-STUCK-ON-ONE-DESKTOP — confirmed on the installed `v0.12.1`: after more than four hours of use the mini player was still on all four desktops (readings at 12:06, 12:08 and 15:04).
+- **Task closed:** Pruned the project `CLAUDE.md` from 38.8k to about 33k characters: duplicated decisions and closed-milestone rules now live only in the architecture and lesson docs, and stale claims (a menu-bar popover, the drive-mode selector's place) are corrected.
 
 ## 2026-12-23
 

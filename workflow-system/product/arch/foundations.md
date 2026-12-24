@@ -66,15 +66,19 @@ This is a desktop application targeting macOS. Tauri development requires direct
 pnpm install            # frontend deps
 cd src-tauri && cargo fetch   # backend deps
 cd ..
-pnpm tauri dev          # development run (Vite + Tauri together)
+pnpm tauri:dev          # development run (Vite + Tauri together), under the dev identity
 ```
 
 **Build commands during dev:**
-- `pnpm tauri dev` — full app, live reload
+- `pnpm tauri:dev` — full app, live reload (never plain `pnpm tauri dev`: see "Dev/prod isolation")
 - `pnpm tauri build` — production .app bundle
 - `cargo test` (inside `src-tauri/`) — Rust unit tests
 - `pnpm test` — frontend tests (Vitest)
 - Lint: `pnpm lint` (eslint), `cargo clippy` (Rust)
+
+### Dev/prod isolation
+
+(2026-06-24; moved here from `CLAUDE.md` 2026-12-24.) `pnpm tauri:dev` launches with `--config src-tauri/tauri.dev.json`, which overlays a distinct bundle identifier `com.claudesk.app.dev` (productName "Claudesk Dev", window title "Claudesk (dev)"). This isolates the dev build's app-data dir, `projects.json`, hook socket, deployed hook script (`claudesk-hook-dev.pl`), and `~/.claude/settings.json` registration from a production install (`com.claudesk.app`) — so the installed `.app` and `pnpm tauri:dev` can run **concurrently** with no cross-talk (required for dogfooding Claudesk with Claudesk). The hook-script basename + registration marker derive from the running app's identifier at runtime (single source of truth — `hook_install::commands::script_basename`); a dev build's `projects.json` seeds once from the prod list on first launch. Plain `pnpm tauri dev` (no overlay) would collide with a prod install — use `pnpm tauri:dev`.
 
 ## System Design
 
