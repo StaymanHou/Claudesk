@@ -186,14 +186,13 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Status:** pending
 
 ## SURFACE-2026-12-24-COMPANION-REMOTE-SESSION-COMMAND
-- **Source:** inbox (`2026-12-24-claudesk-companion-remote-session-command.md`, archived; the full request and its test evidence are there). Accepted by the operator 2026-12-24.
-- **Target level:** product:wbs
-- **Type:** new-work (companion link)
-- **Summary:** `run_command {command: "remote_session"}`: turn on Claude Code Remote Control (`/rc`) in a workspace's live local session, answer at once, then push `remote_session` with the session's `cse_…` ID (or `failed` in plain words, within 20 s). The phone opens it in the Claude app. This replaces the CC-pane stream they had planned to ask for.
-- **Context:** open points for the spec: (1) `/rc` typed over an open question was submitted as the answer, so refuse with a new `waiting_for_answer` code; the tell must not be `awaiting_input`, which a verify-human pause also shows. (2) An unsent draft in the terminal's input: `/clear`'s fire has no draft handling to copy. (3) The ID comes from the transcript's `bridge-session` line and the question lead from `~/.claude/sessions/<pid>.json`, both undocumented: a missing or changed shape must answer `failed`. (4) SSH workspaces. (5) Only the operator's tap may turn it on, and neither side logs the ID.
-- **Suggested action:** `/feature-spec` once the 2026-12-24 paydown sweep is folded back; start with live probes of points 1–3.
+- **Source:** the companion project's request; the command itself is built (`4596db5`, archived WIP `companion-remote-session.md`)
+- **Target level:** task (a message)
+- **Type:** follow-up
+- **Summary:** Tell the companion project which release has `run_command remote_session`. It is waiting for that message.
+- **Suggested action:** after the `/release` that carries it, write one file to `claudesk-companion/workflow-system/inbox/` naming the version. Say that the push echoes `req_id`, the ID is sent as `session_…`, and `surface_absent` can carry the "draft set aside" words.
 - **Priority:** medium
-- **Status:** pending
+- **Status:** open — waits on the next release
 
 ## SURFACE-2026-12-24-STATUS-CHANNEL-INSTALLED-BUILD-CHECK
 - **Source:** paydown 2026-12-24 WP8 (`d07b8a1`), carried over at the sweep's fold-back
@@ -214,3 +213,9 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Suggested action:** after `remote_session` ships, reuse its typing path for these buttons.
 - **Priority:** low
 - **Status:** open
+
+## Code-quality findings — companion-remote-session (2026-12-24)
+- **Pointer:** 1 MAJOR + 5 MINOR in [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md): the first status read does not retry, the check order while connecting, an untested command body, a shared lock, a duplicate type, a nested ternary.
+- **Priority:** medium (1), low (5)
+- **Status:** pending
+- **Pickup shape:** one `/feature-refactor` pass; the first two are worth doing before the release that carries `remote_session`.

@@ -112,6 +112,8 @@
 - **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP9-GUARD-FAILURE-MESSAGES-DUMP-BODY — each guard over the spawn's text names the property that broke before it prints the code.
 - **Backlog resolved:** SURFACE-2026-12-18-PIP-STUCK-ON-ONE-DESKTOP — confirmed on the installed `v0.12.1`: after more than four hours of use the mini player was still on all four desktops (readings at 12:06, 12:08 and 15:04).
 - **Task closed:** Pruned the project `CLAUDE.md` from 38.8k to about 33k characters: duplicated decisions and closed-milestone rules now live only in the architecture and lesson docs, and stale claims (a menu-bar popover, the drive-mode selector's place) are corrected.
+- **Feature shipped:** one tap on the paired phone (`run_command remote_session`) turns on Claude Code Remote Control in a workspace's live local session and sends its ID, so the phone opens it in the Claude app; it never answers an open question, and an unsent draft is kept.
+- **Backlog resolved:** SURFACE-2026-12-24-COMPANION-REMOTE-SESSION-COMMAND — built as the `remote_session` command (the entry stays open only to tell the companion project which release has it).
 
 ## 2026-12-23
 

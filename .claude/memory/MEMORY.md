@@ -93,6 +93,7 @@
 - [Live preflight harness](remote-preflight-live-test-harness.md) — Check the add-time preflight on a real host via the ignored `live_preflight_against_a_real_host` + `CLAUDESK_TEST_REMOTE_HOST/_PATH`; no source edit.
 - [agy probe hygiene](agy-probe-hygiene.md) — `~/.gemini/config/hooks.json` is global: gate a probe hook's OUTPUT on cwd; never `agy -c` without an exact key (opens a real conversation); `printf`, not zsh `echo`, for driver lines; `agy` self-updates mid-session; "loaded N named hooks" ≠ ran (dead-socket trace is the control).
 - [Trust dialog exits](cc-trust-dialog-defaults-to-exit.md) — Defaults to "No, exit"; read the pane, answer ↓ then \r.
+- [Companion link, stand-in phone](companion-link-live-check-with-stand-in-phone.md) — Swap the certificate hash in the dev `link.json` (app stopped), never unpair the real phone; type as the operator via `Terminal.input(s, true)`.
 - [Drive the real hook](drive-status-channel-with-real-hook-script.md) — Pipe a payload into the working-tree hook script at the dev socket; a late-mount PiP check needs dev `pip_mode` off until after the event.
 - [WKWebView perf](wp4-macos-perf-measurement.md) — How to measure CPU, RAM and frame time on macOS.
 - [fs::copy keeps source mtime](macos-fs-copy-keeps-source-mtime.md) — A deploy's mtime can't prove it ran; use ctime or a same-launch birth time.

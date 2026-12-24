@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: open a workspace's session in the Claude app (`remote_session`)
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** Completed 2026-12-24 (`4596db5`)
 **Created:** 2026-12-24
 **Entry:** spec (complex feature)
 **Source:** `SURFACE-2026-12-24-COMPANION-REMOTE-SESSION-COMMAND`; the full request is `workflow-system/inbox/archive/2026-12-24-claudesk-companion-remote-session-command.md`
@@ -188,7 +188,7 @@ None. (The companion answered 2026-12-24: both ID forms open the session.)
 After ship: tell the companion's inbox which build has it.
 
 ## Current Node
-- **Path:** Feature > ship
+- **Path:** Feature > finalize
 - **Active scope:** none
 - **Blocked:** none
 - **Unvisited:** none
@@ -197,3 +197,21 @@ After ship: tell the companion's inbox which build has it.
 ## Discoveries
 
 - [SURFACED-2026-12-24] header `clear` / `restore` buttons and the phone's `clear` / `session_restore`: typed after an unsent draft, the command is expected to be submitted as part of it (seen here as `second draft/rc`; not tested for `/clear`). The Ctrl+S approach may fix them too.
+
+## Code-Quality Review
+
+Reviewed `4596db5` (2026-12-24): 0 CRITICAL, 1 MAJOR, 6 MINOR. Assessment: well built on a fragile (undocumented) foundation that it handles openly; nothing calls for a refactor before finalize.
+
+**Strengths:** the undocumented file is confined to one module and an unknown shape never reads as "off"; `decide()` is pure and one lock covers check and write; the result-before-push order is explained and tested; the existing funnels are reused.
+
+- **MAJOR** — `begin` treats one failed status read as final, `watch` retries → backlogged
+- **MINOR** — the `connecting` arm hides an open question; the command body is mostly untested; the `typed` lock spans a PTY write; `Refused` duplicates `ErrorBody`; the refusal ternary in `Workspace.tsx` → backlogged
+- **MINOR** — `CLAUDE.md` does not name the status file as an exception to "state comes from the hook channel" → fixed at finalize
+
+## Retrospect
+- **What changed in our understanding:** Claude Code's own `sessions/<pid>.json` answers all three open points (question open, Remote Control ID, last prompt time), so neither the transcript nor the hook channel is needed. Ctrl+S is a toggle on an empty input, which made the draft fix itself a hazard.
+- **Assumptions that held:** `/rc` works mid-turn; a verify-human pause can be told from a question; the draft can be kept.
+- **Assumptions that were wrong:** that Enter means "a prompt was sent" (it may hit an empty input or answer a question); that a 19 s "connecting" mark could be left to expire (connect, disconnect, tap typed nothing; found live); that the ID's prefix had to be changed.
+- **Approach delta:** the stash rule compares the Ctrl+S time with `promptedAt` instead of a flag cleared on Enter; the push gained `req_id` at the companion's request.
+
+**Closure:** requester = operator and the companion project. The wire shape and `req_id` were confirmed to it; the build message waits on a release.
