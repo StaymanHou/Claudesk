@@ -251,3 +251,13 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Suggested action:** call `trapTab` in each, with a case per dialog in `focusTrapLive.test.tsx`.
 - **Priority:** low
 - **Status:** pending
+
+## SURFACE-2026-12-24-COMPANION-REMOTE-SESSION-COMMAND
+- **Source:** inbox (`2026-12-24-claudesk-companion-remote-session-command.md`, archived; the full request and its test evidence are there). Accepted by the operator 2026-12-24.
+- **Target level:** product:wbs
+- **Type:** new-work (companion link)
+- **Summary:** `run_command {command: "remote_session"}`: turn on Claude Code Remote Control (`/rc`) in a workspace's live local session, answer at once, then push `remote_session` with the session's `cse_…` ID (or `failed` in plain words, within 20 s). The phone opens it in the Claude app. This replaces the CC-pane stream they had planned to ask for.
+- **Context:** open points for the spec: (1) `/rc` typed over an open question was submitted as the answer, so refuse with a new `waiting_for_answer` code; the tell must not be `awaiting_input`, which a verify-human pause also shows. (2) An unsent draft in the terminal's input: `/clear`'s fire has no draft handling to copy. (3) The ID comes from the transcript's `bridge-session` line and the question lead from `~/.claude/sessions/<pid>.json`, both undocumented: a missing or changed shape must answer `failed`. (4) SSH workspaces. (5) Only the operator's tap may turn it on, and neither side logs the ID.
+- **Suggested action:** `/feature-spec` once the 2026-12-24 paydown sweep is folded back; start with live probes of points 1–3.
+- **Priority:** medium
+- **Status:** pending
