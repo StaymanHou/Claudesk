@@ -253,6 +253,7 @@ real chronology.
 - **Last:** 119s (2026-12-24, /release v0.12.1: cold build alone, after a cargo clean that removed 27173 files / 14.6 GiB; Apple-signed + minisign-signed; notarization a separate notarytool round-trip, not counted)
 - **Use timeout:** 600000
 - **History:**
+  - 110s — 2026-12-24 (/release v0.12.2: cargo clean 74125 files/25.8GiB, signed; notarization not counted)
   - 154s — 2026-12-21 (/release v0.12.0: cargo clean + cold build, signed + notarized)
   - 108s — 2026-12-16 (/release v0.11.3: cargo clean + cold build, signed + notarized)
   - 111s — 2026-12-15 (/release v0.11.2: cargo clean + cold build, signed + notarized)
@@ -297,6 +298,7 @@ real chronology.
 - **Last:** 38s (2026-12-24, standalone dev app rebuild for claudesk-companion; warm cargo, timeout kept at the cold-run value)
 - **Use timeout:** 155000
 - **History:**
+  - 55s — 2026-12-24 (standalone dev app rebuild at v0.12.2, cold after cargo clean)
   - 38s — 2026-12-24 (standalone dev app rebuild, warm cargo)
   - 63s — 2026-12-03 (m19-wp7 Phase 2, cold cargo)
 

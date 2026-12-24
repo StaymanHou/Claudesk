@@ -185,15 +185,6 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Priority:** low
 - **Status:** pending
 
-## SURFACE-2026-12-24-COMPANION-REMOTE-SESSION-COMMAND
-- **Source:** the companion project's request; the command itself is built (`4596db5`, archived WIP `companion-remote-session.md`)
-- **Target level:** task (a message)
-- **Type:** follow-up
-- **Summary:** Tell the companion project which release has `run_command remote_session`. It is waiting for that message.
-- **Suggested action:** after the `/release` that carries it, write one file to `claudesk-companion/workflow-system/inbox/` naming the version. Say that the push echoes `req_id`, the ID is sent as `session_…`, and `surface_absent` can carry the "draft set aside" words.
-- **Priority:** medium
-- **Status:** open — waits on the next release
-
 ## SURFACE-2026-12-24-STATUS-CHANNEL-INSTALLED-BUILD-CHECK
 - **Source:** paydown 2026-12-24 WP8 (`d07b8a1`), carried over at the sweep's fold-back
 - **Target level:** task (verification only)

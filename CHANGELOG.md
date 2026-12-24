@@ -121,6 +121,7 @@
 - **Backlog resolved:** SURFACE-2026-12-24-QUALITY-TYPED-LOCK-HELD-ACROSS-A-PTY-WRITE — each session has its own gate for the check and the write, so a stalled write no longer holds this lock for other workspaces or for the push.
 - **Backlog resolved:** SURFACE-2026-12-24-QUALITY-REFUSED-DUPLICATES-ERRORBODY — `Refused` is gone; the command returns the protocol's own `ErrorBody`.
 - **Backlog resolved:** SURFACE-2026-12-24-QUALITY-RUN-COMMAND-REFUSAL-NESTED-TERNARY — the refusal messages are a table keyed by command, so a new command without one fails to compile.
+- **Backlog resolved:** SURFACE-2026-12-24-COMPANION-REMOTE-SESSION-COMMAND — the companion project was told that `remote_session` is released in v0.12.2.
 
 ## 2026-12-23
 
