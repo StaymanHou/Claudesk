@@ -611,7 +611,7 @@ the line exists). That makes **12 subjects across 6 arms**: update `armSubjects`
 `arch.md`'s load-bearing line in the same change.
 - ⚠️ The derivation guard proves the MACHINE; a **render test of the real sheet** with the gate OFF
   proves the CALLER (the codebase's most-repeated defect shape).
-- **⚙️ As built (WP2):** `offInvariantGuard.test.ts` owns `"4 ROW-CELL/newProjectSheetLines"` (OFF title "renders no workflow line on the OFF-state new-project sheet" over every agent × profile × drive mode, plus the gate-DERIVED anti-vacuity), with the REAL funnel bound in a module-scope `sheetCtx`. The CALLER half is `pickerNewProjectSheetLive.test.tsx` "the sheet's drive-mode line follows the gate". Mutation-proven separately: a derivation ignoring the gate turns the guard red; the picker passing an always-ON gate turns ONLY the live test red. `agentTierGuard.test.tsx`'s second pin of the total moved 11 → 12 with it.
+- **⚙️ As built (WP2):** `offInvariantGuard.test.ts` owns `"4 ROW-CELL/newProjectSheetLines"` (OFF title "renders no workflow line on the OFF-state new-project sheet" over every agent × profile × drive mode, plus the gate-DERIVED anti-vacuity), with the REAL funnel bound in a module-scope `sheetCtx`. The CALLER half is `pickerNewProjectSheetLive.test.tsx` "the sheet's drive-mode line follows the gate". Mutation-proven separately: a derivation ignoring the gate turns the guard red; the picker passing an always-ON gate turns ONLY the live test red.
 
 ### §S.5 What M20 does not change
 
