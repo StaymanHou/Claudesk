@@ -20,6 +20,7 @@
 - [Kill before the fork](signal-test-kill-can-land-before-the-fork.md) — A kill on the sentinel line can precede the child: delay it inside the step; zsh resets an ignored trap in `( … )`.
 - [React 19 unmount setState silent](react19-unmounted-setstate-is-silent.md) — A console.error spy is a false green; assert no work starts after unmount.
 - [React Compiler between hooks](react-compiler-skips-on-computation-between-hooks.md) — A plain `const` between hook calls skips the whole component; errors blame unrelated callbacks.
+- [End state already reached](end-state-already-reached-by-a-sibling-mechanism.md) — Another mechanism produced it earlier in the scenario; undo it just before the step under test, and always try the "delete the feature" mutant.
 - [Unreachable mutant line](mutant-survives-because-its-line-never-executes.md) — A gate short-circuits above it; check the arm is reachable first.
 - [Caller guard for plan*](extracted-machine-needs-a-live-caller-guard.md) — A pure module's tests can't see it has no callers; guard each exported `plan*`.
 - [jsdom whole-app boot](whole-app-jsdom-boot-via-tauri-mockipc.md) — Real `main.tsx` via `mockIPC` + `shouldMockEvents` + `mockWindows` (`appBoot.test.tsx`); a document Esc does NOT close Settings there.
