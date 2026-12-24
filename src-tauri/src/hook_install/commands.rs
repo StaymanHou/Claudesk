@@ -179,8 +179,7 @@ pub fn install_on_launch(app: &AppHandle) -> Result<(), String> {
     // gets it back here. A failure on one profile is reported and does NOT stop the others, and
     // never masks the `~/.claude` result above.
     for failure in install_into_profiles(&listed_profiles(app), &command) {
-        eprintln!("[claudesk] hook install: {failure}");
-        let _ = tauri::Emitter::emit(app, "hook-install-error", failure);
+        crate::channel_problems::report(app, &failure);
     }
     default
 }
@@ -347,8 +346,8 @@ pub(crate) fn uninstall_agent_hooks(home: &Path, dev: bool) -> Vec<String> {
 }
 
 /// M19 WP6 — the launch half: called on the agent-availability worker in `lib.rs` once the map is
-/// resolved (the probe execs a process, so never on the main thread). Each failure is logged and
-/// emitted as `hook-install-error`, never swallowed.
+/// resolved (the probe execs a process, so never on the main thread). Each failure goes
+/// through [`crate::channel_problems::report`], never swallowed.
 pub fn install_agent_hooks_on_launch(
     app: &AppHandle,
     availability: &crate::agent::availability::AvailabilityMap,
@@ -376,8 +375,7 @@ pub fn install_agent_hooks_on_launch(
         )],
     };
     for failure in failures {
-        eprintln!("[claudesk] hook install: {failure}");
-        let _ = tauri::Emitter::emit(app, "hook-install-error", failure);
+        crate::channel_problems::report(app, &failure);
     }
 }
 

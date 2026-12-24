@@ -392,8 +392,8 @@ pub fn apply_link_edge(
     key: &str,
     host: &str,
     edge: LinkEdge,
-    emit: &dyn Fn(&WorkspaceStatusUpdate),
-) {
+    emit: &dyn Fn(&WorkspaceStatusUpdate) -> Result<(), String>,
+) -> Result<(), String> {
     let update = {
         let mut reg = match registry.lock() {
             Ok(r) => r,
@@ -408,12 +408,9 @@ pub fn apply_link_edge(
         };
         reg.set_link_overlay(key, link)
     };
-    if let Some(u) = update {
-        emit_settled(registry, u, &|u| {
-            emit(u);
-            Ok(())
-        })
-        .ok();
+    match update {
+        Some(u) => emit_settled(registry, u, emit),
+        None => Ok(()),
     }
 }
 
@@ -3818,7 +3815,9 @@ mod tests {
                 // `Attached` decides and emits while the drain's emit is in flight.
                 apply_link_edge(&registry, &key, "host-a", LinkEdge::Attached, &|u| {
                     wire.borrow_mut().push(u.clone());
-                });
+                    Ok(())
+                })
+                .unwrap();
             }
             wire.borrow_mut().push(u.clone());
             Ok(())
@@ -4021,6 +4020,21 @@ mod tests {
     /// The sink's body (the emitter seam): each edge goes through the registry, and the update is
     /// emitted with the registry lock RELEASED (an emit under the lock would block the drain).
     #[test]
+    fn a_failed_link_edge_emit_stops_and_is_answered() {
+        let (reg, key) = remote_reg();
+        let registry = Mutex::new(reg);
+        let tries = std::cell::Cell::new(0);
+        let result = apply_link_edge(&registry, &key, "host-a", LinkEdge::Lost, &|_| {
+            tries.set(tries.get() + 1);
+            // The view moves on meanwhile: a settle loop that ignored the failure would re-emit.
+            registry.lock().unwrap().set_link_overlay(&key, None);
+            Err("gone".to_string())
+        });
+        assert_eq!(result, Err("gone".to_string()));
+        assert_eq!(tries.get(), 1);
+    }
+
+    #[test]
     fn apply_link_edge_drives_the_overlay_and_emits_outside_the_lock() {
         let (reg, key) = remote_reg();
         let registry = Mutex::new(reg);
@@ -4031,6 +4045,7 @@ mod tests {
                 "emitted with the lock released"
             );
             emitted.borrow_mut().push((u.state, u.link.clone()));
+            Ok(())
         };
         for edge in [
             LinkEdge::Lost,
@@ -4040,7 +4055,7 @@ mod tests {
             LinkEdge::Lost,
             LinkEdge::Ended,
         ] {
-            apply_link_edge(&registry, &key, "host-a", edge, &emit);
+            apply_link_edge(&registry, &key, "host-a", edge, &emit).unwrap();
         }
         assert_eq!(
             emitted.into_inner(),

@@ -25,7 +25,8 @@
 //!   to leak across the drain thread's lifetime; the volume is one line per CC turn,
 //!   not a hot loop).
 //! - **Concurrency-safe:** each log has more than one writer thread (the status log: the
-//!   drain thread + the register/deregister commands; the supervisor activity record: an
+//!   drain thread, the register/deregister commands, the hook-listener thread and
+//!   `channel_problems::report`; the supervisor activity record: an
 //!   `async` command on runtime workers). So each line goes out as ONE `write_all`, and
 //!   rotation + write run under the process-wide [`APPEND_LOCK`]. A torn line would merge
 //!   two records into one that readers silently drop.
@@ -265,37 +266,57 @@ pub fn format_registry_line(
     format!("{ts_ms} REGISTRY op={op} id={id} raw={raw_path} key={key}{agent}")
 }
 
-/// Format the line the hook listener writes when it closes a connection that went silent
-/// past its read timeout (`hook_socket::HOOK_READ_TIMEOUT`). Pure.
+/// Which limit ended a hook connection (`hook_socket`'s `Limits`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HooksockLimit {
+    /// Silent for `HOOK_READ_TIMEOUT`.
+    Idle,
+    /// A forwarded channel still open `HOOK_FORWARDED_IDLE` after its line.
+    Forwarded,
+    /// Open for `HOOK_CONNECTION_CAP`, whatever it sent.
+    Total,
+}
+
+/// Format the line the hook listener writes when it closes a connection at one of its limits.
+/// Pure.
 ///
-/// Shape: `<ts_ms> HOOKSOCK read-timeout peer_pid=<pid|?> peer=<name|?> lines=<n> idle_ms=<ms>`
+/// Shape: `<ts_ms> HOOKSOCK read-timeout limit=<idle|forwarded|total> peer_pid=<pid|?>
+/// peer=<name|?> lines=<n> idle_ms=<ms>` (one line)
 ///
 /// `peer` is the client process name: `perl` for a local hook, `ssh` for a channel forwarded
-/// from a remote host. `lines` is how many lines that connection had already delivered (a
-/// forwarded hook that sent its line but never closed shows `lines=1`).
+/// from a remote host. `lines` is how many non-blank lines were RECEIVED on that connection,
+/// counting any that failed to parse (a forwarded hook that sent its line but never closed
+/// shows `lines=1`).
 pub fn format_hooksock_timeout_line(
     ts_ms: i64,
+    limit: HooksockLimit,
     peer_pid: Option<i32>,
     peer_name: Option<&str>,
     lines: u64,
     idle_ms: u128,
 ) -> String {
+    let limit = match limit {
+        HooksockLimit::Idle => "idle",
+        HooksockLimit::Forwarded => "forwarded",
+        HooksockLimit::Total => "total",
+    };
     let pid = peer_pid.map_or_else(|| "?".to_string(), |p| p.to_string());
     let name = match peer_name {
         Some(n) if !n.is_empty() => n,
         _ => "?",
     };
     format!(
-        "{ts_ms} HOOKSOCK read-timeout peer_pid={pid} peer={name} lines={lines} idle_ms={idle_ms}"
+        "{ts_ms} HOOKSOCK read-timeout limit={limit} peer_pid={pid} peer={name} lines={lines} idle_ms={idle_ms}"
     )
 }
 
-/// Wall-clock epoch ms for a log line's leading field. A clock before 1970 reads as 0
-/// (best-effort, like every write here).
-pub fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+/// Format the line for a failure that leaves the status dots dark
+/// ([`crate::channel_problems::report`]). Pure; one line whatever `problem` holds.
+///
+/// Shape: `<ts_ms> CHANNEL problem=<words>`
+pub fn format_channel_problem_line(ts_ms: i64, problem: &str) -> String {
+    let words = problem.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("{ts_ms} CHANNEL problem={words}")
 }
 
 #[cfg(test)]
@@ -408,20 +429,21 @@ mod tests {
     #[test]
     fn format_hooksock_timeout_line_names_the_peer_or_marks_it_unknown() {
         assert_eq!(
-            format_hooksock_timeout_line(5, Some(4242), Some("ssh"), 1, 2001),
-            "5 HOOKSOCK read-timeout peer_pid=4242 peer=ssh lines=1 idle_ms=2001"
+            format_hooksock_timeout_line(
+                5,
+                HooksockLimit::Forwarded,
+                Some(4242),
+                Some("ssh"),
+                1,
+                250
+            ),
+            "5 HOOKSOCK read-timeout limit=forwarded peer_pid=4242 peer=ssh lines=1 idle_ms=250"
         );
         // An unreadable peer (no pid, or an empty name) is `?`, never an empty field.
         assert_eq!(
-            format_hooksock_timeout_line(5, None, Some(""), 0, 2000),
-            "5 HOOKSOCK read-timeout peer_pid=? peer=? lines=0 idle_ms=2000"
+            format_hooksock_timeout_line(5, HooksockLimit::Idle, None, Some(""), 0, 2000),
+            "5 HOOKSOCK read-timeout limit=idle peer_pid=? peer=? lines=0 idle_ms=2000"
         );
-    }
-
-    #[test]
-    fn now_ms_is_a_current_epoch_ms() {
-        // After 2020-01-01 and not in seconds: a mutant returning 0 or seconds fails.
-        assert!(now_ms() > 1_577_836_800_000);
     }
 
     #[test]

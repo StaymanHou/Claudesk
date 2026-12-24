@@ -39,6 +39,7 @@
 //!   so they test against a `TempDir`. The launch wiring (resolving the real
 //!   `~/.claude/settings.json`, copying the script, chmod) lives in `commands`.
 
+mod atomic_write;
 pub mod commands;
 pub mod named_entry;
 
@@ -280,18 +281,12 @@ fn read_settings(settings_path: &Path) -> Result<Value, HookInstallError> {
     }
 }
 
-/// Atomically write `settings` to `settings_path`: serialize → `<path>.claudesk.tmp`
-/// → `rename`. A crash mid-write leaves the live file untouched. Preserves pretty
-/// formatting + a trailing newline (matches how editors leave the file).
+/// Write `settings` to `settings_path` through [`atomic_write::replace_file`] (atomic, through a
+/// symlink, mode kept). Pretty formatting + a trailing newline (how editors leave the file).
 fn write_settings(settings_path: &Path, settings: &Value) -> Result<(), HookInstallError> {
-    let mut tmp = settings_path.as_os_str().to_owned();
-    tmp.push(SETTINGS_TMP_SUFFIX);
-    let tmp = std::path::PathBuf::from(tmp);
-
     let mut json = serde_json::to_vec_pretty(settings)?;
     json.push(b'\n');
-    std::fs::write(&tmp, &json)?;
-    std::fs::rename(&tmp, settings_path)?;
+    atomic_write::replace_file(settings_path, SETTINGS_TMP_SUFFIX, &json)?;
     Ok(())
 }
 
@@ -325,6 +320,27 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tempfile::TempDir;
+
+    #[test]
+    fn a_symlinked_settings_file_stays_a_link_through_install_and_uninstall() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let real = dir.path().join("dotfiles.json");
+        let link = dir.path().join("settings.json");
+        std::fs::write(&real, r#"{"model": "x"}"#).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let command = "CLAUDESK_HOOK_SOCK='/s' /usr/bin/perl '/d/claudesk-hook.pl'";
+        install(&link, command).unwrap();
+        let text = std::fs::read_to_string(&real).unwrap();
+        assert!(
+            text.contains("claudesk-hook.pl") && text.contains("model"),
+            "{text}"
+        );
+        uninstall(&link, command).unwrap();
+        assert!(!std::fs::read_to_string(&real)
+            .unwrap()
+            .contains("claudesk-hook.pl"));
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    }
 
     const CMD: &str = "/usr/bin/perl /app-data/claudesk-hook.pl";
     const OTHER: &str = "~/.claude/hooks/claude-time-hook.pl";

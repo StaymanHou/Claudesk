@@ -57,7 +57,8 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use thiserror::Error;
 
-use crate::status_log::{format_hooksock_timeout_line, now_ms, StatusLog};
+use crate::status_log::{format_hooksock_timeout_line, HooksockLimit, StatusLog};
+use crate::time_store::now_ms;
 
 /// How long an accepted connection may sit silent before the listener closes it and moves
 /// on to the next `accept()` (2026-11-27, `SURFACE-…-HOOK-LISTENER-ONE-STUCK-CONNECTION-
@@ -72,10 +73,56 @@ use crate::status_log::{format_hooksock_timeout_line, now_ms, StatusLog};
 /// blocks the loop for every session on the machine. 128 more connections then queue in
 /// the kernel's listen backlog, and every hook after that fails to connect.
 ///
-/// It is an IDLE timeout per read, not a cap on the connection: a hook writes its one line
-/// right after connecting (local hooks read their whole payload BEFORE connecting), so only
-/// a stalled client ever reaches it. A line already received is delivered before the close.
+/// A hook writes its one line right after connecting (local hooks read their whole payload
+/// BEFORE connecting), so only a stalled client ever reaches this. A line already received is
+/// delivered before the close. Two shapes it does not bound have their own limits:
+/// [`HOOK_FORWARDED_IDLE`] and [`HOOK_CONNECTION_CAP`].
 pub const HOOK_READ_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// How long a connection forwarded from a remote host may stay open once it has delivered a line
+/// (paydown-2026-12-24 WP8, D4). Every stall logged since 2026-11-27 was this shape (`peer=ssh`,
+/// one line, never closed), and each one cost every session on the machine the full idle limit. A
+/// remote hook sends exactly one line, so nothing is lost by hanging up on it.
+pub const HOOK_FORWARDED_IDLE: Duration = Duration::from_millis(250);
+
+/// The longest any connection may hold the loop, from accept, whatever it sends: a client that
+/// trickles bytes never goes idle.
+pub const HOOK_CONNECTION_CAP: Duration = Duration::from_secs(5);
+
+/// What bounds one connection. A struct so tests need not wait the production values, or be `ssh`.
+#[derive(Clone, Copy)]
+struct Limits {
+    idle: Duration,
+    forwarded_idle: Duration,
+    total: Duration,
+    /// Whether the peer is a channel forwarded from a remote host. ⚠️ Asked only once a client
+    /// that has delivered a line is still open after `forwarded_idle`, so an ordinary hook (gone
+    /// within a millisecond) never pays for it.
+    is_forwarded: fn(&UnixStream) -> bool,
+}
+
+const LIMITS: Limits = Limits {
+    idle: HOOK_READ_TIMEOUT,
+    forwarded_idle: HOOK_FORWARDED_IDLE,
+    total: HOOK_CONNECTION_CAP,
+    is_forwarded: |stream| forwards_channels(peer_info(stream).1.as_deref()),
+};
+
+/// How a connection ended.
+enum End {
+    /// The client closed it.
+    Closed,
+    /// It outlived one of the [`Limits`]; the rest is the log line's detail.
+    Limit {
+        limit: HooksockLimit,
+        peer: (Option<i32>, Option<String>),
+        lines: u64,
+        idle: Duration,
+    },
+    Broken(std::io::Error),
+    /// `on_line` answered `false`: nobody consumes events any more.
+    NoConsumers,
+}
 
 /// A single CC lifecycle event, parsed from one JSON line off the hook socket.
 ///
@@ -250,9 +297,9 @@ pub fn bind_listener(socket_path: &Path) -> Result<UnixListener, HookSocketError
 /// thread is the simplest correct owner). Each accepted connection is drained of
 /// every newline-delimited line *promptly* before looping — the never-block-CC
 /// invariant (the WP2 Perl hook's `print $sock $line` can stall if we accept but
-/// don't read; `Timeout=>1` covers connect, not write). A connection that goes silent
-/// without closing is dropped after [`HOOK_READ_TIMEOUT`], so it can hold the loop for
-/// at most that long (see the constant for why the loop stays serial). A parse error on any line
+/// don't read; `Timeout=>1` covers connect, not write). A connection that does not
+/// close is dropped at one of the three limits, so it can hold the loop for at most
+/// [`HOOK_CONNECTION_CAP`] (see [`HOOK_READ_TIMEOUT`] for why the loop stays serial). A parse error on any line
 /// is logged and skipped — the loop never panics and never breaks (a single
 /// garbage line must not deafen the channel). Each parsed [`HookEvent`] is sent on
 /// `tx`; a closed receiver (`SendError`) means the core is shutting down, so the
@@ -279,8 +326,8 @@ pub fn spawn_listener(listener: UnixListener, tx: Sender<HookEvent>) -> thread::
 /// from the set; the loop exits only once **all** receivers are gone (so tearing down
 /// one consumer never deafens the other). Empty `txs` → the loop exits immediately.
 ///
-/// `log` receives a `HOOKSOCK read-timeout` line whenever a connection is dropped for
-/// silence (the production caller passes the per-identity `status-channel.log`).
+/// `log` receives a `HOOKSOCK read-timeout` line whenever a connection is dropped at a
+/// limit (the production caller passes the per-identity `status-channel.log`).
 pub fn spawn_listener_fanout(
     listener: UnixListener,
     txs: Vec<Sender<HookEvent>>,
@@ -288,20 +335,17 @@ pub fn spawn_listener_fanout(
 ) -> thread::JoinHandle<()> {
     thread::Builder::new()
         .name("claudesk-hook-socket".into())
-        .spawn(move || accept_loop(listener, txs, HOOK_READ_TIMEOUT, log))
+        .spawn(move || accept_loop(listener, txs, LIMITS, log))
         .expect("failed to spawn hook-socket accept thread")
 }
 
-/// The accept-loop body — extracted so it reads top-to-bottom. Mirrors the WP1
-/// probe's structure: accept → `BufReader::lines()` → trim-empty-skip → parse →
-/// fan-out-send. Accept errors are logged and the loop continues (one bad accept must
-/// not kill the listener); the loop ends only when EVERY sender's receiver has dropped
-/// (all consumers gone). `read_timeout` is injected so tests need not wait the production
-/// [`HOOK_READ_TIMEOUT`].
+/// The accept-loop body: accept → [`read_connection`] → parse → fan-out-send. Accept errors are
+/// logged and the loop continues (one bad accept must not kill the listener); the loop ends only
+/// when EVERY sender's receiver has dropped (all consumers gone).
 fn accept_loop(
     listener: UnixListener,
     mut txs: Vec<Sender<HookEvent>>,
-    read_timeout: Duration,
+    limits: Limits,
     log: Option<StatusLog>,
 ) {
     if txs.is_empty() {
@@ -315,68 +359,156 @@ fn accept_loop(
                 continue;
             }
         };
-        // ⚠️ Bound every read: a client that never closes must not hold the loop (see
-        // HOOK_READ_TIMEOUT). Failing to set it leaves this one connection unbounded,
-        // which is today's behaviour, so it is logged rather than fatal.
-        if let Err(e) = stream.set_read_timeout(Some(read_timeout)) {
-            if !peer_already_closed(&e) {
-                eprintln!("[claudesk] hook-socket set_read_timeout failed: {e}");
+        let end = read_connection(stream, &limits, &mut |raw| match parse_line(raw) {
+            Ok(event) => {
+                // Fan out: send a clone to each live sender; drop any whose
+                // receiver has gone. `retain` keeps only senders that accepted
+                // the event. When the LAST receiver drops, `txs` empties and the
+                // loop exits cleanly (one consumer tearing down never deafens the
+                // other — that is the whole point of the fan-out).
+                txs.retain(|tx| tx.send(event.clone()).is_ok());
+                !txs.is_empty()
             }
-        }
-        // Kept to name the peer if the connection times out (the reader owns the stream).
-        let peer = stream.try_clone().ok();
-        let mut delivered: u64 = 0;
-        let mut last_activity = Instant::now();
-        // Drain the whole connection promptly (read every line before looping)
-        // so the hook's blocking write returns immediately — never block CC.
-        let reader = BufReader::new(stream);
-        for line in reader.lines() {
-            let raw = match line {
-                Ok(l) => l,
-                Err(e) if is_timeout(&e) => {
-                    // Silent past the timeout: name the client and move on.
-                    if let Some(log) = &log {
-                        let (pid, name) = peer.as_ref().map_or((None, None), peer_info);
-                        log.write_line(&format_hooksock_timeout_line(
-                            now_ms(),
-                            pid,
-                            name.as_deref(),
-                            delivered,
-                            last_activity.elapsed().as_millis(),
-                        ));
-                    }
-                    break;
-                }
-                Err(e) => {
-                    eprintln!("[claudesk] hook-socket read error: {e}");
-                    break; // connection broken — move to the next accept
-                }
-            };
-            last_activity = Instant::now();
-            if raw.trim().is_empty() {
-                continue;
+            Err(e) => {
+                // Skip-and-continue: a garbage line is logged, never fatal.
+                eprintln!("[claudesk] hook-socket parse error (skipped): {e}");
+                true
             }
-            delivered += 1;
-            match parse_line(&raw) {
-                Ok(event) => {
-                    // Fan out: send a clone to each live sender; drop any whose
-                    // receiver has gone. `retain` keeps only senders that accepted
-                    // the event. When the LAST receiver drops, `txs` empties and the
-                    // loop exits cleanly (one consumer tearing down never deafens the
-                    // other — that is the whole point of the fan-out).
-                    txs.retain(|tx| tx.send(event.clone()).is_ok());
-                    if txs.is_empty() {
-                        // All consumers gone → nothing more to deliver. Exit cleanly.
-                        return;
-                    }
-                }
-                Err(e) => {
-                    // Skip-and-continue: a garbage line is logged, never fatal.
-                    eprintln!("[claudesk] hook-socket parse error (skipped): {e}");
+        });
+        match end {
+            End::Closed => {}
+            End::NoConsumers => return,
+            End::Broken(e) => eprintln!("[claudesk] hook-socket read error: {e}"),
+            End::Limit {
+                limit,
+                peer: (pid, name),
+                lines,
+                idle,
+            } => {
+                if let Some(log) = &log {
+                    log.write_line(&format_hooksock_timeout_line(
+                        now_ms(),
+                        limit,
+                        pid,
+                        name.as_deref(),
+                        lines,
+                        idle.as_millis(),
+                    ));
                 }
             }
         }
     }
+}
+
+/// Read one connection to its end, handing each non-blank line to `on_line` as soon as it is
+/// complete, so the hook's blocking write returns at once (never block CC). Every wait is bounded
+/// by whichever of the [`Limits`] comes first.
+///
+/// ⚠️ It reads by chunk, never by `read_line`: that call returns only on a newline or an error,
+/// so a client trickling bytes would hold it, and this loop, past every limit.
+fn read_connection(
+    stream: UnixStream,
+    limits: &Limits,
+    on_line: &mut dyn FnMut(&str) -> bool,
+) -> End {
+    let accepted = Instant::now();
+    let mut last_activity = accepted;
+    let mut reader = BufReader::new(stream);
+    let mut line: Vec<u8> = Vec::new();
+    let mut lines: u64 = 0;
+    // Unknown until a client that has delivered a line outstays `forwarded_idle`.
+    let mut forwarded: Option<bool> = None;
+    loop {
+        if reader.buffer().is_empty() {
+            let short = lines > 0 && forwarded != Some(false);
+            let idle_limit = if short {
+                limits.forwarded_idle
+            } else {
+                limits.idle
+            };
+            let idle_left = idle_limit.saturating_sub(last_activity.elapsed());
+            let total_left = limits.total.saturating_sub(accepted.elapsed());
+            let limit = if total_left.is_zero() {
+                Some(HooksockLimit::Total)
+            } else if !idle_left.is_zero() {
+                None
+            } else if short && forwarded.is_none() {
+                forwarded = Some((limits.is_forwarded)(reader.get_ref()));
+                continue;
+            } else if short {
+                Some(HooksockLimit::Forwarded)
+            } else {
+                Some(HooksockLimit::Idle)
+            };
+            if let Some(limit) = limit {
+                return End::Limit {
+                    limit,
+                    peer: peer_info(reader.get_ref()),
+                    lines,
+                    idle: last_activity.elapsed(),
+                };
+            }
+            if let Some(e) = arm_read_timeout(reader.get_ref(), idle_left.min(total_left)) {
+                // This one wait stays unbounded, so it is logged rather than fatal.
+                eprintln!("[claudesk] hook-socket set_read_timeout failed: {e}");
+            }
+        }
+        let (used, complete) = match reader.fill_buf() {
+            // EOF: a last line without its newline still counts.
+            Ok([]) => {
+                return if deliver(&line, &mut lines, on_line) {
+                    End::Closed
+                } else {
+                    End::NoConsumers
+                };
+            }
+            Ok(chunk) => match chunk.iter().position(|b| *b == b'\n') {
+                Some(at) => {
+                    line.extend_from_slice(&chunk[..at]);
+                    (at + 1, true)
+                }
+                None => {
+                    line.extend_from_slice(chunk);
+                    (chunk.len(), false)
+                }
+            },
+            // The top of the loop decides which limit this was, if any.
+            Err(e) if is_timeout(&e) || e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return End::Broken(e),
+        };
+        reader.consume(used);
+        last_activity = Instant::now();
+        if complete {
+            if !deliver(&line, &mut lines, on_line) {
+                return End::NoConsumers;
+            }
+            line.clear();
+        }
+    }
+}
+
+/// Count and hand over one received line; a blank one is skipped. Answers `on_line`'s verdict.
+fn deliver(line: &[u8], lines: &mut u64, on_line: &mut dyn FnMut(&str) -> bool) -> bool {
+    let text = String::from_utf8_lossy(line);
+    if text.trim().is_empty() {
+        return true;
+    }
+    *lines += 1;
+    on_line(&text)
+}
+
+/// Bound the next read. Answers the error worth reporting, if any: a client that has already
+/// closed is not one ([`peer_already_closed`]).
+fn arm_read_timeout(stream: &UnixStream, wait: Duration) -> Option<std::io::Error> {
+    stream
+        .set_read_timeout(Some(wait))
+        .err()
+        .filter(|e| !peer_already_closed(e))
+}
+
+/// Whether the process named `peer` carries channels forwarded from remote hosts.
+fn forwards_channels(peer: Option<&str>) -> bool {
+    peer == Some("ssh")
 }
 
 /// `set_read_timeout` failed because the client had ALREADY CLOSED before we accepted.
@@ -400,8 +532,8 @@ fn is_timeout(e: &std::io::Error) -> bool {
 }
 
 /// The connected client's pid and process name, best-effort (`None` where unreadable).
-/// Read only when a connection times out, while the client still holds it open, so the
-/// hot path pays nothing. A local hook reads as `perl`; a channel forwarded from a remote
+/// Read only once a client has kept a connection open past a limit, so the hot path pays
+/// nothing. A local hook reads as `perl`; a channel forwarded from a remote
 /// host reads as the local `ssh` process that carries it.
 fn peer_info(stream: &UnixStream) -> (Option<i32>, Option<String>) {
     let pid = peer_pid(stream);
@@ -761,8 +893,7 @@ mod tests {
         let (tx, rx) = mpsc::channel::<HookEvent>();
         drop(rx); // receiver gone before any event arrives
 
-        let handle =
-            thread::spawn(move || accept_loop(listener, vec![tx], HOOK_READ_TIMEOUT, None));
+        let handle = thread::spawn(move || accept_loop(listener, vec![tx], LIMITS, None));
 
         let mut client = UnixStream::connect(&path).unwrap();
         client
@@ -850,8 +981,13 @@ mod tests {
 
     // ---- 2026-11-27: one stuck connection must not deafen every session ----
 
-    /// Short stand-in for [`HOOK_READ_TIMEOUT`] so the tests stay fast.
-    const TEST_READ_TIMEOUT: Duration = Duration::from_millis(200);
+    /// Short stand-ins for [`LIMITS`] so the tests stay fast. The test process is never `ssh`.
+    const TEST_LIMITS: Limits = Limits {
+        idle: Duration::from_millis(200),
+        forwarded_idle: Duration::from_millis(50),
+        total: Duration::from_millis(1000),
+        is_forwarded: |_| false,
+    };
 
     /// Write one event line for session `sid` on `client`.
     fn send_event(client: &mut UnixStream, event: &str, sid: &str) {
@@ -872,7 +1008,7 @@ mod tests {
         let path = dir.path().join("hook.sock");
         let listener = bind_listener(&path).unwrap();
         let (tx, rx) = mpsc::channel::<HookEvent>();
-        thread::spawn(move || accept_loop(listener, vec![tx], TEST_READ_TIMEOUT, None));
+        thread::spawn(move || accept_loop(listener, vec![tx], TEST_LIMITS, None));
 
         // Client A sends one line and then holds the connection open.
         let mut held = UnixStream::connect(&path).unwrap();
@@ -960,13 +1096,11 @@ mod tests {
             drop(client); // closed before the server accepts (unless a forked child holds it)
 
             let (stream, _) = listener.accept().unwrap();
-            if let Err(err) = stream.set_read_timeout(Some(TEST_READ_TIMEOUT)) {
-                assert!(
-                    peer_already_closed(&err),
-                    "a refusal must classify as benign: {err:?}"
-                );
+            if stream.set_read_timeout(Some(TEST_LIMITS.idle)).is_err() {
                 refused += 1;
             }
+            let reported = arm_read_timeout(&stream, TEST_LIMITS.idle);
+            assert!(reported.is_none(), "worth no report: {reported:?}");
 
             let mut line = String::new();
             BufReader::new(stream).read_line(&mut line).unwrap();
@@ -982,9 +1116,9 @@ mod tests {
             refused > 0,
             "macOS never refused SO_RCVTIMEO on a closed peer in {ATTEMPTS} attempts"
         );
-        assert!(!peer_already_closed(&std::io::Error::from_raw_os_error(
-            libc::EBADF
-        )));
+        // Any other refusal IS reported (std refuses a zero timeout itself).
+        let (open, _other_end) = UnixStream::pair().unwrap();
+        assert!(arm_read_timeout(&open, Duration::ZERO).is_some());
     }
 
     /// The timeout leaves a record naming the client, so the next stall is explainable from
@@ -998,7 +1132,7 @@ mod tests {
         let log = StatusLog::new(dir.path());
         let log_path = log.path().to_path_buf();
         let (tx, rx) = mpsc::channel::<HookEvent>();
-        thread::spawn(move || accept_loop(listener, vec![tx], TEST_READ_TIMEOUT, Some(log)));
+        thread::spawn(move || accept_loop(listener, vec![tx], TEST_LIMITS, Some(log)));
 
         let mut held = UnixStream::connect(&path).unwrap();
         send_event(&mut held, "PreToolUse", "held");
@@ -1031,5 +1165,125 @@ mod tests {
             "the line leads with a wall-clock ms stamp: {line}"
         );
         drop(held);
+    }
+
+    /// Read one connection whose client behaves as `client` does; answer its end and its lines.
+    fn read_from(
+        limits: Limits,
+        client: impl FnOnce(UnixStream) + Send + 'static,
+    ) -> (End, Vec<String>, Duration) {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let writer = thread::spawn(move || client(theirs));
+        let mut got = Vec::new();
+        let start = Instant::now();
+        let end = read_connection(ours, &limits, &mut |l| {
+            got.push(l.to_string());
+            true
+        });
+        let took = start.elapsed();
+        let _ = writer.join();
+        (end, got, took)
+    }
+
+    /// Hold `c` open until the reader hangs up (bounded, so a regression fails, not hangs).
+    fn hold(mut c: UnixStream) {
+        let _ = c.set_read_timeout(Some(Duration::from_secs(5)));
+        let _ = std::io::Read::read(&mut c, &mut [0u8; 1]);
+    }
+
+    fn limit_of(end: &End) -> Option<HooksockLimit> {
+        match end {
+            End::Limit { limit, .. } => Some(*limit),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_client_that_trickles_bytes_is_cut_off_at_the_total_cap() {
+        let (end, got, took) = read_from(TEST_LIMITS, |mut c| {
+            // Never idle for long, never a newline. It gives up well past the cap, so a missing cap
+            // fails this test instead of hanging it.
+            let start = Instant::now();
+            while start.elapsed() < TEST_LIMITS.total * 4 && c.write_all(b"x").is_ok() {
+                thread::sleep(Duration::from_millis(20));
+            }
+        });
+        assert_eq!(limit_of(&end), Some(HooksockLimit::Total));
+        assert!(got.is_empty());
+        assert!(
+            (TEST_LIMITS.total..TEST_LIMITS.total * 3).contains(&took),
+            "{took:?}"
+        );
+    }
+
+    #[test]
+    fn a_forwarded_channel_is_dropped_soon_after_its_line_and_a_local_client_is_not() {
+        let one_line_then_hold = |mut c: UnixStream| {
+            c.write_all(b"one\n").unwrap();
+            hold(c);
+        };
+        // An idle limit far above the short one, so a loaded machine cannot blur the two.
+        let ssh = Limits {
+            idle: Duration::from_secs(4),
+            forwarded_idle: Duration::from_millis(50),
+            total: Duration::from_secs(8),
+            is_forwarded: |_| true,
+        };
+        let (end, got, took) = read_from(ssh, one_line_then_hold);
+        assert_eq!(limit_of(&end), Some(HooksockLimit::Forwarded));
+        assert_eq!(got, ["one"], "its line is delivered first");
+        assert!(took < Duration::from_secs(2), "{took:?}");
+
+        let (end, got, took) = read_from(TEST_LIMITS, one_line_then_hold);
+        assert_eq!(limit_of(&end), Some(HooksockLimit::Idle));
+        assert_eq!(got, ["one"]);
+        assert!(took >= TEST_LIMITS.idle, "{took:?}");
+    }
+
+    #[test]
+    fn a_forwarded_channel_that_has_sent_nothing_yet_gets_the_full_idle_limit() {
+        // A slow link: the line comes after the short limit, inside the idle one.
+        let limits = Limits {
+            is_forwarded: |_| true,
+            ..TEST_LIMITS
+        };
+        let (end, got, _) = read_from(limits, |mut c| {
+            thread::sleep(TEST_LIMITS.forwarded_idle * 2);
+            c.write_all(b"late\n").unwrap();
+        });
+        assert!(matches!(end, End::Closed));
+        assert_eq!(got, ["late"]);
+    }
+
+    #[test]
+    fn lines_split_across_writes_joined_in_one_or_missing_a_newline_all_arrive() {
+        let (end, got, _) = read_from(TEST_LIMITS, |mut c| {
+            c.write_all(b"a\n\n  \nb").unwrap();
+            thread::sleep(TEST_LIMITS.forwarded_idle * 2); // past the peer check, mid-line
+            c.write_all(b"c\nlast").unwrap();
+        });
+        assert!(matches!(end, End::Closed));
+        assert_eq!(got, ["a", "bc", "last"]);
+    }
+
+    #[test]
+    fn a_client_that_closes_after_its_line_never_asks_who_it_is() {
+        let limits = Limits {
+            is_forwarded: |_| panic!("the hot path looked up its peer"),
+            ..TEST_LIMITS
+        };
+        let (end, got, _) = read_from(limits, |mut c| c.write_all(b"one\n").unwrap());
+        assert!(matches!(end, End::Closed));
+        assert_eq!(got, ["one"]);
+    }
+
+    #[test]
+    fn production_limits_are_ordered_and_know_ssh() {
+        assert!(LIMITS.forwarded_idle < LIMITS.idle && LIMITS.idle < LIMITS.total);
+        assert_eq!(LIMITS.total, Duration::from_secs(5));
+        assert!(forwards_channels(Some("ssh")));
+        for other in [Some("perl"), Some("sshd"), Some(""), None] {
+            assert!(!forwards_channels(other), "{other:?}");
+        }
     }
 }

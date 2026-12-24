@@ -37,6 +37,8 @@ mockIPC(
         return [
           { display_name: "BootSmokeProject", project_path: "/boot/smoke" },
         ];
+      case "status_channel_problems":
+        return ["boot-smoke-problem"];
       case "picker_announce_actions":
         return {};
       case "pip_get_layout":
@@ -95,6 +97,12 @@ describe("boot render smoke — each real webview entry mounts its surface", () 
     expect(name.textContent).toBe("BootSmokeProject");
     expect(root.querySelector('[data-testid="picker"]')).not.toBeNull();
     await called("list_projects");
+    // A status-channel failure from before the webview existed is shown over the picker.
+    const notice = await waitFor(
+      () => root.querySelector('[data-testid="status-channel-notice"]'),
+      "the status-channel notice",
+    );
+    expect(notice.textContent).toContain("boot-smoke-problem");
     expect(uncaught).toEqual([]);
   });
 

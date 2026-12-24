@@ -14,9 +14,10 @@
 //!   rewritten at its position; a duplicate key of our name (a hand edit) is folded into one.
 //!   An identical entry is a no-op: no write at all.
 //! - **Never clobber what we cannot read.** Invalid JSON, a root that is not an object, or OUR
-//!   name holding something other than an object, is an `Err`, and the file's bytes are left
+//!   name holding something other than an object (at ANY of its occurrences), is an `Err`, and the file's bytes are left
 //!   unchanged. (A foreign entry is never parsed, so its shape is never our business.)
-//! - **Atomic.** tmp + rename, so a crash mid-write leaves the live file whole.
+//! - **Atomic, through a symlink, mode kept:** the shared [`super::atomic_write`], which also
+//!   records the accepted race between two identities launching at once.
 //! - **Uninstall removes only our name.** An absent file stays absent.
 //!
 //! The pure half ([`NamedRoot::merge`], [`NamedRoot::remove`], [`entry_value`]) runs with no
@@ -81,18 +82,21 @@ impl NamedRoot {
 
     /// Put `entry` under `name`: in place if the name is present (folding any duplicate key of
     /// it into the first), appended at the end if not. Returns whether anything changed; an
-    /// identical single entry is no change. ⚠️ OUR name holding a non-object is refused: it is
-    /// not something we wrote, so it is not ours to overwrite.
+    /// identical single entry is no change. ⚠️ OUR name holding a non-object, at any occurrence,
+    /// is refused: it is not something we wrote, so it is not ours to overwrite or fold away.
     pub fn merge(&mut self, name: &str, entry: &Value) -> Result<bool, NamedHooksError> {
         let positions: Vec<usize> = self.positions(name);
         let Some(&first) = positions.first() else {
             self.0.push((name.to_string(), raw_entry(entry)?));
             return Ok(true);
         };
-        let existing: Value = serde_json::from_str(self.0[first].1.get())?;
-        if !existing.is_object() {
-            return Err(NamedHooksError::EntryNotAnObject(name.to_string()));
+        for &at in &positions {
+            let value: Value = serde_json::from_str(self.0[at].1.get())?;
+            if !value.is_object() {
+                return Err(NamedHooksError::EntryNotAnObject(name.to_string()));
+            }
         }
+        let existing: Value = serde_json::from_str(self.0[first].1.get())?;
         if positions.len() == 1 && existing == *entry {
             return Ok(false);
         }
@@ -201,16 +205,10 @@ fn read_root(path: &Path) -> Result<NamedRoot, NamedHooksError> {
     }
 }
 
-/// tmp + rename, so a crash mid-write never leaves a half-written file. The temp is named for
-/// the writing identity's entry (`name`).
+/// The temp is named for the writing identity's entry (`name`).
 fn write_root(path: &Path, name: &str, root: &NamedRoot) -> Result<(), NamedHooksError> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".");
-    tmp.push(name);
-    tmp.push(TMP_SUFFIX);
-    let tmp = std::path::PathBuf::from(tmp);
-    std::fs::write(&tmp, root.to_text())?;
-    std::fs::rename(&tmp, path)?;
+    let suffix = format!(".{name}{TMP_SUFFIX}");
+    super::atomic_write::replace_file(path, &suffix, root.to_text().as_bytes())?;
     Ok(())
 }
 
@@ -413,6 +411,8 @@ mod tests {
             r#""claudesk""#,
             r#"{"claudesk": [1, 2]}"#,
             r#"{"x": {}, "claudesk": "on"}"#,
+            // A later duplicate of our name counts too: folding it away would drop "on".
+            r#"{"claudesk": {}, "claudesk": "on"}"#,
         ] {
             let d = TempDir::new().unwrap();
             let p = write(&d, text);
@@ -507,6 +507,19 @@ mod tests {
     #[test]
     /// (vii) The write is atomic: every rewrite renames a NEW file over the old one, so the
     /// inode changes (a direct in-place write keeps it). Install and uninstall both.
+    fn a_symlinked_hooks_file_stays_a_link_through_install_and_uninstall() {
+        let d = TempDir::new().unwrap();
+        let real = write(&d, USER_FILE);
+        let link = d.path().join("link.json");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        install(&link, "claudesk", &entry()).unwrap();
+        assert!(parse_file(&real).raw("claudesk").is_some());
+        uninstall(&link, "claudesk").unwrap();
+        assert!(parse_file(&real).raw("claudesk").is_none());
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    }
+
+    #[test]
     fn vii_every_rewrite_replaces_the_file_by_rename() {
         let ino = |p: &Path| std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(p).unwrap());
         let d = TempDir::new().unwrap();

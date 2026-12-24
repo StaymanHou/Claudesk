@@ -1,4 +1,5 @@
 import "./App.css";
+import { StatusChannelNotice } from "./StatusChannelNotice";
 import {
   lazy,
   Suspense,
@@ -959,20 +960,23 @@ function App() {
 
   return (
     <div className="app-shell" data-testid="app-shell">
-      {appToast !== null && (
-        <div className="app-toast" role="alert" data-testid="app-toast">
-          <span>{appToast}</span>
-          <button
-            type="button"
-            className="workspace-inject-toast-dismiss"
-            aria-label="Dismiss"
-            title="Dismiss"
-            onClick={() => setAppToast(null)}
-          >
-            ×
-          </button>
-        </div>
-      )}
+      <div className="app-toasts">
+        {appToast !== null && (
+          <div className="app-toast" role="alert" data-testid="app-toast">
+            <span>{appToast}</span>
+            <button
+              type="button"
+              className="workspace-inject-toast-dismiss"
+              aria-label="Dismiss"
+              title="Dismiss"
+              onClick={() => setAppToast(null)}
+            >
+              ×
+            </button>
+          </div>
+        )}
+        <StatusChannelNotice />
+      </div>
       {/* M10 WP4 — the update-notify banner is an IN-FLOW leading row of the app-shell
           (NOT an absolute overlay), so the scene below it (picker or filmstrip+stage) is
           pushed down and NEVER covered. This removes the operator-flagged misclick hazard

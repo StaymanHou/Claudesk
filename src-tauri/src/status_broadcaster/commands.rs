@@ -121,26 +121,21 @@ fn drain_loop(app: AppHandle, receiver: Receiver<HookEvent>, status_log: Option<
         // decisions SEPARATELY (mapped state, resolved id) for telemetry, so a line
         // can distinguish a never-mapped event from a Stop that arrived but whose cwd
         // matched no open workspace (the cwd-match-miss prime suspect).
+        let Some(registry) = app.try_state::<SharedRegistry>() else {
+            // Registry not managed (should not happen — init_registry runs
+            // in setup before start_broadcaster). Drop the event rather
+            // than panic; status stays Unknown, never inferred.
+            eprintln!("[claudesk] status-broadcaster: registry not in state; dropping event");
+            if let Some(log) = &status_log {
+                log.write_line(&hook_event_line(
+                    &event,
+                    event_to_state(&event).map(state_label),
+                    None,
+                ));
+            }
+            continue;
+        };
         let (mapped, resolved, update) = {
-            let registry = match app.try_state::<SharedRegistry>() {
-                Some(r) => r,
-                None => {
-                    // Registry not managed (should not happen — init_registry runs
-                    // in setup before start_broadcaster). Drop the event rather
-                    // than panic; status stays Unknown, never inferred.
-                    eprintln!(
-                        "[claudesk] status-broadcaster: registry not in state; dropping event"
-                    );
-                    if let Some(log) = &status_log {
-                        log.write_line(&hook_event_line(
-                            &event,
-                            event_to_state(&event).map(state_label),
-                            None,
-                        ));
-                    }
-                    continue;
-                }
-            };
             let mut reg = match registry.lock() {
                 Ok(r) => r,
                 Err(poisoned) => poisoned.into_inner(), // a poisoned lock is still readable
@@ -160,10 +155,8 @@ fn drain_loop(app: AppHandle, receiver: Receiver<HookEvent>, status_log: Option<
         }
 
         if let Some(update) = update {
-            if let Some(registry) = app.try_state::<SharedRegistry>() {
-                if let Err(e) = super::emit_settled(&registry, update, &|u| emit_raw(&app, u)) {
-                    eprintln!("[claudesk] status-broadcaster: emit failed: {e}");
-                }
+            if let Err(e) = super::emit_settled(&registry, update, &|u| emit_raw(&app, u)) {
+                eprintln!("[claudesk] status-broadcaster: emit failed: {e}");
             }
         }
     }
@@ -179,11 +172,10 @@ pub fn link_edge_sink(app: AppHandle, key: String, host: String) -> super::LinkE
         let Some(registry) = app.try_state::<SharedRegistry>() else {
             return;
         };
-        super::apply_link_edge(&registry, &key, &host, edge, &|u| {
-            if let Err(e) = emit_raw(&app, u) {
-                eprintln!("[claudesk] status-broadcaster: link overlay {e}");
-            }
-        });
+        if let Err(e) = super::apply_link_edge(&registry, &key, &host, edge, &|u| emit_raw(&app, u))
+        {
+            eprintln!("[claudesk] status-broadcaster: link overlay {e}");
+        }
     })
 }
 
@@ -383,7 +375,7 @@ fn log_registry_mutation(
     if let Ok(dir) = app.path().app_data_dir() {
         let key = canonical_key(Path::new(raw_path));
         StatusLog::new(&dir).write_line(&crate::status_log::format_registry_line(
-            crate::status_log::now_ms(),
+            crate::time_store::now_ms(),
             op,
             workspace_id,
             raw_path,
@@ -504,7 +496,7 @@ mod tests {
     fn inside_a_settle_means_an_argument_of_the_call() {
         assert!(inside_a_settle("super::emit_settled(&r,u,&|u|"));
         assert!(inside_a_settle(
-            "super::apply_link_edge(&r,&k,&h,edge,&|u|{ifletErr(e)="
+            "ifletErr(e)=super::apply_link_edge(&r,&k,&h,edge,&|u|"
         ));
         assert!(!inside_a_settle("ifsuper::emit_settled(&r,u,&f).is_err(){"));
         assert!(!inside_a_settle("letu=x;"));

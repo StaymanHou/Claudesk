@@ -15,7 +15,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::Mutex;
 use std::thread::JoinHandle;
 
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 use super::{bind_listener, spawn_listener_fanout, HookEvent};
 use crate::status_log::StatusLog;
@@ -113,11 +113,10 @@ pub fn cleanup_socket(socket_path: &std::path::Path) {
     }
 }
 
-/// Surface a listener-start failure to the frontend (and stderr), never swallow.
+/// Surface a listener-start failure ([`crate::channel_problems::report`]), never swallow.
 /// The status surfaces default to `Unknown` when the socket never binds.
 pub fn emit_start_error(app: &AppHandle, err: &str) {
-    eprintln!("[claudesk] hook-socket listener failed to start: {err}");
-    let _ = app.emit("hook-socket-error", err);
+    crate::channel_problems::report(app, &format!("hook-socket listener failed to start: {err}"));
 }
 
 #[cfg(test)]

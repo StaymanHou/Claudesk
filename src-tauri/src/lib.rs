@@ -8,6 +8,7 @@ mod app_menu;
 // The one hop from an `async` command onto a blocking worker (`on_blocking_worker`).
 mod blocking;
 mod cc_session;
+mod channel_problems;
 // M21: the paired phone's pinned mutual-TLS link (arch `companion-link.md`).
 mod companion_link;
 // M18 WP2.5: write-only macOS clipboard (`pbcopy`), the sink of the terminal's OSC 52 handler.
@@ -340,8 +341,9 @@ pub fn run() {
         // (deploy the bundled script to app-data, chmod +x, additive-merge the three
         // M3 events). Idempotent + additive + reversible (see hook_install). A
         // failure is surfaced, never swallowed (the WP6/WP7-M2 IPC-error lesson):
-        // log to stderr AND emit `hook-install-error` so the frontend can toast it —
-        // status would silently break otherwise.
+        // `channel_problems::report` logs it and keeps it for the webview to show, since
+        // nothing listens yet here. Status would silently break otherwise.
+        .manage(channel_problems::ChannelProblems::default())
         .setup(|app| {
             let handle = app.handle().clone();
             // GUI-PATH fix (2026-06-24): a Finder/Dock-launched app inherits the
@@ -356,7 +358,7 @@ pub fn run() {
             // thread, and the picker's one read then usually finds it resolved.
             // M19 WP6 — then, on the same worker, register the status hook of every agent CLI
             // that is available (`agy`'s `~/.gemini/config/hooks.json` entry). An unavailable
-            // agent gets no file. Failures are logged and emitted as `hook-install-error`.
+            // agent gets no file. Failures go through `channel_problems::report`.
             {
                 let availability = std::sync::Arc::clone(
                     &app.state::<std::sync::Arc<agent::availability::AgentAvailability>>(),
@@ -423,8 +425,7 @@ pub fn run() {
             // operator's real projects. Best-effort + idempotent + no-op on prod.
             config_store::commands::seed_dev_projects_from_prod(&handle);
             if let Err(e) = hook_install::commands::install_on_launch(&handle) {
-                eprintln!("[claudesk] hook install failed: {e}");
-                let _ = handle.emit("hook-install-error", e);
+                channel_problems::report(&handle, &e);
             }
             // M3 WP4: the workspace registry the broadcaster maps each event's cwd
             // against. Empty at launch — WP6 wires workspace-open → register /
@@ -732,6 +733,7 @@ pub fn run() {
             // ours). Exposed for a future settings toggle / clean teardown. The
             // install runs once at launch (WP2 Phase 2 setup wiring), not via IPC.
             hook_install::commands::hook_uninstall,
+            channel_problems::status_channel_problems,
             // M3 WP6: workspace-open → register the project path with the status
             // broadcaster's WorkspaceRegistry (so cwd→workspace matching resolves
             // hook events), workspace-close → deregister. The frontend invokes these
