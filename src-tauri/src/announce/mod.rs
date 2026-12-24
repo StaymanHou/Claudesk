@@ -762,9 +762,8 @@ mod tests {
         // injected stat. This guard keeps the part it cannot see: that the ONE control
         // (`arm_available`) is what skips the stat, not a second gate check beside it.
         //
-        // What changed is where the property lives: not "the gate is first" but "the gate
-        // short-circuits every stat". Each `has_session_md(` call must be preceded on its
-        // own line by `gate_enabled &&`, so Rust never evaluates it with the gate off.
+        // What changed is where the property lives: not "the gate is first" but "the one
+        // control short-circuits the one stat", which is the exact statement pinned below.
         //
         // CLAUDE.md is explicit that source-position guards verify STRUCTURE and never
         // RUNTIME, and this repo has shipped one that passed while the behavior was broken.
@@ -798,24 +797,19 @@ mod tests {
         // that branch left the suite green. Routing the short-circuit THROUGH
         // `arm_available` keeps one decision with one home — and keeps its branches
         // load-bearing.
-        let stats: Vec<&str> = code
-            .lines()
-            .filter(|l| l.contains("has_session_md("))
-            // The definition line is not a call site.
-            .filter(|l| !l.contains("fn has_session_md"))
-            .collect();
-        assert!(
-            !stats.is_empty(),
-            "non-vacuity: the stat call must exist to be guarded"
+        assert_eq!(
+            code.matches("has_session_md(").count(),
+            1,
+            "exactly one stat, so exactly one place to gate"
         );
-        for line in stats {
-            assert!(
-                line.contains("arm_available("),
-                "every has_session_md call must short-circuit behind arm_available(), or \
-                 an OFF gate stats N project dirs AND arm_available's RESTORE branch goes \
-                 unreachable (mutation-proven 2026-08-05); offending line: {line}"
-            );
-        }
+        assert!(
+            crate::test_support::dense(&code).contains(
+                "letsession_md=arm_available(ACTION_RESTORE,project_gate)&&has_session_md(&project.path);"
+            ),
+            "the stat must be skipped by arm_available() and by nothing beside it, or an OFF gate \
+             stats N project dirs, or arm_available's RESTORE branch goes unreachable \
+             (mutation-proven 2026-08-05): {code}"
+        );
     }
 
     #[test]

@@ -452,7 +452,7 @@ remote. Code, UI copy and tests use these two words for these two cases only.
 - **Every local-filesystem decision the seam map found is routed by target** (research Finding 5). Each
   is a single dispatch at the function that decides, never at its callers:
   - `announce::has_session_md`
-  - `transcript::has_any_transcript`, used by `guard_continue_against_transcripts`. ⚠️ Read locally, it would
+  - `transcript::has_any_transcript`, used by `resolve_agent_resume` (through `has_transcript_to_continue`). ⚠️ Read locally, it would
     **silently drop `--continue`**. The remote transcript slug follows the same rule against the
     *remote* realpath, resolved with a remote `cd -P && pwd`.
   - `folder_trusted` (the remote `~/.claude.json`)

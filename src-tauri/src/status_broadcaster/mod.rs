@@ -1199,7 +1199,7 @@ mod tests {
             background_task_count: None,
             background_task_types: None,
             origin: None,
-            agent: crate::agent::HookAgent::Untagged,
+            agent: crate::agent::HookAgent::default(),
             fully_idle: None,
         }
     }
@@ -1223,7 +1223,7 @@ mod tests {
             background_task_count: None,
             background_task_types: None,
             origin: None,
-            agent: crate::agent::HookAgent::Untagged,
+            agent: crate::agent::HookAgent::default(),
             fully_idle: None,
         }
     }
@@ -1337,7 +1337,7 @@ mod tests {
             r#"{"hook_event_name":"Stop","cwd":"/p","session_id":"s1"}"#,
         )
         .unwrap();
-        assert_eq!(plain.agent, crate::agent::HookAgent::Untagged);
+        assert_eq!(plain.agent, crate::agent::HookAgent::default());
         assert_eq!(plain.fully_idle, None);
 
         // `""` reads as absent (the `origin` rule): an untagged CC line.
@@ -1345,7 +1345,7 @@ mod tests {
             r#"{"agent":"","hook_event_name":"Notification","cwd":"/p"}"#,
         )
         .unwrap();
-        assert_eq!(empty.agent, crate::agent::HookAgent::Untagged);
+        assert_eq!(empty.agent, crate::agent::HookAgent::default());
         assert_eq!(event_to_state(&empty), Some(WorkspaceState::AwaitingInput));
     }
 

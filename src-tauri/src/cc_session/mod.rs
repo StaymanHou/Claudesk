@@ -498,9 +498,12 @@ pub enum ResumeArg {
 
 /// M19 WP3 — the per-agent resume step, AFTER the agent-neutral [`resolve_resume_arm`]. Both
 /// lookups are closures so a test can prove each agent asks only its own: the `--continue`
-/// agent asks `has_transcript` (the F-b guard: `--continue` with nothing to continue exits CC);
-/// the conversation-id agent asks `conversation` and NEVER resumes without an exact key.
-/// Neither is asked when the open earned no resume.
+/// agent asks `has_transcript`; the conversation-id agent asks `conversation` and NEVER resumes
+/// without an exact key. Neither is asked when the open earned no resume.
+///
+/// Why the transcript check (F-b probe P1.1 (2)): `claude --continue` in a config dir holding no
+/// conversation for the cwd prints "No conversation found to continue" and **exits**, killing the
+/// pane, so without a transcript the open degrades to a fresh session.
 fn resolve_agent_resume(
     resume: ResumeFlag,
     arm: ResumeArm,
@@ -511,9 +514,7 @@ fn resolve_agent_resume(
         return ResumeArg::Fresh;
     }
     match resume_target(resume, conversation) {
-        Some(ResumeArg::Continue) => {
-            resume_arg_for(guard_continue_against_transcripts(arm, has_transcript))
-        }
+        Some(ResumeArg::Continue) if !has_transcript() => ResumeArg::Fresh,
         target => target.unwrap_or(ResumeArg::Fresh),
     }
 }
@@ -539,8 +540,8 @@ pub(crate) fn resume_target(
     }
 }
 
-/// Whether the `--continue` agent has a conversation to continue, for
-/// [`guard_continue_against_transcripts`].
+/// Whether the `--continue` agent has a conversation to continue: [`resolve_agent_resume`]'s
+/// `has_transcript`.
 ///
 /// A REMOTE session's transcripts live on the remote, so its answer (`remote`, asked over the link
 /// by the caller) is final and the local disk is never read. Locally the transcripts are under the
@@ -609,14 +610,6 @@ pub(crate) fn agent_conversation_id(
             cache_from_home, ..
         } => exact_conversation_id(&home.join(cache_from_home), project_path),
         ResumeFlag::Continue => None,
-    }
-}
-
-/// The `--continue` agent's mapping from the authorized arm to its argv resume.
-fn resume_arg_for(arm: ResumeArm) -> ResumeArg {
-    match arm {
-        ResumeArm::Continue => ResumeArg::Continue,
-        ResumeArm::Fresh => ResumeArg::Fresh,
     }
 }
 
@@ -999,21 +992,6 @@ fn spawn_permission_mode(
     match profile_dir {
         Some(_) => None,
         None => Some(app_mode),
-    }
-}
-
-/// F-b probe P1.1 (2) — `claude --continue` in a config dir holding no conversation for the cwd
-/// prints "No conversation found to continue" and **exits**, killing the pane. So the argv arm
-/// only survives when the config root actually has a transcript for this project; otherwise the
-/// open degrades to a fresh session. `has_transcript` is injected so the rule is testable.
-fn guard_continue_against_transcripts(
-    resume: ResumeArm,
-    has_transcript: impl FnOnce() -> bool,
-) -> ResumeArm {
-    if resume == ResumeArm::Continue && !has_transcript() {
-        ResumeArm::Fresh
-    } else {
-        resume
     }
 }
 
@@ -2077,17 +2055,17 @@ impl SessionRegistry {
         intent: OpenIntent,
         target: SpawnTarget,
     ) -> Result<String, CcError> {
-        // M19 WP3 — THE AGENT, resolved before anything else: an agent the target has no
-        // capability for is refused before the remote cap is counted, the profile is resolved or
-        // the unclean flag is consumed, so a refused open spends nothing. Every later step asks
-        // `caps` / `cli`, never the agent value (the funnel rule). (WP4: an unknown stored value
-        // reads as Claude Code, operator ruling; it is no longer a refusal.)
         let data_dir = app.path().app_data_dir().ok();
         // The remote half of the target (`None` = local): every remote fact below reads this.
         let remote = match &target {
             SpawnTarget::Local => None,
             SpawnTarget::Remote(r) => Some(r.as_ref()),
         };
+        // M19 WP3 — THE AGENT, resolved before any other decision: an agent the target has no
+        // capability for is refused before the remote cap is counted, the profile is resolved or
+        // the unclean flag is consumed, so a refused open spends nothing. Every later step asks
+        // `caps` / `cli`, never the agent value (the funnel rule). (WP4: an unknown stored value
+        // reads as Claude Code, operator ruling; it is no longer a refusal.)
         let agent = resolve_spawn_agent(
             data_dir
                 .as_deref()
@@ -2499,7 +2477,13 @@ mod tests {
         model: Option<&str>,
         resume: ResumeArm,
     ) -> Vec<String> {
-        build_agent_argv(Agent::Claude, mode, model, &resume_arg_for(resume))
+        let resume = resolve_agent_resume(
+            Agent::Claude.cli().resume,
+            resume,
+            || true,
+            || None::<String>,
+        );
+        build_agent_argv(Agent::Claude, mode, model, &resume)
     }
 
     // --- M19 WP3 P2.2–P2.5: the basic-tier agent's spawn -----------------------------------
@@ -2835,6 +2819,16 @@ mod tests {
         );
         assert_eq!(
             resolve_agent_resume(claude, ResumeArm::Continue, || false, no_conversation),
+            ResumeArg::Fresh
+        );
+        // claude: no earned resume → fresh, and the disk is not even asked.
+        assert_eq!(
+            resolve_agent_resume(
+                claude,
+                ResumeArm::Fresh,
+                || -> bool { panic!("a fresh arm must not probe the filesystem") },
+                no_conversation
+            ),
             ResumeArg::Fresh
         );
     }
@@ -3766,23 +3760,6 @@ mod tests {
                 ]
             );
         }
-    }
-
-    #[test]
-    fn profile_spawn_continue_degrades_to_fresh_without_a_transcript() {
-        assert_eq!(
-            guard_continue_against_transcripts(ResumeArm::Continue, || false),
-            ResumeArm::Fresh
-        );
-        assert_eq!(
-            guard_continue_against_transcripts(ResumeArm::Continue, || true),
-            ResumeArm::Continue
-        );
-        let not_asked = || -> bool { panic!("a fresh arm must not probe the filesystem") };
-        assert_eq!(
-            guard_continue_against_transcripts(ResumeArm::Fresh, not_asked),
-            ResumeArm::Fresh
-        );
     }
 
     #[test]

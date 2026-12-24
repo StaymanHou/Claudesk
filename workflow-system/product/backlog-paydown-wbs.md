@@ -214,7 +214,7 @@ Every status dot depends on this path. Tests first; check with the real hook scr
 - **Broadcaster:** QF `11-27-WP10-DRAIN-LOOP-SECOND-TRY-STATE` · QF
   `11-27-WP10-LINK-EDGE-EMIT-IGNORES-FAILURE` (after WP4's funnel-guard change)
 
-## WP9: Session spawn and agent rules  `[impact: Med–High · effort: S–M · risk: Med]` · feature
+## WP9: Session spawn and agent rules ✅ DONE 2026-12-24  `[impact: Med–High · effort: S–M · risk: Med]` · feature
 
 Structural, no intended behaviour change. The spawn caller guards pin exact text: re-spell them in the
 same change.

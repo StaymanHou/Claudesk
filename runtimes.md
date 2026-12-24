@@ -38,6 +38,7 @@ real chronology.
        below shows 93-104s. Recomputing from the warm figure would set a timeout that
        kills the next cold run. -->
 - **History:**
+  - 74s — 2026-12-24 (paydown-2026-12-24 WP9: two lanes, slowest of three runs; another took 66 s)
   - 43s — 2026-12-24 (paydown-2026-12-24 WP8: two lanes, warm; from the step logs' timestamps, so it leaves out the first step)
   - 36s — 2026-12-24 (paydown-2026-12-24 WP7: slowest single run, two lanes)
   - 39s — 2026-12-24 (paydown-2026-12-24 WP6: slowest of 3 runs, two lanes)

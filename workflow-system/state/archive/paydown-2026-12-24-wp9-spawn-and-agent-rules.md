@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: paydown-2026-12-24 WP9 — session spawn and agent rules
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** Completed 2026-12-24
 **Created:** 2026-12-24
 **WBS:** `workflow-system/product/backlog-paydown-wbs.md` §WP9 (the sweep's last WP)
 
@@ -75,8 +75,8 @@ No 3rd-party dependency (no probe needed).
     - Test scope: full — last phase (the verify-auto run above, on the same code): 4,628 + 1,904 passed
 
 ## Current Node
-- **Path:** Feature > review-quality
-- **Active scope:** review-quality
+- **Path:** Feature > finalize
+- **Active scope:** finalize
 - **Blocked:** none
 - **Unvisited:** none
 - **Open discoveries:** none
@@ -88,3 +88,23 @@ No 3rd-party dependency (no probe needed).
 ## Discoveries
 <!-- Format: [SURFACED-<date>] <target node> — <summary>
      Each entry is also logged to workflow-system/state/backlog.md -->
+
+## Code-Quality Review
+*(2026-12-24, reviewer subagent on ship commit `15824a5`: 0 CRITICAL, 0 MAJOR, 6 MINOR. All six FIXED before finalize, none backlogged. No behaviour change found beyond the documented decisions.)*
+
+- [x] `resolve_agent_resume` round-tripped `ResumeArg` → `ResumeArm` → `ResumeArg`: now one conditional; `guard_continue_against_transcripts` and `resume_arg_for` are gone (the guard's own test moved into `the_resume_step_asks_each_agent_only_its_own_lookup`).
+- [x] `the_gate_guards_every_session_md_stat` promised more than it checked: it now pins the exact statement, and a second gate check beside `arm_available` goes red.
+- [x] `HookAgent`'s variants were public: the representation is private, so `agent()` really is the only way to an `Agent`.
+- [x] "THE AGENT, resolved before anything else" sat above the wrong statement in `spawn`.
+- [x] The picker command's `home` comment did not name its second use.
+- [x] A fourth copy of the drive-mode strings in the vocabulary test: the per-variant assertions now go through `DriveMode::wire`.
+
+Evidence: full gate exit 0 (vitest 4,628; Rust 1,903, one fewer for the folded test); mutants `transcript-guard`, `second-gate`, `fresh-first`, `unknown-is-claude` all killed.
+
+## Retrospect
+- **What changed in our understanding:** one gap was real, not structural: nothing failed when a remote start dropped its drive mode, although the local record would still have named one. The mutants found it, not the finding.
+- **Assumptions that held:** all eight findings still held against today's code; the spawn golden stayed byte-identical.
+- **Assumptions that were wrong:** that a public enum was enough for the agent tag. A consumer could still match past the check, so the representation is private.
+- **Approach delta:** `guard_continue_against_transcripts` was removed at review rather than kept; its rule is one conditional in `resolve_agent_resume`.
+
+**Closure:** Requester = operator; closure notice for self-record. The hands-on look was waived, not passed.

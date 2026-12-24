@@ -174,7 +174,7 @@ probe facts in that module's docs (CC 2.1.327, local and the mini):
   The row shows a plain amber `/session-restore` (no `↻`, no `⊘`: both doors type nothing), and the
   header indicator reads "type /session-restore after trusting".
 - **The `--continue` arm is unaffected** (spawn argv, never typed); and a never-trusted folder has no
-  transcript, so `guard_continue_against_transcripts` drops `--continue` there anyway.
+  transcript, so `resolve_agent_resume`'s transcript check drops `--continue` there anyway.
 
 ### The announcement: a prediction, never the input to the action
 

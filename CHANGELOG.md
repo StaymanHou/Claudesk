@@ -101,6 +101,15 @@
 - **Backlog resolved:** SURFACE-2026-11-27-QUALITY-STATUS-LOG-WRITER-LIST-STALE — the doc names every writer of the status log.
 - **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP10-DRAIN-LOOP-SECOND-TRY-STATE — the drain loop looks the registry up once per event.
 - **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP10-LINK-EDGE-EMIT-IGNORES-FAILURE — a failed emit on the link path stops and is reported, as on the other paths.
+- **Feature shipped:** Paydown WP9: the rules for starting a session and for telling agents apart each live in one place (what an agent can resume, the drive mode's text, a hook line's agent tag), with no intended behaviour change; the operator waived the hands-on look.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-CONTINUE-RULE-DUPLICATED-IN-ANNOUNCE — the picker's label and the spawn ask one rule for what an agent can resume, with the same home, and a test over real stores holds the two together.
+- **Backlog resolved:** SURFACE-2026-12-02-ANNOUNCE-NO-STAT-PROPERTY-UNTESTED — the `.session.md` check is injected, and a test shows it is never made for a row with the workflow features off or for an `agy` row.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-AGENT-TAG-VALIDATED-PER-CONSUMER — a hook line's agent tag is parsed once, when the line is read, into a type that has no agent to give for an unknown tag.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP9-DRIVE-MODE-WIRE-THIRD-COPY — one `DriveMode::wire` makes the string everywhere and logs a failure.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP9-ENV-DRIVE-MODE-LOOKUP-TWICE — the recorded mode and the one on the remote command line come from one lookup, and dropping it at the remote start fails a test.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP9-SPAWN-PARALLEL-TARGET-MATCHES — the spawn looks at its target once, and a remote session's handle is built in one place.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-SPAWN-RE-RESOLVES-HOME-AND-DATA-DIR — the spawn reads the home and the app-data folder once each, and its transcript check is a named, tested function.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP9-GUARD-FAILURE-MESSAGES-DUMP-BODY — each guard over the spawn's text names the property that broke before it prints the code.
 
 ## 2026-12-23
 

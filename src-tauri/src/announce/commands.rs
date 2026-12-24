@@ -38,8 +38,10 @@ pub fn picker_announce_actions(app: AppHandle) -> AnnounceMap {
     };
     // Gate read is server-side and FIRST — an OFF gate returns before any project-dir IO.
     let gate_enabled = read_workflow_features_enabled(&dir).unwrap_or(false);
-    // paydown-2026-11-08 WP5 — an untrusted folder's restore row is announced as manual. The
-    // default profile's record is read only if some row reached the restore arm.
+    // One home, the source the spawn uses too, for both reads that need it: a conversation-id
+    // agent's exact resume key, and (paydown-2026-11-08 WP5: an untrusted folder's restore row is
+    // announced as manual) the default profile's trust record, read only if some row reached the
+    // restore arm.
     let home = app.path().home_dir().ok();
     // M18 WP4 — a remote row's host substrate, from the links' per-host cache (the funnel's
     // third input; a host not probed in this app session reads Unknown → closed).

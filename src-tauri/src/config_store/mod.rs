@@ -1475,17 +1475,6 @@ mod tests {
              allowlist rejects the unknown value and emits nothing for that mode."
         );
 
-        // `DriveMode::wire` is the one conversion production uses; hold it to the same strings.
-        let by_wire = [
-            (DriveMode::StepByStep, "stepping"),
-            (DriveMode::Orchestrated, "orchestrated"),
-            (DriveMode::Autopilot, "autopilot"),
-            (DriveMode::FullAutopilot, "fsd"),
-        ];
-        for (mode, want) in by_wire {
-            assert_eq!(mode.wire().as_deref(), Some(want), "{mode:?}");
-        }
-
         // Each variant pinned to its wire value INDIVIDUALLY.
         // ⚠️ Asserted BY VARIANT, not by index into `observed`. These were `observed[1]` /
         // `observed[2]` until code review: positional indices into an array built 30 lines
@@ -1493,12 +1482,8 @@ mod tests {
         // pin — while the test keeps passing.
         // M12 WP4b extended this from 2 variants to all 4: the two renamed ones are now the
         // ones most worth pinning by variant, since their values are the non-obvious ones.
-        let wire = |m: DriveMode| {
-            serde_json::to_string(&m)
-                .unwrap()
-                .trim_matches('"')
-                .to_string()
-        };
+        // Through `DriveMode::wire`, the one conversion production uses.
+        let wire = |m: DriveMode| m.wire().unwrap();
         assert_eq!(wire(DriveMode::StepByStep), "stepping");
         assert_eq!(wire(DriveMode::Orchestrated), "orchestrated");
         assert_eq!(wire(DriveMode::Autopilot), "autopilot");

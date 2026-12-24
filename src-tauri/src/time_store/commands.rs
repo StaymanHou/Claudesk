@@ -935,7 +935,7 @@ mod tests {
             background_task_count: None,
             background_task_types: None,
             origin: None,
-            agent: crate::agent::HookAgent::Untagged,
+            agent: crate::agent::HookAgent::default(),
             fully_idle: None,
         }
     }
@@ -1878,7 +1878,7 @@ mod tests {
         assert_eq!(u.state, WorkspaceState::Idle);
         assert_eq!(u.is_turn_end, Some(false), "never a CC turn end");
         let second = status_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert_eq!(second.agent, crate::agent::HookAgent::Untagged);
+        assert_eq!(second.agent, crate::agent::HookAgent::default());
         let (_, resolved, update) = drain_step(&mut reg, &second);
         assert_eq!(
             (resolved, update),
