@@ -75,6 +75,13 @@ export function networksSection(
   };
 }
 
+/**
+ * The name field's length limit: Rust's `NETWORK_LABEL_MAX_CHARS` (`rustParity.test.ts`), which is
+ * the real cap. `maxLength` counts UTF-16 units and Rust counts characters, so an emoji name stops
+ * a little earlier here, never later.
+ */
+export const NETWORK_LABEL_MAX_CHARS = 64;
+
 /** A network's name on the sheet: the operator's label, else its subnet. */
 export function networkName(n: NetworkView): string {
   return n.label.trim() !== "" ? n.label : n.subnet;

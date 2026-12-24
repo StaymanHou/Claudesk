@@ -80,7 +80,10 @@ export const SESSION_MD_REL = "workflow-system/state/.session.md";
 /** The command Recycle types to write the handoff. */
 export const HANDOFF_COMMAND = "/session-handoff";
 
-/** The command Recycle types into the FRESH session after respawn. */
+/**
+ * The restore command: what Recycle types into the FRESH session after respawn, and what the
+ * header's restore button and the phone's `session_restore` fire.
+ */
 export const RESTORE_COMMAND = "/session-restore";
 
 /**

@@ -17,11 +17,12 @@
 //! readable with no permission; [`read_local_network`] reads it through `/usr/sbin/scutil`. Never
 //! CoreWLAN or the SSID (Location Services).
 
-use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use sha2::{Digest, Sha256};
+
+use crate::subprocess::run_captured;
 
 /// One interface address, as `getifaddrs` reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -154,24 +155,21 @@ pub fn local_network_from(service: &str) -> Option<LocalNetwork> {
     })
 }
 
+/// How long one `scutil` may take (it answers in milliseconds). ⚠️ The poll awaits each reading, so
+/// without a limit a stuck `scutil` or configd also stopped the pairing-code expiry, the keychain
+/// retry and the tailnet follow.
+const SCUTIL_TIMEOUT_MS: u64 = 2_000;
+
 /// `scutil`'s `show <key>`, run by ABSOLUTE path (a GUI-launched app has a minimal PATH); `None`
-/// when it fails to run or exits non-zero.
+/// when it fails to run, exits non-zero or outlives [`SCUTIL_TIMEOUT_MS`].
 fn scutil_show(key: &str) -> Option<String> {
-    let mut child = Command::new("/usr/sbin/scutil")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    child
-        .stdin
-        .take()?
-        .write_all(format!("show {key}\n").as_bytes())
-        .ok()?;
-    let out = child.wait_with_output().ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    show_with(Command::new("/usr/sbin/scutil"), key, SCUTIL_TIMEOUT_MS)
+}
+
+/// [`scutil_show`]'s body over a given program (a test passes one that never exits). A timeout
+/// kills and reaps the child ([`run_captured`]).
+fn show_with(cmd: Command, key: &str, timeout_ms: u64) -> Option<String> {
+    run_captured(cmd, &format!("show {key}\n"), timeout_ms).ok()
 }
 
 /// The local network now. ⚠️ Spawns `scutil` twice: call it on a blocking worker, never on the
@@ -432,6 +430,19 @@ mod tests {
         let out = scutil_show("State:/Network/Claudesk/NoSuchKey").expect("scutil ran");
         assert!(out.contains("No such key"), "{out}");
         assert_eq!(local_network_from(&out), None);
+    }
+
+    #[test]
+    fn a_stuck_scutil_is_given_up_on_at_the_limit() {
+        let mut stuck = Command::new("/bin/sleep");
+        stuck.arg("20");
+        let t = std::time::Instant::now();
+        assert_eq!(show_with(stuck, "State:/Network/Global/IPv4", 200), None);
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(5),
+            "waited {:?}",
+            t.elapsed()
+        );
     }
 
     #[test]

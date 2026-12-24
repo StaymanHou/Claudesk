@@ -5,7 +5,8 @@
 //! buffers more than the cap plus one read chunk, so a peer cannot make Claudesk hold an
 //! unbounded line in memory.
 
-use serde::Serialize;
+use serde::de::IntoDeserializer;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 
@@ -19,7 +20,7 @@ pub const MAX_LINE_BYTES: usize = 64 * 1024;
 ///
 /// `not_in_pairing_mode` from arch §E's list has no user yet (a `pair` on an authenticated
 /// connection answers `bad_request`), so it is not here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
     BadRequest,
@@ -35,16 +36,9 @@ impl ErrorCode {
     /// The webview's reply names its code by wire string; anything else is `None` (the bridge
     /// answers `internal` then: a code the phone cannot branch on is a Claudesk bug).
     pub fn from_wire(s: &str) -> Option<Self> {
-        Some(match s {
-            "bad_request" => ErrorCode::BadRequest,
-            "pairing_declined" => ErrorCode::PairingDeclined,
-            "internal" => ErrorCode::Internal,
-            "unknown_workspace" => ErrorCode::UnknownWorkspace,
-            "surface_absent" => ErrorCode::SurfaceAbsent,
-            "too_large" => ErrorCode::TooLarge,
-            "timeout" => ErrorCode::Timeout,
-            _ => return None,
-        })
+        let name: serde::de::value::StrDeserializer<'_, serde::de::value::Error> =
+            s.into_deserializer();
+        Self::deserialize(name).ok()
     }
 }
 
@@ -253,8 +247,8 @@ pub enum InMsg {
 }
 
 const TOO_LARGE_TEXT: &str = "That text is too long to deliver (16 KB at most).";
-const TOO_MANY_KEYS: &str =
-    "Too many keys in one call (64 at most, each text 8 characters at most).";
+const TOO_MANY_KEYS: &str = "Too many keys in one call (64 at most).";
+const TOKEN_TOO_LONG: &str = "One of the texts in that call is too long (8 characters at most).";
 const BAD_FIELDS: &str = "Claudesk did not understand that request.";
 
 fn refused(req_id: Value, code: ErrorCode, message: &'static str) -> InMsg {
@@ -380,7 +374,7 @@ pub fn parse_line(line: &[u8]) -> InMsg {
                         if NAMED_KEYS.contains(&k) {
                             keys.push(KeyEntry::Key(k.to_string()));
                         } else if k.chars().count() > MAX_TOKEN_CHARS {
-                            return refused(req_id, ErrorCode::TooLarge, TOO_MANY_KEYS);
+                            return refused(req_id, ErrorCode::TooLarge, TOKEN_TOO_LONG);
                         } else {
                             keys.push(KeyEntry::Text(k.to_string()));
                         }
@@ -588,6 +582,49 @@ mod tests {
         ));
         let empty = br#"{"type":"deliver_text","req_id":1,"workspace_id":"w","text":""}"#;
         assert!(matches!(parse_line(empty), InMsg::Request { .. }));
+    }
+
+    #[test]
+    fn each_keys_limit_is_refused_in_its_own_words() {
+        let words = |keys: Vec<String>| {
+            let line = serde_json::json!({
+                "type": "keys", "req_id": 1, "workspace_id": "w", "keys": keys,
+            });
+            match parse_line(line.to_string().as_bytes()) {
+                InMsg::Refused { message, .. } => message,
+                other => panic!("refused: {other:?}"),
+            }
+        };
+        let token = words(vec!["x".repeat(MAX_TOKEN_CHARS + 1)]);
+        assert!(
+            token.contains("too long") && token.contains(&format!("{MAX_TOKEN_CHARS} characters")),
+            "{token}"
+        );
+        let many = words(vec!["up".into(); MAX_KEYS + 1]);
+        assert!(
+            many.contains("Too many keys") && many.contains(&format!("{MAX_KEYS} at most")),
+            "{many}"
+        );
+    }
+
+    #[test]
+    fn every_error_code_survives_the_wire_and_an_unknown_one_is_none() {
+        for code in [
+            ErrorCode::BadRequest,
+            ErrorCode::PairingDeclined,
+            ErrorCode::Internal,
+            ErrorCode::UnknownWorkspace,
+            ErrorCode::SurfaceAbsent,
+            ErrorCode::TooLarge,
+            ErrorCode::Timeout,
+        ] {
+            let wire = serde_json::to_value(code).expect("serializes");
+            let wire = wire.as_str().expect("a string");
+            assert_eq!(ErrorCode::from_wire(wire), Some(code), "{wire}");
+        }
+        for bad in ["", "TooLarge", "no_such_code"] {
+            assert_eq!(ErrorCode::from_wire(bad), None, "{bad:?}");
+        }
     }
 
     #[test]

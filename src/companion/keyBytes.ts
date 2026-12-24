@@ -11,9 +11,10 @@
 import { encodeBase64 } from "../cc/bridge";
 import { injectCommand } from "../components/workspace/autoResumeFire";
 import type { KeyEntry } from "./linkBridge";
+import { isNamedKey, type NamedKey } from "./namedKeys";
 
 /** The byte each named key sends (normal cursor-key mode). */
-export const VT_KEYS: Readonly<Record<string, string>> = {
+export const VT_KEYS: Readonly<Record<NamedKey, string>> = {
   up: "\x1b[A",
   down: "\x1b[B",
   right: "\x1b[C",
@@ -32,9 +33,8 @@ export function vtBytes(keys: readonly KeyEntry[]): string | null {
       out += k.text;
       continue;
     }
-    const b = VT_KEYS[k.key];
-    if (b === undefined) return null;
-    out += b;
+    if (!isNamedKey(k.key)) return null;
+    out += VT_KEYS[k.key];
   }
   return out;
 }

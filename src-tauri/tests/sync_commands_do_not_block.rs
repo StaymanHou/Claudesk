@@ -35,6 +35,12 @@
 //! just the same. Cutting it would exempt a real freeze: a
 //! `run_on_main_thread(|| thread::sleep(..))` mutant passed while it was a boundary.
 //!
+//! `tokio::time::sleep(..)`, written with that full path, is not a call of the `sleep` seed: it
+//! only builds a future, and awaiting that parks a task, never a thread ([`is_async_sleep`]).
+//! ⚠️ Write the full path. The scan does not resolve `use`, so a bare `sleep(..)` still counts as a
+//! thread sleep, and one behind a shared fn name flags unrelated commands (a companion-link pause
+//! once flagged two profile commands through the name `install`).
+//!
 //! ## What this does NOT cover (stated so it is not assumed)
 //!
 //! - **A lock held across a main-thread marshal**: the incident's second fault, `tray::reconcile`
@@ -281,6 +287,14 @@ impl CallCollector<'_> {
     }
 }
 
+/// Whether `path` is `tokio::time::sleep` spelled in full (module doc, "What is cut").
+fn is_async_sleep(path: &syn::Path) -> bool {
+    path.segments
+        .iter()
+        .map(|s| s.ident.to_string())
+        .eq(["tokio", "time", "sleep"])
+}
+
 /// Whether `arg` is code handed to another thread (a closure or an `async` block), as opposed to
 /// a value the caller evaluates before the call.
 fn runs_elsewhere(arg: &syn::Expr) -> bool {
@@ -303,7 +317,9 @@ impl<'ast> Visit<'ast> for CallCollector<'_> {
         if let syn::Expr::Path(p) = &*node.func {
             if let Some(seg) = p.path.segments.last() {
                 let name = seg.ident.to_string();
-                self.record(name.clone(), node.args.len());
+                if !is_async_sleep(&p.path) {
+                    self.record(name.clone(), node.args.len());
+                }
                 if SPAWN_BOUNDARIES.contains(&name.as_str()) {
                     self.visit_spawn_args(&node.args);
                     return;
@@ -764,6 +780,39 @@ fn work_handed_to_a_worker_is_not_flagged_but_the_same_call_inline_is() {
         "#,
     );
     assert!(inline.contains_key("cmd"), "got {inline:?}");
+}
+
+#[test]
+fn only_a_fully_written_tokio_sleep_is_not_a_thread_sleep() {
+    // The shape that forced a workaround in `companion_link::window`: an async pause sharing a fn
+    // name (`install`) with something a sync command calls.
+    let with = |call: &str| {
+        flag_fixture(&format!(
+            r#"
+            struct Link;
+            impl Link {{ async fn install(&self) {{ {call}; }} }}
+            #[tauri::command]
+            pub fn profile_create() {{ profiles::install(); }}
+            "#
+        ))
+    };
+    let tokio = with("tokio::time::sleep(D).await");
+    assert!(tokio.is_empty(), "got {tokio:?}");
+    for thread_like in [
+        "std::thread::sleep(D)",
+        "thread::sleep(D)",
+        "sleep(D)",
+        "time::sleep(D)",
+    ] {
+        let found = with(thread_like);
+        assert!(
+            found.contains_key("profile_create"),
+            "{thread_like}: {found:?}"
+        );
+    }
+    // Its arguments are still walked: they run where the call is written.
+    let arg = with("tokio::time::sleep(std::thread::sleep(D)).await");
+    assert!(arg.contains_key("profile_create"), "got {arg:?}");
 }
 
 #[test]

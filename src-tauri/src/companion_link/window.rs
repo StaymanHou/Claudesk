@@ -59,6 +59,14 @@ pub fn activation_result(focused_after: bool) -> Result<(), ErrorBody> {
     }
 }
 
+/// The answer when Claudesk could not get at its own window at all.
+pub fn unreachable_window() -> ErrorBody {
+    ErrorBody {
+        code: ErrorCode::Internal,
+        message: "Claudesk could not reach its window.".to_string(),
+    }
+}
+
 /// Whether the main window has focus, read on a blocking worker (`None`: no window, or the
 /// read failed).
 async fn main_window_focused(app: &AppHandle) -> Option<bool> {
@@ -72,14 +80,6 @@ async fn main_window_focused(app: &AppHandle) -> Option<bool> {
     .flatten()
 }
 
-/// An ASYNC pause on the tokio timer. ⚠️ Spelled `sleep_until`, not `sleep`: the no-block guard
-/// (`sync_commands_do_not_block.rs`) matches calls by final name, so a `tokio::time::sleep` here
-/// read as a thread sleep and flagged two unrelated profile commands through a name collision
-/// (`install`). Nothing here runs on, or blocks, the main thread.
-async fn pause(d: Duration) {
-    tokio::time::sleep_until(tokio::time::Instant::now() + d).await;
-}
-
 fn on_main(app: &AppHandle, f: impl FnOnce(&AppHandle) + Send + 'static) -> bool {
     let h = app.clone();
     app.run_on_main_thread(move || f(&h)).is_ok()
@@ -87,27 +87,23 @@ fn on_main(app: &AppHandle, f: impl FnOnce(&AppHandle) + Send + 'static) -> bool
 
 /// Bring the main window to the front (decision A) and report whether it got there.
 pub async fn bring_to_front(app: AppHandle) -> Result<(), ErrorBody> {
-    let internal = || ErrorBody {
-        code: ErrorCode::Internal,
-        message: "Claudesk could not reach its window.".to_string(),
-    };
     let focused = main_window_focused(&app).await.unwrap_or(false);
     if plan_activation(focused) == ActivationPlan::HideThenUnhide {
         if !on_main(&app, |h| {
             let _ = h.hide();
         }) {
-            return Err(internal());
+            return Err(unreachable_window());
         }
-        pause(HIDE_SETTLE).await;
+        tokio::time::sleep(HIDE_SETTLE).await;
     }
     // Unhide (activates the app) and show + unminimize + focus the window: the tray's path.
     if !on_main(&app, |h| {
         let _ = h.show();
         crate::tray::commands::show_main_window(h);
     }) {
-        return Err(internal());
+        return Err(unreachable_window());
     }
-    pause(FOCUS_SETTLE).await;
+    tokio::time::sleep(FOCUS_SETTLE).await;
     activation_result(main_window_focused(&app).await.unwrap_or(false))
 }
 

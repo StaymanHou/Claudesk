@@ -23,6 +23,7 @@ import {
 import type { EditorView } from "@codemirror/view";
 import { closeSearchPanel } from "@codemirror/search";
 import type { KeyEntry } from "./linkBridge";
+import { isNamedKey, type NamedKey } from "./namedKeys";
 
 /** Append `text` at the END of the draft and put the caret after it. */
 export function appendToPrompt(view: EditorView, text: string): void {
@@ -68,22 +69,13 @@ export function applyPromptKeys(
   view: EditorView,
   keys: readonly KeyEntry[],
 ): boolean {
-  for (const k of keys)
-    if (
-      !("text" in k) &&
-      ![
-        "up",
-        "down",
-        "left",
-        "right",
-        "enter",
-        "esc",
-        "tab",
-        "backspace",
-      ].includes(k.key)
-    )
-      return false;
+  const known: ({ text: string } | { key: NamedKey })[] = [];
   for (const k of keys) {
+    if ("text" in k) known.push(k);
+    else if (isNamedKey(k.key)) known.push({ key: k.key });
+    else return false;
+  }
+  for (const k of known) {
     const st = view.state;
     const head = st.selection.main.head;
     if ("text" in k || k.key === "enter" || k.key === "tab") {
@@ -123,6 +115,9 @@ export function applyPromptKeys(
       case "esc":
         closeSearchPanel(view);
         break;
+      default:
+        // A key added to `NAMED_KEYS` does not compile until this switch acts on it.
+        k.key satisfies never;
     }
   }
   return true;

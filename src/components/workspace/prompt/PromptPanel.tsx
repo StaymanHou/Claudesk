@@ -473,12 +473,12 @@ export function PromptPanel({
       deliverText: (text) => appendToPrompt(view, text),
       keys: (keys) => applyPromptKeys(view, keys),
       sendPrompt: async () => {
-        if (docRef.current.trim() === "")
-          return "The Prompt is empty, so nothing was sent.";
-        if (!ccSessionIdRef.current)
-          return "This workspace has no running session, so nothing was sent.";
         const sent = send("auto-submit");
-        return sent === null ? "Nothing was sent." : await sent;
+        if (sent !== null) return await sent;
+        // `send` refuses for two reasons only: no session, or `planSend`'s blank draft.
+        return ccSessionIdRef.current
+          ? "The Prompt is empty, so nothing was sent."
+          : "This workspace has no running session, so nothing was sent.";
       },
       // `true` only when the draft actually moved (`scrollBy`): a draft that fits, or one already
       // at that end, and a `display:none` workspace all answer `false`.

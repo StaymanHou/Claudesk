@@ -1331,7 +1331,7 @@ export function Workspace({
             {SKILL_BUTTONS.map((btn) => (
               <Fragment key={btn.command}>
                 {/* `clear` goes immediately before `restore` (`/clear` → `/session-restore`). */}
-                {btn.command === "/session-restore" && clearButton}
+                {btn.command === RESTORE_COMMAND && clearButton}
                 <button
                   type="button"
                   className="workspace-skill-btn"

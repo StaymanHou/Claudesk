@@ -362,6 +362,65 @@ describe("the Phone sheet", () => {
     expect(errorTexts()).toEqual([]);
   });
 
+  // The link was off and there is no tailnet: the first open is refused, then the trusted Wi-Fi
+  // is read and its listener comes up.
+  const opens = () =>
+    cmds().filter((c) => c === "companion_pairing_open").length;
+  const wifiOnly = { ...base, listening: false, tailnet_missing: true };
+
+  it("an automatic open refused for lack of a listener is asked once more when one appears", async () => {
+    let refuse = true;
+    await mountLive(<Live initial={wifiOnly} />, (cmd) => {
+      if (cmd !== "companion_pairing_open") return base;
+      return refuse ? Promise.reject("not listening") : QR;
+    });
+    expect(opens()).toBe(1);
+    await push({ ...wifiOnly }); // still nothing listening: nothing to retry
+    expect(opens()).toBe(1);
+    refuse = false;
+    await push({ ...wifiOnly, listening: true });
+    expect(opens()).toBe(2);
+    expect(q("phone-sheet-qr")).not.toBeNull();
+    // Later listener changes ask for nothing.
+    await push(wifiOnly);
+    await push({ ...wifiOnly, listening: true });
+    expect(opens()).toBe(2);
+  });
+
+  it("the automatic retry happens once, and never for a phone paired meanwhile", async () => {
+    const reject = (cmd: string) =>
+      cmd === "companion_pairing_open" ? Promise.reject("not listening") : base;
+    await mountLive(<Live initial={wifiOnly} />, reject);
+    await push({ ...wifiOnly, listening: true });
+    await push(wifiOnly);
+    await push({ ...wifiOnly, listening: true });
+    expect(opens()).toBe(2);
+    await teardownLive();
+
+    await mountLive(<Live initial={wifiOnly} />, reject);
+    const before = opens();
+    await push({
+      ...wifiOnly,
+      listening: true,
+      paired_label: "p",
+      paired_at: 1,
+    });
+    expect(opens()).toBe(before);
+  });
+
+  it("a code shown by New code meanwhile is not replaced when a listener appears", async () => {
+    let refuse = true;
+    await mountLive(<Live initial={wifiOnly} />, (cmd) => {
+      if (cmd !== "companion_pairing_open") return base;
+      return refuse ? Promise.reject("not listening") : QR;
+    });
+    refuse = false;
+    await click("phone-sheet-new-code");
+    expect(opens()).toBe(2);
+    await push({ ...wifiOnly, listening: true });
+    expect(opens()).toBe(2);
+  });
+
   it("opened while the keychain is locked: shows a code by itself once it unlocks", async () => {
     const locked = {
       ...base,

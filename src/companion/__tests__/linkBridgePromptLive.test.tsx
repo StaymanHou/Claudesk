@@ -296,6 +296,19 @@ describe("keys with the record on the Prompt", () => {
     });
     expect(promptView().state.doc.toString()).toBe("first thougXh");
   });
+
+  it("one unknown key refuses the whole call: nothing before it is applied", async () => {
+    await mount({ visible: false, center: false });
+    noteFocus(ID, "prompt");
+    const res = await ask({
+      type: "keys",
+      workspace_id: ID,
+      keys: [{ text: "A" }, { key: "home" }],
+    });
+    expect(res.ok).toBe(false);
+    expect(res.error?.message).toMatch(/did not recognise/);
+    expect(promptView().state.doc.toString()).toBe(SEED);
+  });
 });
 
 describe("send_prompt", () => {

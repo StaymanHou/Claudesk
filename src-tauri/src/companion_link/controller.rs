@@ -40,7 +40,7 @@ use super::tls::{
 pub type AddrSource = Arc<dyn Fn() -> Option<IpAddr> + Send + Sync>;
 /// A stand-in for the local-network reader (tests). Production leaves it `None` and calls
 /// [`net::read_local_network`] BY NAME, so `sync_commands_do_not_block.rs` can follow the poll
-/// down to its `Command::output` (a closure called through a field is invisible to that guard).
+/// down to its subprocess wait (a closure called through a field is invisible to that guard).
 pub type NetworkSource = Arc<dyn Fn() -> Option<LocalNetwork> + Send + Sync>;
 
 /// Called after every state change (Phase 3: the `companion-link-state` event).
@@ -74,9 +74,10 @@ impl ControllerOptions {
             timings: Timings::default(),
             claudesk_version,
             status_source,
-            // `install` replaces both with the app's own; until then nothing can be routed.
+            // `install` replaces both with the app's own; until then both FAIL, so a missing
+            // override never reports a no-op as done.
             request_emit: Arc::new(|_| false),
-            activate: Arc::new(|| Box::pin(async { Ok(()) })),
+            activate: Arc::new(|| Box::pin(async { Err(super::window::unreachable_window()) })),
         }
     }
 }
@@ -157,6 +158,10 @@ struct Inner {
     read_side: Arc<ReadSide>,
     bridge: Arc<Bridge>,
     st: Mutex<CtrlState>,
+    /// Held by [`LinkController::tick`] from its network read until that reading is applied, so
+    /// the poll and an on-demand read never apply an older reading over a newer one. ⚠️ Only a
+    /// blocking worker may take it: it is held while `scutil` runs.
+    tick_serial: Mutex<()>,
 }
 
 /// What the Phone sheet reads (`companion_link_state` and the `companion-link-state` event).
@@ -384,6 +389,7 @@ impl LinkController {
                     persist_error: None,
                     temp_trust: None,
                 }),
+                tick_serial: Mutex::new(()),
             }
         });
         LinkController { inner }
@@ -601,6 +607,7 @@ impl LinkController {
     /// address, retry a locked keychain, retire an expired code. ⚠️ Spawns `scutil` in
     /// production: run it on a blocking worker (`commands::install`), never on the main thread.
     pub fn tick(&self) {
+        let _serial = lock(&self.inner.tick_serial);
         let on = lock(&self.inner.st).link.enabled;
         // Read OUTSIDE the lock: sync commands take it on the main thread.
         let observed = on.then(|| self.inner.read_network());
@@ -2286,7 +2293,6 @@ mod tests {
     /// every line for each secret the flow handled.
     #[tokio::test]
     async fn no_address_fingerprint_code_label_or_name_reaches_the_log() {
-        let _serial = LOG_CAPTURE_SERIAL.lock().await;
         let cap = crate::companion_link::log::capture();
         // Positive control: the capture sees a line logged through the funnel.
         crate::companion_link::log::event("planted-control-line");
@@ -2427,10 +2433,6 @@ mod tests {
     }
 
     // ---- WP5: trusted Wi-Fi ---------------------------------------------------------------
-
-    /// The log capture is ONE global sink: two capturing tests running at once would clear each
-    /// other's lines (a guard's drop ends the capture). Each capturing test holds this first.
-    static LOG_CAPTURE_SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     const WIFI_MAC: &str = "02:00:5e:00:53:01"; // locally administered: a placeholder
 
@@ -2899,6 +2901,77 @@ mod tests {
         assert!(wait_for(|| r.ctrl.state().network.is_some()).await);
     }
 
+    #[tokio::test]
+    async fn the_production_placeholders_fail_rather_than_report_a_no_op_as_done() {
+        let o = ControllerOptions::production("0".into(), Arc::new(Vec::new));
+        let err = (o.activate)().await.expect_err("nothing was activated");
+        assert_eq!(
+            err.code,
+            crate::companion_link::protocol::ErrorCode::Internal
+        );
+    }
+
+    #[tokio::test]
+    async fn overlapping_ticks_keep_the_newer_reading() {
+        // The first read hangs until released and answers with the OLD network; a second tick
+        // starts meanwhile and reads the NEW one. The new one must be what is kept.
+        let (old, new) = (
+            wifi_net("02:00:5e:00:53:01", "127.0.0.0/8"),
+            wifi_net("02:00:5e:00:53:02", "127.0.0.0/8"),
+        );
+        let (started_tx, started) = std::sync::mpsc::channel();
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let slow = Mutex::new(Some((started_tx, gate)));
+        let (old2, new2) = (old.clone(), new.clone());
+        let mut opts = ControllerOptions::production("0".into(), Arc::new(Vec::new));
+        opts.addr_source = Arc::new(|| None);
+        opts.port_override = Some(0);
+        opts.network_source = Some(Arc::new(move || {
+            let first = lock(&slow).take();
+            match first {
+                Some((started, gate)) => {
+                    started.send(()).expect("test waits");
+                    let _ = gate.recv_timeout(Duration::from_secs(5));
+                    Some(old2.clone())
+                }
+                None => Some(new2.clone()),
+            }
+        }));
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ctrl = LinkController::new(
+            "com.claudesk.app.dev",
+            dir.path(),
+            Arc::new(FakeKeyStore::new()),
+            Handle::current(),
+            opts,
+            Arc::new(|| {}),
+        );
+        // On without `set_enabled`, which would schedule a read of its own.
+        lock(&ctrl.inner.st).link.enabled = true;
+
+        let c1 = ctrl.clone();
+        let first = std::thread::spawn(move || c1.tick());
+        started
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the first read started");
+        let c2 = ctrl.clone();
+        let (done_tx, done) = std::sync::mpsc::channel();
+        let second = std::thread::spawn(move || {
+            c2.tick();
+            let _ = done_tx.send(());
+        });
+        // Unserialized, the second tick finishes here, before the first is released.
+        let _ = done.recv_timeout(Duration::from_millis(300));
+        release.send(()).expect("the first read waits");
+        first.join().expect("first tick");
+        second.join().expect("second tick");
+        assert_eq!(
+            lock(&ctrl.inner.st).network.as_ref().map(|n| n.id.clone()),
+            Some(new.id),
+            "the older reading landed last"
+        );
+    }
+
     // ---- WP5 ride-alongs: the WP2 MINORs and the WP4 request-deadline MAJOR ----------------
 
     #[tokio::test]
@@ -3001,7 +3074,6 @@ mod tests {
 
     #[tokio::test]
     async fn no_lan_address_mac_hash_subnet_or_network_label_reaches_the_log() {
-        let _serial = LOG_CAPTURE_SERIAL.lock().await;
         let cap = crate::companion_link::log::capture();
         crate::companion_link::log::event("planted-control-line");
         assert!(cap

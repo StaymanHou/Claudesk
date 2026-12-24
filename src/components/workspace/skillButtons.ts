@@ -58,6 +58,7 @@
 
 import { injectCommand, type InjectPurpose } from "./autoResumeFire";
 import { skillInjectFailure } from "./injectFailure";
+import { RESTORE_COMMAND } from "./recycleSession";
 
 /**
  * A workflow command the row offers as a click.
@@ -107,7 +108,7 @@ export const SKILL_BUTTONS: readonly SkillButton[] = [
     title: "Run /session-start — never auto-fired; this is the one-click route",
   },
   {
-    command: "/session-restore",
+    command: RESTORE_COMMAND,
     label: "restore",
     title:
       "Run /session-restore — for restoring after a /clear, when this workspace is already open",

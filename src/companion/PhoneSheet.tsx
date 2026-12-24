@@ -23,20 +23,17 @@ import { createPortal } from "react-dom";
 import { ConfirmModal } from "../components/workspace/editor/ConfirmModal";
 import { restoreFocus } from "../components/picker/PickerOverlay";
 import { useEscCapture } from "../components/settings/useEscCapture";
-import { NO_TEXT_ASSIST } from "../components/noTextAssist";
 import {
   companionLink,
   type LinkStateView,
   type NetworkView,
   type PairingQr,
 } from "./linkState";
+import { NetworksSection } from "./NetworksSection";
 import { PairedAddressCode } from "./PairedAddressCode";
 import {
-  NOT_ON_A_NETWORK,
-  TRUSTED_UNTIL_LEAVE,
   formatCountdown,
   formatPairedAt,
-  networkName,
   networksSection,
   pairConfirmSpec,
   pendingPairLabel,
@@ -74,12 +71,17 @@ export function PhoneSheet({ state, onClose }: PhoneSheetProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const autoOpened = useRef(false);
+  // The automatic open failed and no code has shown since: it is tried once more when a listener
+  // appears (the effect below).
+  const [autoOpenFailed, setAutoOpenFailed] = useState(false);
+  const autoRetried = useRef(false);
 
   // The QR (or why there is none) from a `companion_pairing_open` answer. Applied only in a
   // promise callback: the auto-open effect below starts one, and a setState called
   // synchronously inside an effect is a cascading render (react-hooks lint).
   const applyQr = useCallback((next: PairingQr) => {
     setOpenError(null);
+    setAutoOpenFailed(false);
     setQr(next);
     setDeadline(Date.now() + next.expires_in_secs * 1000);
     setNow(Date.now());
@@ -111,8 +113,21 @@ export function PhoneSheet({ state, onClose }: PhoneSheetProps) {
     if (state.key_problem !== null) return;
     autoOpened.current = true;
     if (!shouldAutoOpenPairing(state)) return;
-    companionLink.pairingOpen().then(applyQr, applyOpenError);
+    companionLink.pairingOpen().then(applyQr, (e) => {
+      applyOpenError(e);
+      setAutoOpenFailed(true);
+    });
   }, [state, applyQr, applyOpenError]);
+
+  // With the link off the backend knows no network yet, so without a tailnet that first open is
+  // refused ("not listening") although a trusted Wi-Fi is about to be read and bound. Ask once
+  // more when a listener is up: "shows a fresh code by itself" holds there too.
+  useEffect(() => {
+    if (!autoOpenFailed || autoRetried.current) return;
+    if (!state?.listening || !shouldAutoOpenPairing(state)) return;
+    autoRetried.current = true;
+    void showCode();
+  }, [autoOpenFailed, state, showCode]);
 
   // The countdown: a 1 s timer, never rAF (a hidden window gets none).
   useEffect(() => {
@@ -377,159 +392,13 @@ export function PhoneSheet({ state, onClose }: PhoneSheetProps) {
         </div>
         {body()}
         {networks !== null && (
-          <section
-            className="phone-sheet-networks"
-            data-testid="phone-sheet-networks"
-            aria-label="Trusted networks"
-          >
-            <p className="phone-sheet-section-title">Trusted networks</p>
-            {networks.current === null ? (
-              <p
-                className="phone-sheet-note"
-                data-testid="phone-sheet-no-network"
-              >
-                {NOT_ON_A_NETWORK}
-              </p>
-            ) : (
-              <div
-                className="phone-sheet-network"
-                data-testid="phone-sheet-network-current"
-                data-network-id={networks.current.id}
-              >
-                <div className="phone-sheet-network-row">
-                  <span className="phone-sheet-network-kind">This network</span>
-                  <label className="phone-sheet-switch">
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      data-testid="phone-sheet-network-trust"
-                      checked={networks.current.trusted}
-                      onChange={(e) =>
-                        networks.current &&
-                        setTrust(networks.current, e.target.checked)
-                      }
-                    />
-                    Trust
-                  </label>
-                </div>
-                <input
-                  // Re-seeded whenever the stored label changes (an uncontrolled field, saved
-                  // on blur / Enter).
-                  key={`${networks.current.id}:${networks.current.label}`}
-                  className="phone-sheet-network-label"
-                  data-testid="phone-sheet-network-label"
-                  type="text"
-                  {...NO_TEXT_ASSIST}
-                  maxLength={64}
-                  aria-label="Network name"
-                  placeholder={networks.current.subnet}
-                  defaultValue={networks.current.label}
-                  onBlur={(e) =>
-                    networks.current &&
-                    saveLabel(networks.current, e.target.value)
-                  }
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
-                  }}
-                />
-                <div className="phone-sheet-network-row">
-                  <p
-                    className="phone-sheet-note phone-sheet-network-name"
-                    data-testid="phone-sheet-network-listening"
-                  >
-                    {networks.listening}
-                  </p>
-                  {networks.current.stored && (
-                    // Storing it (Trust or a name) pairs with un-storing it, also while you are
-                    // on it (WP5 verify-human; `[PRIOR: paired-actions-need-paired-affordances]`).
-                    <button
-                      type="button"
-                      className="confirm-dialog-btn"
-                      data-testid="phone-sheet-network-current-forget"
-                      onClick={() => {
-                        const id = networks.current?.id;
-                        if (id) act(() => companionLink.networkForget(id));
-                      }}
-                    >
-                      Forget
-                    </button>
-                  )}
-                  {!networks.current.stored && !networks.current.trusted && (
-                    // WP5 (operator): trust it for now, storing nothing; it ends when the Mac
-                    // leaves this network, so a one-off (a hotspot) leaves no row to Forget.
-                    <button
-                      type="button"
-                      className="confirm-dialog-btn"
-                      data-testid="phone-sheet-network-trust-temp"
-                      onClick={() =>
-                        networks.current && trustUntilLeave(networks.current)
-                      }
-                    >
-                      Trust until I leave
-                    </button>
-                  )}
-                </div>
-                {networks.current.temporary && (
-                  <div className="phone-sheet-network-row">
-                    <p
-                      className="phone-sheet-note phone-sheet-network-name"
-                      data-testid="phone-sheet-network-temporary"
-                    >
-                      {TRUSTED_UNTIL_LEAVE}
-                    </p>
-                    <button
-                      type="button"
-                      className="confirm-dialog-btn"
-                      data-testid="phone-sheet-network-keep"
-                      onClick={() =>
-                        networks.current && setTrust(networks.current, true)
-                      }
-                    >
-                      Keep
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-            {networks.others.map((n) => (
-              <div
-                key={n.id}
-                className="phone-sheet-network-row"
-                data-testid="phone-sheet-network-other"
-                data-network-id={n.id}
-              >
-                <span className="phone-sheet-network-name">
-                  {networkName(n)}
-                </span>
-                <label className="phone-sheet-switch">
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    data-testid="phone-sheet-network-other-trust"
-                    checked={n.trusted}
-                    onChange={(e) => setTrust(n, e.target.checked)}
-                  />
-                  Trust
-                </label>
-                <button
-                  type="button"
-                  className="confirm-dialog-btn"
-                  data-testid="phone-sheet-network-forget"
-                  onClick={() => act(() => companionLink.networkForget(n.id))}
-                >
-                  Forget
-                </button>
-              </div>
-            ))}
-            {networks.tailnetNote !== null && (
-              <p
-                className="phone-sheet-note"
-                data-testid="phone-sheet-tailnet-note"
-              >
-                {networks.tailnetNote}
-              </p>
-            )}
-          </section>
+          <NetworksSection
+            networks={networks}
+            onTrust={setTrust}
+            onTrustUntilLeave={trustUntilLeave}
+            onSaveLabel={saveLabel}
+            onForget={(n) => act(() => companionLink.networkForget(n.id))}
+          />
         )}
         {errors.map((err) => (
           <p
