@@ -72,6 +72,13 @@ describe("boot render smoke — each real webview entry mounts its surface", () 
     uncaught.length = 0;
   });
 
+  // ⚠️ WAIT for a call, never read `calls` once after the DOM appears. React commits the DOM first
+  // and runs the effects (which make the calls) in a later task, so under gate load the log could
+  // still lack the call; the failed test then tore the mocks down and the late effects threw
+  // `transformCallback is not a function` (the flake seen 2026-11-27 and 2026-12-02).
+  const called = (cmd: string) =>
+    waitFor(() => (calls.includes(cmd) ? cmd : null), `the ${cmd} call`);
+
   it("src/main.tsx mounts the picker and renders a project from list_projects", async () => {
     const root = document.createElement("div");
     root.id = "root";
@@ -87,7 +94,7 @@ describe("boot render smoke — each real webview entry mounts its surface", () 
     );
     expect(name.textContent).toBe("BootSmokeProject");
     expect(root.querySelector('[data-testid="picker"]')).not.toBeNull();
-    expect(calls).toContain("list_projects");
+    await called("list_projects");
     expect(uncaught).toEqual([]);
   });
 
@@ -103,7 +110,7 @@ describe("boot render smoke — each real webview entry mounts its surface", () 
       "the PiP empty state",
     );
     expect(root.querySelector('[data-testid="pip-root"]')).not.toBeNull();
-    expect(calls).toContain("pip_get_layout");
+    await called("pip_get_layout");
     expect(uncaught).toEqual([]);
   });
 });

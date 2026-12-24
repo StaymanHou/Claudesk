@@ -15,23 +15,10 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Suggested action:** route the fallback through the existing handle (e.g. a center-stage "focus the CC pane" callback App or the workspace store can call), or at least a dedicated non-test attribute on the CC pane; add a test that mounts the real `XtermPane` under jsdom (`[[real-xtermpane-mounts-under-jsdom]]`) so the selector's assumption is checked against the real component.
 - **Priority:** medium
 
-## SURFACE-2026-11-27-QUALITY-STRICTMODE-TEST-FAKES-A-SYNC-THROW-NOT-THE-REAL-REJECTION
-- **Source:** feature-review-quality (paydown-2026-11-27 WP5, MAJOR)
-- **Type:** test precision (guard reports green on the wrong shape)
-- **Summary:** `useTauriListenStrictMode.test.tsx`'s fake unlisten throws synchronously, but Tauri's real unlisten is `async () => _unlisten(…)`, so the live failure is a rejected promise, handled in `useTauriListen.ts` → `safeUnlisten` by the `r instanceof Promise` branch the test never reaches. Deleting that branch leaves the test green while the live `unhandledrejection` returns. The test header's "reproduces exactly that" is wrong about the mechanism.
-- **Suggested action:** make the fake async (resolve to `async () => { throw … }`) or run both shapes; mutation-prove by deleting the `.catch` branch (the async case must fail on the `rejections` assertion). Correct the header.
-- **Priority:** medium
-
 ## SURFACE-2026-11-27-QUALITY-WORKSPACE-REDUNDANT-WORKFLOW-DERIVATION
 - **Source:** feature-review-quality (paydown-2026-11-27 WP5, MINOR)
 - **Summary:** `Workspace.tsx` → `workflowFeaturesEnabled` is now the same `isWorkflowApplicable(workflowGate, workspaceProfile, workspaceHost)` as `workflowEnabled`; the comment above `workspaceProfile` still mentions "the second hook call further down".
 - **Suggested action:** one name, and fix the stale comment.
-- **Priority:** low
-
-## SURFACE-2026-11-27-QUALITY-LISTENER-COUNT-REGEX-MISSES-INFERRED-CALLS
-- **Source:** feature-review-quality (paydown-2026-11-27 WP5, MINOR)
-- **Summary:** `remoteRunPanelListenerCount.test.ts` counts `\buseTauriListen\s*<`, so a `useTauriListen("evt", …)` with an inferred type would not count; `RUN_LISTENERS` is declared inside the component body.
-- **Suggested action:** `\buseTauriListen\s*[<(]` plus a one-spelling near-miss; hoist the constant to module scope.
 - **Priority:** low
 
 ## SURFACE-2026-11-27-QUALITY-DRIFT-COPY-UNEVEN-ORIGIN-WORDING
@@ -252,14 +239,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Priority:** low
 - **Status:** pending
 
-## SURFACE-2026-12-02-QUALITY-CORE-PASSER-GUARD-EXCLUDES-AUTORESUMEFIRE
-- **Source:** feature-review-quality (M19 WP4, MINOR)
-- **Type:** gap (guard precision)
-- **Summary:** `injectionFunnelGuard`'s `corePassers()` excludes the whole of `autoResumeFire.ts` because the `InjectPurpose` type spells `"core"`; a future `injectCommand(..., "core")` in that module (the auto-resume fire's home) would pass the guard.
-- **Suggested action:** strip the type declaration before matching instead of excluding the file; mutation-prove with a planted `"core"` call there.
-- **Priority:** low
-- **Status:** pending
-
 ## SURFACE-2026-12-02-QUALITY-SWITCH-LOSSES-COMPUTED-TWICE
 - **Source:** feature-review-quality (M19 WP4, MINOR)
 - **Type:** tech-debt
@@ -341,24 +320,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Summary:** `handleOpenFolder`'s "is it listed?" check reads `recents`, which is `[]` until the mount-time `prune_missing_projects` + `list_projects` resolve, and Open Folder… is enabled meanwhile. Picking an already-listed folder in that window shows the sheet; the operator's choices are then silently dropped (the backend only touches the row, by the §S.2 insert-only design) and the workspace opens with the RECORD's agent.
 - **Context:** the design is right (stale `recents` must never reset a row); the cost is a silently ignored choice with no feedback. A tiny window in practice (the picker's first IPC round trip).
 - **Suggested action:** disable Open Folder… until the first list load lands, or toast when the returned record does not reflect the sent `initial` (the row was already listed).
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-12-04-QUALITY-AGENT-TIER-GUARD-REPINS-SUBJECT-TOTAL
-- **Source:** feature-review-quality (M20 WP2, MINOR)
-- **Type:** tech-debt (test)
-- **Summary:** `agentTierGuard.test.tsx` "still 6 arms / 12 subjects" re-pins the OFF-guard's TOTAL subject count (`toHaveLength(12)`), duplicating `offInvariantGuard`'s own `toBe(12)`. Every future arm-subject addition must edit both (WP2's first verify-auto run failed on exactly this, unplanned).
-- **Context:** its real intent is "no M19 agent-tier surface became a subject, and still 6 arms".
-- **Suggested action:** assert the intent directly (no subject name is agent-tier; the arm set is exactly 1–6) and drop the hard-coded total.
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-12-04-QUALITY-OPEN-FOLDER-GUARDS-KEYED-ON-LOCAL-NAME
-- **Source:** feature-review-quality (M20 WP2, MINOR)
-- **Type:** tech-debt (test)
-- **Summary:** `announceRow.test.ts`'s two Open Folder… source guards match `/onOpen\(picked,…/`, so `addAndOpen` keeps its parameter named `picked` only to satisfy them: a guard keyed on a local identifier name.
-- **Context:** the behavior they protect (the Open Folder… door is `"no-fire"` with a `null` action) is now asserted behaviorally on live mounts (`pickerOpenFolderLive.test.tsx`, `pickerNewProjectSheetLive.test.tsx`).
-- **Suggested action:** retire the two regex guards (after confirming the live tests fail on each mutant they covered) or re-key them on something rename-proof.
 - **Priority:** low
 - **Status:** pending
 

@@ -1043,8 +1043,10 @@ export const XtermPane = forwardRef<XtermPaneHandle, XtermPaneProps>(
       // `openIntent` is ALSO EXCLUDED: it is the door the workspace was opened with and does not
       // change. A drive-mode apply's `turn-respawn` arrives by `spawnIntentRef` instead, read at
       // spawn time, so it never needs a re-run either (`spawnIntentRef` is a stable ref object).
+      // The rule reports TWICE here, on the array and on its spread, so each line has its own disable.
       // eslint-disable-next-line react-hooks/exhaustive-deps -- deps come from spawnTriggerDeps (the unit-tested contract) + the stable fitAndResize callback
     }, [
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- the spread, as above
       ...spawnTriggerDeps({ spawnNonce, projectPath, spawnCommand }),
       fitAndResize,
     ]);

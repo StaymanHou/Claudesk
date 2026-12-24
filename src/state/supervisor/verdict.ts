@@ -19,10 +19,10 @@
 // half, and it is a code-review item. Both reads live in ONE function here so there is one
 // place to get it right and one place to review.
 //
-// ⚠️ `unmapped` IS A RESULT, NEVER A DEFAULT. 31 of 111 edges have no governing policy row,
+// ⚠️ `unmapped` IS A RESULT, NEVER A DEFAULT. 30 of 111 edges have no governing policy row,
 // and the union arm structurally has no `cell` field. **Do NOT add an `?? "auto"` fallback
-// anywhere near this** — it would fire on 31 ungoverned edges including `I2` (report →
-// triage), which IS dispatchable.
+// anywhere near this** — it would fire on 30 ungoverned edges, 6 of them dispatchable (the
+// workflow entries).
 //
 // ⚠️ THE STORED DRIVE MODE IS THE AUTHORITY (ruling R-1). Mode 0 / "was this turn entered
 // directly?" is NOT honored as a suppressor: only 3 of 206 skill-using sessions carry a
@@ -242,8 +242,8 @@ export function decideVerdict(input: VerdictInput): Verdict {
     );
   }
   if (resolved.outcome === "unmapped") {
-    // ⚠️ NOT coerced to auto. See the header — an `?? "auto"` here fires on 31 ungoverned
-    // edges, `I2` among them.
+    // ⚠️ NOT coerced to auto. See the header — an `?? "auto"` here fires on 30 ungoverned
+    // edges, 6 of them dispatchable.
     return withhold(
       "unmapped",
       reading.edgeId,

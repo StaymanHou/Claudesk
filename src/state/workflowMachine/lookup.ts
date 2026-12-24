@@ -37,14 +37,13 @@
 //     enumerated. (P4/P6/P8 are the back-loops out of those same states and belong to
 //     the `back-loops` row — a genuinely easy thing to get wrong.)
 //
-// ⚠️ THE 7 DISPATCHABLE-BUT-UNMAPPED EDGES ARE EXPLAINED, NOT SWEPT:
+// ⚠️ THE 6 DISPATCHABLE-BUT-UNMAPPED EDGES ARE EXPLAINED, NOT SWEPT:
 //   • 6 ENTRY edges (P1, F1, F2, F31, T1, I1) — a workflow's first step. There is no
 //     preceding agent turn for the supervisor to chain FROM, so no pause-policy row
 //     should exist. Correctly unmapped.
-//   • I2 (report → triage) — a GENUINE UPSTREAM GAP. The incident table's `triage
-//     (I2→I3 / I2→I13)` row governs the exits FROM triage, not the entry INTO it.
-//     Surfaced to the backlog rather than patched here: inventing a row would be
-//     Claudesk deciding mccc's policy, which crosses the ownership boundary.
+// A seventh, I2 (report → triage), was a genuine upstream gap until mccc added its PAUSE row. It was
+// reported upstream rather than patched here: inventing a row would be Claudesk deciding mccc's
+// policy, which crosses the ownership boundary. Do the same for the next one.
 
 import { edgeById, EDGES } from "./edges";
 import type { Edge } from "./types";
@@ -95,7 +94,8 @@ export type UnmappedReason =
   | "cross-workflow"
   /**
    * ⚠️ A real state's edge with no governing row upstream. THIS IS A GAP and the only
-   * reason that should ever prompt an upstream question. Currently exactly one: `I2`.
+   * reason that should ever prompt an upstream question. Currently none
+   * (`I2` was one until upstream added its row).
    */
   | "no-row-upstream";
 
@@ -146,7 +146,7 @@ function fromStateRows(edge: Edge): readonly PolicyRow[] {
  * ⚠️ GATES `meta-op` ON THE EDGE'S OWN `dispatchTarget`, NOT ON ITS WORKFLOW. An earlier
  * revision returned `"meta-op"` for every `session-ops` edge — harmless in the absorbed
  * graph (measured: no session-ops edge is both dispatchable and unmapped, so the
- * `no-row-upstream` bucket was still exactly `{I2, P13}`) but WRONG IN SHAPE. Of the 21
+ * `no-row-upstream` bucket was then still exactly `{I2, P13}`) but WRONG IN SHAPE. Of the 21
  * session-ops edges, only 12 are meta-ops: 6 are `cross-workflow` (S1-S5, S18), 1 is
  * `terminal` (S20), and 2 are dispatchable skills (S22, S23).
  *
@@ -158,7 +158,7 @@ function fromStateRows(edge: Edge): readonly PolicyRow[] {
  * ⚠️ `terminal` and `cross-workflow` are their own reasons rather than being folded into
  * `meta-op`, because `no-row-upstream` must mean what its NAME says. Keying on
  * dispatchTarget alone would have dumped 7 correctly-rowless edges (S1-S5, S18, S20)
- * into the gap bucket and buried the one real gap (`I2`) among nine entries.
+ * into the gap bucket and buried the one real gap of the time (`I2`) among nine entries.
  */
 function unmappedReason(edge: Edge): UnmappedReason {
   if (SENTINEL_FROM.has(edge.from)) return "entry-or-sentinel";
@@ -170,7 +170,7 @@ function unmappedReason(edge: Edge): UnmappedReason {
     case "cross-workflow":
       return "cross-workflow";
     // ⚠️ `skill` and `surface` fall through DELIBERATELY. A dispatchable edge with no
-    // policy row IS the gap this report exists to surface — today exactly `I2`.
+    // policy row IS the gap this report exists to surface — today there is none.
     case "skill":
     case "surface":
       return "no-row-upstream";

@@ -57,32 +57,6 @@ do not re-raise at planning time, and do not treat the shipped mechanism as clos
 **Delete this entry when** a released build has had dictation exercised into the Prompt panel and
 the durability half holds — that is what the pain point was about, not the WBS being ticked.
 
-## SURFACE-2026-09-12-ONE-TRANSITION-HAS-NO-PAUSE-POLICY-ROW-UPSTREAM
-
-⚠️ **NARROWED 2026-09-12 at code-quality review — was "TWO TRANSITIONS".** `P13` (product-finalize → EXIT) is **terminal**, so no pause-policy row is owed and its absence was never a gap. The over-broad claim came from a gap classifier that keyed on an edge's *workflow* rather than its *target*; fixed, and the report now names exactly the dispatchable edge that is genuinely missing a row. **`I2` alone stands.**
-
-- **Priority:** medium
-- **Surfaced by:** M15 WP2 Phase 3 (feature:build) — the edge→policy-row derivation's coverage survey
-- **Target level:** mccc (`transitions.md`) — a cross-repo question, NOT a Claudesk fix
-- **Type:** gap
-
-⚠️ **The survey found two transitions in `transitions.md` with no governing pause-policy row; only ONE (`I2`) is a gap** (see the NARROWED note above: `P13` is terminal). Found by exhaustively resolving all 111 edges against all 58 policy rows:
-
-| Edge | From → To | Why it has no row | Dispatchable? |
-|---|---|---|---|
-| **`I2`** | `report → triage` | The incident table's `triage (I2→I3 / I2→I13)` row governs the exits **FROM** triage, not the entry **INTO** it | ⚠️ **YES** |
-| **`P13`** | `product-finalize → EXIT` | The product table has a row for **P14** (the back-loop) but none for **P13** (the cycle exit) | no (terminal) |
-
-**Why `I2` matters and `P13` does not (much):** `I2` is dispatchable, so a supervisor that defaulted "no row found" to AUTO would fire `/incident-triage` into a session with no policy sanctioning it. `P13` is terminal — nothing to fire — so its gap is a documentation inconsistency rather than a behavioral risk.
-
-**How Claudesk handles them today (no patch applied):** `lookup.ts` returns an explicit `{outcome: "unmapped", reason: "no-row-upstream"}` — **never a default**, and the result union structurally has **no `cell` field** on that arm, so a caller cannot mistake it for a verdict. A standing test pins both ids, so a third gap appearing upstream fails loudly.
-
-⚠️ **Deliberately NOT patched in Claudesk.** Inventing a policy row would be Claudesk deciding mccc's policy, crossing the ownership boundary settled 2026-08-14 (*Claudesk owns the drive mode's VALUE + TURN-BOUNDARY enforcement; mccc owns its MEANING*). The typed model records what upstream **says**, including where it says nothing. **The question belongs upstream:** should `I2` (report → triage) PAUSE like every other incident row, or AUTO?
-
-⚠️ **Found by a TEST, not by the survey that preceded it.** The pre-implementation survey classified the unmapped edges but only eyeballed the **dispatchable** ones, so it reported one gap (`I2`) and missed `P13`. The exhaustive assertion caught the second. *A survey that filters before counting reports the filter, not the population.*
-
-- **Status:** pending — upstream (mccc); consolidated into `HANDOFF-to-mccc-2026-09-23-paydown.md` (paydown-2026-09-23 WP2)
-
 ## SURFACE-2026-08-21-STATUS-PATH-KEYS-ON-CWD-ALONE-COLLAPSING-SESSIONS
 - **Source:** feature:build (M13.5 WP2 Phase 1 — a rejected root-cause hypothesis that turned out to be a real, separate defect)
 - **Target level:** product:arch (status-channel attribution model)
@@ -181,17 +155,6 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Priority:** low (the F10b entry it was measuring is resolved; this matters only for future readings)
 - **Status:** open — upstream (mccc); **sent 2026-11-27** (`HANDOFF-to-mccc-2026-11-27-f10b-classifier-and-install-sh-backup.md`, §1; re-checked present at mccc `f8e8873`). Stays open until mccc applies or declines it.
 
-## SURFACE-2026-11-27-APPBOOT-PIP-MOUNT-TEST-FLAKY-UNDER-GATE-LOAD
-- **Source:** feature:verify-auto (paydown-2026-11-27 WP10 Phase 2, full `pnpm verify:auto`)
-- **Target level:** task
-- **Type:** tech-debt (flaky test)
-- **Summary:** `src/__tests__/appBoot.test.tsx` › "src/pip/main.tsx mounts the PiP surface" failed once in a full gate: `expected [ 'profiles_list', …(16) ] to include 'pip_get_layout'`, with 8 unhandled `window.__TAURI_INTERNALS__.transformCallback is not a function` errors from `useTauriListen` → `listen`. WP10 changed no frontend file. The test passed 3/3 run alone, and the full `vitest run` re-run passed 4225/4225.
-- **Context:** The unhandled `transformCallback` errors suggest a listener effect from one boot case (or a StrictMode re-mount) running after that case's `mockIPC` teardown or before the next case's setup, so the PiP case reads an IPC log missing its `pip_get_layout`. Like the `hook_socket` flake, a red gate on a timing race trains re-runs.
-- **Suggested action:** Reproduce under load (e.g. `vitest run` with the whole suite, or `--pool=forks --poolOptions.forks.singleFork`); check that each boot case awaits its mount and unmounts before `clearMocks()`, and that the `pip_get_layout` assertion waits for the call instead of reading the log once. Mutation-prove the fixed test still fails when the PiP entry skips `pip_get_layout`.
-- **Recurrence (2026-12-02, M19 WP6 Phase 3 verify-auto):** the same signature again (`expected [ 'agent_availability', …(18) ] to include 'pip_get_layout'` + 8 unhandled `transformCallback is not a function`), in a 34 s full gate with no frontend file changed (a Rust-only phase). 5/5 green alone. Second sighting in a week, so it now recurs at roughly one gate in ~15.
-- **Priority:** low
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
-
 ## SURFACE-2026-11-20-INSTALL-SH-RERUN-DELETES-AN-EXISTING-CLAUDE-MD-BAK
 - **Source:** feature:build (M18 WP3 probe, P1.3, after verify-self caught the first record's gap)
 - **Target level:** upstream (mccc `install.sh`), with a note for M18 WP7 (Update)
@@ -204,7 +167,7 @@ the durability half holds — that is what the pain point was about, not the WBS
 
 ## Code-quality findings — paydown-2026-11-27-wp5-input-and-listeners (2026-11-27)
 
-- **Pointer:** 5 open: `2026-11-27-QUALITY-RESTOREFOCUS-FALLBACK-USES-TEST-HOOK-SELECTOR`, `2026-11-27-QUALITY-STRICTMODE-TEST-FAKES-A-SYNC-THROW-NOT-THE-REAL-REJECTION`, `2026-11-27-QUALITY-WORKSPACE-REDUNDANT-WORKFLOW-DERIVATION`, `2026-11-27-QUALITY-LISTENER-COUNT-REGEX-MISSES-INFERRED-CALLS`, `2026-11-27-QUALITY-DRIFT-COPY-UNEVEN-ORIGIN-WORDING`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp5-input-and-listeners — 2026-11-27`.
+- **Pointer:** 3 open: `2026-11-27-QUALITY-RESTOREFOCUS-FALLBACK-USES-TEST-HOOK-SELECTOR`, `2026-11-27-QUALITY-WORKSPACE-REDUNDANT-WORKFLOW-DERIVATION`, `2026-11-27-QUALITY-DRIFT-COPY-UNEVEN-ORIGIN-WORDING`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp5-input-and-listeners — 2026-11-27`.
 - **Priority:** medium
 - **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
@@ -245,16 +208,6 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Priority:** medium
 - **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
-## SURFACE-2026-12-19-PROMPT-FOCUS-CHORD-LIVE-TEST-COLD-CACHE-FLAKE
-- **Source:** feature:build (m21-wp3-phone-sheet Phase 3)
-- **Target level:** product:wbs
-- **Type:** tech-debt (flaky test)
-- **Summary:** `promptFocusChordLive.test.tsx` › "when the Prompt panel is ALREADY front (remote…)" failed twice in a row (once in a `vitest run src/components/workspace src/__tests__` batch, once alone), then passed 11/11; the failure was "focus is in the Prompt editor (got xterm-helper-textarea)".
-- **Context:** Both failures were the first runs after new modules appeared (a cold vite transform cache); the test mounts only RightPanelHost + PromptPanel (not `Workspace`, so not the change being built) and waits a fixed `settle(30)` for CM6 focus. A red gate on a timing race trains re-runs.
-- **Suggested action:** Replace the fixed settle before `expectPromptFocusedAtEnd` with a bounded wait-for (poll ≤1 s for the Prompt editor to hold focus); reproduce by clearing vite's cache (`node_modules/.vite`) before a run.
-- **Priority:** low
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
-
 ## SURFACE-2026-11-27-UNIDENTIFIED-RUST-LIB-TEST-FLAKE
 - **Source:** task:verify (hook-socket-closed-peer-test-flaky)
 - **Target level:** task
@@ -268,7 +221,7 @@ the durability half holds — that is what the pain point was about, not the WBS
 
 ## Code-quality findings — m19-wp4-agy-surfaces-picker (2026-12-02)
 
-- **Pointer:** 5 open: `2026-12-02-QUALITY-AGENT-SWITCH-DROPS-RESTORE-ANNOUNCEMENT`, `2026-12-02-QUALITY-SURFACES-CAPS-MAPPING-LOSSY`, `2026-12-02-QUALITY-CORE-PASSER-GUARD-EXCLUDES-AUTORESUMEFIRE`, `2026-12-02-QUALITY-SWITCH-LOSSES-COMPUTED-TWICE`, `2026-12-02-QUALITY-RIGHTPANEL-SURFACES-UNDEFINED-AGENT`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp4-agy-surfaces-picker — 2026-12-02`.
+- **Pointer:** 4 open: `2026-12-02-QUALITY-AGENT-SWITCH-DROPS-RESTORE-ANNOUNCEMENT`, `2026-12-02-QUALITY-SURFACES-CAPS-MAPPING-LOSSY`, `2026-12-02-QUALITY-SWITCH-LOSSES-COMPUTED-TWICE`, `2026-12-02-QUALITY-RIGHTPANEL-SURFACES-UNDEFINED-AGENT`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp4-agy-surfaces-picker — 2026-12-02`.
 - **Priority:** medium
 - **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
@@ -327,22 +280,9 @@ the durability half holds — that is what the pain point was about, not the WBS
 
 ## Code-quality findings — m20-wp2-new-project-sheet (2026-12-04)
 
-- **Pointer:** **5 MINOR** open from the review of `50fd93f` (0 CRITICAL, 0 MAJOR; a 6th, the M19 arch lines reading "11 subjects" as current, was fixed at the M20 close): Open Folder… routes on a pre-load empty `recents` (a listed folder picked in the first round trip shows the sheet and its choices are silently ignored); `agentTierGuard` re-pins the OFF-guard's subject total; the Open Folder… source guards are keyed on the local name `picked`; the sheet claims `aria-modal` without a focus trap (shared with `ConfirmModal`); drive-mode/profile `<select>` options copied across 3/2 surfaces.
-
-  Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m20-wp2-new-project-sheet — 2026-12-04`.
-- **Priority:** low (all)
-- **Status:** deferred — carry to next cycle *(M20 close, 2026-12-04)*
-- **Pickup shape:** each is a small, independent edit; the guard re-pin is a one-liner; the focus trap wants a live check (jsdom ignores `inert`).
-
-## SURFACE-2026-12-15-XTERMPANE-SPREAD-DEPS-LINT-WARNING
-- **Source:** task:act (pip-status-snapshot-on-mount)
-- **Target level:** task
-- **Type:** tech-debt
-- **Summary:** `pnpm lint` prints one warning on every run: `XtermPane.tsx` spawn effect, "React Hook useEffect has a spread element in its dependency array" (`react-hooks/exhaustive-deps`). The `eslint-disable-next-line` sits on the `}, [` line, but the rule reports on the `...spawnTriggerDeps(...)` line below it, so the disable covers nothing.
-- **Context:** Present since `92aea81` (M19 WP3, 2026-12-02). Not fatal (`eslint .` has no `--max-warnings 0`), but a standing warning trains readers to skip lint output, and the comment claims a suppression that is not in effect.
-- **Suggested action:** Move the disable to the line the rule reports on (or use a block `eslint-disable`/`enable` pair around the dep array), then confirm `pnpm lint` prints 0 problems. Consider `--max-warnings 0` on `lint` so a new warning fails the gate.
+- **Pointer:** 3 open: `2026-12-04-QUALITY-SHEET-ROUTES-ON-PRE-LOAD-RECENTS`, `2026-12-04-QUALITY-SHEET-ARIA-MODAL-WITHOUT-FOCUS-TRAP`, `2026-12-04-QUALITY-DRIVE-MODE-SELECT-OPTIONS-TRIPLICATED`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m20-wp2-new-project-sheet — 2026-12-04`.
 - **Priority:** low
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
+- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
 ## SURFACE-2026-12-18-PIP-STUCK-ON-ONE-DESKTOP
 - **Source:** operator report (2026-12-18, during M21 WP1); fixed in code by task `pip-stuck-on-one-desktop` (2026-12-18), archived in `workflow-system/state/archive/`.

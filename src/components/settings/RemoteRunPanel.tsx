@@ -119,6 +119,9 @@ function cancellable(op: RemoteOp, phase: RemoteRunPhase | null): boolean {
   return op !== "uninstall" && phase !== "install";
 }
 
+/** How many `useTauriListen` calls the panel makes; the run-state query waits for all of them. */
+const RUN_LISTENERS = 3;
+
 export function RemoteRunPanel({
   host,
   offers,
@@ -170,7 +173,6 @@ export function RemoteRunPanel({
   // listeners below are attached, so nothing the run sends after the backend reads its state is
   // missed. ⚠️ `RUN_LISTENERS` must equal the number of `useTauriListen` calls here: one fewer lets
   // the query fire early and brings back the race WP8 P1.2 closed (a test counts the calls).
-  const RUN_LISTENERS = 3;
   const [subscribed, setSubscribed] = useState(0);
   const onSubscribed = useCallback(() => setSubscribed((n) => n + 1), []);
   useTauriListen<RemoteRunLine>(

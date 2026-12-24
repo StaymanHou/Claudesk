@@ -133,7 +133,7 @@ No executable change. ⚠️ Keep the RUSTDOC gate step (D9) in its own commit: 
 - **Formatting:** QF `11-27-WP5-DOC-LINES-PAST-WRAP-WIDTH` · QF `11-27-WP6-RENAME-LEFT-LONG-DOC-LINES`
 - **Rustdoc:** BL `12-21-RUSTDOC-47-BROKEN-INTRA-DOC-LINKS` (D9)
 
-## WP3: Frontend tests, guards and lint  `[impact: Med · effort: S · risk: Low]` · task
+## WP3: Frontend tests, guards and lint ✅ DONE 2026-12-24  `[impact: Med · effort: S · risk: Low]` · task
 
 - **Flakes:** BL `11-27-APPBOOT-PIP-MOUNT-TEST-FLAKY-UNDER-GATE-LOAD` · BL
   `12-19-PROMPT-FOCUS-CHORD-LIVE-TEST-COLD-CACHE-FLAKE`. Bounded wait-fors, not longer sleeps.

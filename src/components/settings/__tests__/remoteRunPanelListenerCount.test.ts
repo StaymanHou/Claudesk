@@ -13,13 +13,25 @@ const src = readFileSync(join(__dirname, "../RemoteRunPanel.tsx"), "utf8")
   .replace(/\/\*[\s\S]*?\*\//g, "")
   .replace(/\/\/.*$/gm, "");
 
+/** Every call, typed (`useTauriListen<T>(`) or inferred (`useTauriListen(`). An import or a longer
+ * name is not a call. */
+const listenCalls = (code: string) =>
+  code.match(/\buseTauriListen\s*[<(]/g) ?? [];
+
 describe("RemoteRunPanel's listener count", () => {
   it("RUN_LISTENERS equals the number of useTauriListen calls, and gates the query", () => {
     const declared = /const RUN_LISTENERS = (\d+);/.exec(src);
     expect(declared, "RUN_LISTENERS must be a literal count").not.toBeNull();
-    const calls = src.match(/\buseTauriListen\s*</g) ?? [];
+    const calls = listenCalls(src);
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.length).toBe(Number(declared![1]));
     expect(src).toMatch(/subscribed >= RUN_LISTENERS/);
+  });
+
+  it("counts both call spellings, and neither an import nor a longer name", () => {
+    expect(listenCalls('useTauriListen<A>("a", f)')).toHaveLength(1);
+    expect(listenCalls('useTauriListen("a", f)')).toHaveLength(1);
+    expect(listenCalls("import { useTauriListen } from")).toHaveLength(0);
+    expect(listenCalls('useTauriListenOnce("a", f)')).toHaveLength(0);
   });
 });

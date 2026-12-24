@@ -32,11 +32,11 @@ describe("M15 WP2 Phase 2 — the matrix is structurally sound", () => {
     expect(allPolicyRows()).toBe(POLICY_ROWS);
   });
 
-  it("holds exactly 58 rows, split 25/5/6/15/7 — the counts absorbed 2026-09-12", () => {
+  it("holds exactly 59 rows, split 25/5/6/16/7 — the counts absorbed 2026-12-24", () => {
     // ⚠️ Verified against upstream by script at build time: feature 25, task 5,
-    // product 6, incident 15, session-boundary 7. A silently dropped table passes every
+    // product 6, incident 16, session-boundary 7. A silently dropped table passes every
     // shape assertion below; only the exact split catches it.
-    expect(POLICY_ROWS.length).toBe(58);
+    expect(POLICY_ROWS.length).toBe(59);
     const split: Record<string, number> = {};
     for (const r of POLICY_ROWS)
       split[r.workflow] = (split[r.workflow] ?? 0) + 1;
@@ -44,7 +44,7 @@ describe("M15 WP2 Phase 2 — the matrix is structurally sound", () => {
       feature: 25,
       task: 5,
       product: 6,
-      incident: 15,
+      incident: 16,
       "session-ops": 7,
     });
   });
@@ -355,7 +355,8 @@ describe("M15 WP2 Phase 2 — policy↔graph referential integrity (codified 202
     // `dangling` stayed empty throughout; only the population grew. This test failing on
     // the count is the intended behavior: a deliberate widening must be acknowledged, not
     // absorbed silently.
-    expect(references).toBe(49);
+    // 49 → 50 on 2026-12-24: upstream's I2 row.
+    expect(references).toBe(50);
   });
 
   it("keeps each policy row's edgeIds inside its own workflow", () => {

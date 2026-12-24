@@ -42,6 +42,18 @@ async function settle(ms = 30) {
   });
 }
 
+/** Poll (≤2 s) until `ready` holds. The caller asserts afterwards, so a timeout still names what is
+ * wrong. ⚠️ Not a longer fixed settle: the lazy Prompt chunk takes as long as the vite transform
+ * does, and on a cold cache that outlasted `settle` (the flake seen 2026-12-19). */
+async function until(ready: () => boolean) {
+  const deadline = Date.now() + 2000;
+  while (!ready() && Date.now() < deadline) await settle(10);
+}
+
+const promptFocused = () =>
+  document.activeElement?.closest(".right-panel-slot--prompt .cm-content") !=
+  null;
+
 async function mount(projectPath: string) {
   saveDraft(projectPath, DRAFT);
   mockWindows("main");
@@ -86,10 +98,14 @@ async function mount(projectPath: string) {
       />,
     ),
   );
-  // The Prompt panel is `lazy()`: give the chunk + CM6 view time to exist.
+  // The Prompt panel is `lazy()`. When it is the front panel, wait for its chunk and CM6 view.
   await settle();
-  await settle();
-  return host;
+  const el = host;
+  if (promptFront(el))
+    await until(
+      () => el.querySelector(".right-panel-slot--prompt .cm-editor") !== null,
+    );
+  return el;
 }
 
 async function chord(key: string) {
@@ -122,7 +138,8 @@ function promptView(el: HTMLElement): EditorView {
 }
 
 /** The focus is in the Prompt editor and the caret sits at the end of the draft. */
-function expectPromptFocusedAtEnd(el: HTMLElement) {
+async function expectPromptFocusedAtEnd(el: HTMLElement) {
+  await until(promptFocused);
   const active = document.activeElement;
   expect(
     active?.closest(".right-panel-slot--prompt .cm-content"),
@@ -158,7 +175,7 @@ describe("⌘⇧O focuses the Prompt editor", () => {
     expect(promptFront(el), "remote opens on Prompt").toBe(true);
     focusCcPane();
     await chord("O");
-    expectPromptFocusedAtEnd(el);
+    await expectPromptFocusedAtEnd(el);
   });
 
   it("local: from another panel, and again once Prompt is already front", async () => {
@@ -169,12 +186,12 @@ describe("⌘⇧O focuses the Prompt editor", () => {
     focusCcPane();
     await chord("O");
     expect(promptFront(el)).toBe(true);
-    expectPromptFocusedAtEnd(el);
+    await expectPromptFocusedAtEnd(el);
 
     // Already front — the case that used to leave the focus in the CC pane.
     focusCcPane();
     await chord("O");
-    expectPromptFocusedAtEnd(el);
+    await expectPromptFocusedAtEnd(el);
   });
 
   it("keeps the focus (caret to the end) when the Prompt editor already has it", async () => {
@@ -185,13 +202,13 @@ describe("⌘⇧O focuses the Prompt editor", () => {
       view.dispatch({ selection: { anchor: 0 } });
     });
     await chord("O");
-    expectPromptFocusedAtEnd(el);
+    await expectPromptFocusedAtEnd(el);
   });
 
   it("an old ⌘⇧O is not replayed by a later panel switch", async () => {
     const el = await mount(LOCAL);
     await chord("O");
-    expectPromptFocusedAtEnd(el);
+    await expectPromptFocusedAtEnd(el);
     // Away to the Diff panel and back by a TAB CLICK, which is not a ⌘⇧O: the caret must stay
     // where the operator left it.
     const view = promptView(el);
@@ -209,8 +226,9 @@ describe("⌘⇧O focuses the Prompt editor", () => {
   });
 
   it("other panel chords do not focus the Prompt editor", async () => {
-    await mount(LOCAL);
+    const el = await mount(LOCAL);
     await chord("O");
+    await expectPromptFocusedAtEnd(el);
     focusCcPane();
     await chord("D");
     expect(document.activeElement).toBe(ccPane);

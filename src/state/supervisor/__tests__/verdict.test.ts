@@ -161,16 +161,15 @@ describe("decideVerdict — ⚠️ the negative arm, asserted as hard as the pos
 
   it("⚠️ withholds on an UNMAPPED edge — never coerced to auto", () => {
     // F2 (entry → plan) has no governing policy row (an entry sentinel) and IS dispatchable,
-    // so an `?? "auto"` fallback would fire it. 31 edges are unmapped; a default would fire on
-    // all of them. ⚠️ This used I2 (the one `no-row-upstream` edge) until M16.5 WP3 3.4 put the
-    // incident workflow behind `workflow-not-supervised`, which now answers I2 first. I2 is
-    // still unmapped in the funnel, so lifting that gate would bring the danger back:
-    // asserted below so this test says so.
+    // so an `?? "auto"` fallback would fire it. 30 edges are unmapped; a default would fire on
+    // all of them. ⚠️ I2 is answered by `workflow-not-supervised` first; with that gate
+    // lifted its own row would still PAUSE it, asserted below.
     const v = decide(emitted("F2"));
     expect(v.kind).toBe("withhold");
     if (v.kind !== "withhold") return;
     expect(v.reason).toBe("unmapped");
-    expect(resolvePolicy("I2", "autopilot").outcome).toBe("unmapped");
+    const i2 = resolvePolicy("I2", "autopilot");
+    expect(i2.outcome === "resolved" && i2.cell.kind).toBe("pause");
   });
 
   it("withholds when the turn already chained", () => {

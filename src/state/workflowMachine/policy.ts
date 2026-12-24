@@ -624,6 +624,17 @@ export const POLICY_ROWS: readonly PolicyRow[] = [
   // and by writing the SAME cell into all four columns here — so a caller that reads a
   // column directly still gets the right answer even if it forgets the rule.
   {
+    // Added upstream 2026-11-16 (mccc `755d1db`); absorbed 2026-12-24.
+    workflow: "incident",
+    key: "report → triage (I2)",
+    keyKind: "edge-ids",
+    edgeIds: ["I2"],
+    stepping: pause,
+    orchestrated: pause,
+    autopilot: pause,
+    fsd: pause,
+  },
+  {
     workflow: "incident",
     key: "triage (I2→I3 / I2→I13)",
     keyKind: "edge-ids",

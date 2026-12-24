@@ -95,8 +95,8 @@ describe("M15 WP2 Phase 3 — provenance is explicit, never guessed", () => {
         `${e.id}:${r.provenance === "named-edge" ? "named-edge" : "from-state"}`,
       );
     }
-    // Degenerate-pass guard + the measured split (49 named + 31 from-state).
-    expect(resolved).toBe(80);
+    // Degenerate-pass guard + the measured split (50 named + 31 from-state).
+    expect(resolved).toBe(81);
   });
 });
 
@@ -111,12 +111,12 @@ describe("M15 WP2 Phase 3 — ambiguity is enumerable, not silently resolved", (
 });
 
 describe("M15 WP2 Phase 3 — unmapped is a RESULT, never a default", () => {
-  // ⚠️ The measured danger. 31 of 111 edges have no governing row; if `unmapped` silently
+  // ⚠️ The measured danger. 30 of 111 edges have no governing row; if `unmapped` silently
   // read as AUTO, the supervisor would fire on all of them.
 
   it("classifies every unmapped edge by reason, with the measured counts", () => {
     const report = unmappedReport();
-    expect(report.length).toBe(31);
+    expect(report.length).toBe(30);
     const byReason: Record<string, number> = {};
     for (const u of report) byReason[u.reason] = (byReason[u.reason] ?? 0) + 1;
     // ⚠️ REVISED at code-quality review [2026-09-12]. `unmappedReason` originally keyed
@@ -129,28 +129,20 @@ describe("M15 WP2 Phase 3 — unmapped is a RESULT, never a default", () => {
       "meta-op": 12,
       "cross-workflow": 6,
       terminal: 2,
-      "no-row-upstream": 1,
     });
   });
 
-  it("leaves exactly ONE genuine upstream gap, and it is I2", () => {
-    // ⚠️ NARROWED from TWO to ONE at code-quality review [2026-09-12] — and the narrowing
-    // is a STRENGTHENING, not a weakening. `P13` (product-finalize → EXIT) was previously
-    // bucketed `no-row-upstream`; it is `terminal`, so **no policy row is owed** and it
-    // was never a gap. Reclassifying it leaves the report naming exactly the edges that
-    // are genuinely missing a row.
-    //
-    //   • I2 (report → triage): upstream's incident row `triage (I2→I3 / I2→I13)` governs
-    //     the exits FROM triage, not the entry INTO it. ⚠️ DISPATCHABLE, so a supervisor
-    //     that defaulted unmapped→AUTO would fire here.
-    //
-    // ⚠️ Surfaced to the backlog rather than patched: inventing a row here would be
-    // Claudesk deciding mccc's policy, crossing the ownership boundary settled
-    // 2026-08-14. The model records what upstream SAYS, including where it says nothing.
+  it("leaves NO genuine upstream gap, and I2 resolves to PAUSE in every mode", () => {
+    // I2 (report → triage) was the one gap until mccc added its row (2026-11-16). ⚠️ It is
+    // DISPATCHABLE, so a supervisor that defaulted unmapped→AUTO would have fired on it. A new id
+    // here is a question for mccc, never a row to invent (ownership boundary, 2026-08-14).
     const gaps = unmappedReport().filter((u) => u.reason === "no-row-upstream");
-    expect(gaps.map((g) => g.edgeId)).toEqual(["I2"]);
-    // ⚠️ And the one gap is dispatchable — which is exactly why it matters.
-    expect(gaps.every((g) => g.dispatchable)).toBe(true);
+    expect(gaps).toEqual([]);
+    for (const mode of DRIVE_MODES) {
+      const r = resolvePolicy("I2", mode);
+      expect(r.outcome).toBe("resolved");
+      if (r.outcome === "resolved") expect(r.cell.kind).toBe("pause");
+    }
     // P13 is still unmapped, just correctly reasoned.
     const p13 = unmappedReport().find((u) => u.edgeId === "P13")!;
     expect(p13.reason).toBe("terminal");
@@ -161,9 +153,8 @@ describe("M15 WP2 Phase 3 — unmapped is a RESULT, never a default", () => {
     // exist. This asserts nothing ELSE has quietly joined them.
     const dispatchableUnmapped = unmappedReport().filter((u) => u.dispatchable);
     const ids = dispatchableUnmapped.map((u) => u.edgeId).sort();
-    expect(ids).toEqual(["F1", "F2", "F31", "I1", "I2", "P1", "T1"]);
+    expect(ids).toEqual(["F1", "F2", "F31", "I1", "P1", "T1"]);
     for (const id of ids) {
-      if (id === "I2") continue; // the known upstream gap, asserted above
       expect(`${id}.from=${edgeById(id)!.from}`).toBe(`${id}.from=ENTRY`);
     }
   });
@@ -308,9 +299,9 @@ describe("M15 WP2 Phase 3 — resolvePolicy is TOTAL over the whole matrix", () 
       }
     }
     // Totality over the whole matrix, DERIVED rather than restated (the 444 / 320 / 124
-    // literals this replaced were 111×4, 80×4 and 31×4, each a second copy of a pin held
+    // literals this replaced were 111×4, 80×4 and 31×4 at the time, each a second copy of a pin held
     // elsewhere). What is new here is MODE-INVARIANCE: every mode resolves exactly the edges
-    // `orchestrated` resolves, so the per-edge counts (80 resolved, 31 unmapped — pinned in
+    // `orchestrated` resolves, so the per-edge counts (81 resolved, 30 unmapped — pinned in
     // their own tests above) scale by the mode count and by nothing else.
     const resolvedInOneMode = EDGES.filter(
       (e) => resolvePolicy(e.id, "orchestrated").outcome === "resolved",
@@ -326,7 +317,7 @@ describe("M15 WP2 Phase 3 — resolvePolicy is TOTAL over the whole matrix", () 
     expect(escapedConditional).toBe(0);
   });
 
-  it("composes the cells as measured — 156 pause / 153 auto / 7 skip / 4 n/a", () => {
+  it("composes the cells as measured — 160 pause / 153 auto / 7 skip / 4 n/a", () => {
     // ⚠️ The histogram is the finer-grained version of the totals: it catches a row whose
     // CELLS changed while the resolved/unmapped split stayed identical.
     const kinds: Record<string, number> = {};
@@ -338,14 +329,14 @@ describe("M15 WP2 Phase 3 — resolvePolicy is TOTAL over the whole matrix", () 
       }
     }
     expect(kinds).toEqual({
-      pause: 156,
+      pause: 160,
       auto: 153,
       "skip-skill": 7,
       "n/a": 4,
     });
   });
 
-  it("groups the unmapped reasons as measured — 76 meta-op / 40 entry / 8 upstream", () => {
+  it("groups the unmapped reasons as measured, with no upstream gap", () => {
     const reasons: Record<string, number> = {};
     for (const edge of EDGES) {
       for (const mode of DRIVE_MODES) {
@@ -355,13 +346,12 @@ describe("M15 WP2 Phase 3 — resolvePolicy is TOTAL over the whole matrix", () 
       }
     }
     // ⚠️ REVISED at code-quality review [2026-09-12] alongside the per-edge histogram
-    // above — same reclassification, ×4 modes. 4 = the ONE genuine gap (I2) × 4 modes.
+    // above — same reclassification, ×4 modes.
     expect(reasons).toEqual({
       "meta-op": 48,
       "entry-or-sentinel": 40,
       "cross-workflow": 24,
       terminal: 8,
-      "no-row-upstream": 4,
     });
   });
 });

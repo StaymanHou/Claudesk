@@ -486,6 +486,19 @@ describe("M15 WP2 Phase 4 — drift against upstream transitions.md", () => {
       ).toEqual([]);
     });
 
+    it("absorbs as many policy rows as upstream declares", () => {
+      // The edge-id check above cannot see a new pause-policy ROW for an old edge: I2's sat
+      // upstream for five weeks while this suite was green.
+      const text = readFileSync(UPSTREAM_TRANSITIONS, "utf8");
+      const from = text.indexOf("#### Pause policy by mode — feature workflow");
+      expect(from).toBeGreaterThan(-1);
+      const rows = text
+        .slice(from, text.indexOf("\n## ", from))
+        .split("\n")
+        .filter((l) => l.startsWith("| ") && !l.startsWith("| Step"));
+      expect(rows.length).toBe(POLICY_ROWS.length);
+    });
+
     it("agrees with upstream on the F10 target — the A-2 finding, checked live", () => {
       // ⚠️ The one cell where the two upstream COPIES disagree. This asserts against
       // `transitions.md` (the authority), so if someone ever "fixes" the absorbed graph

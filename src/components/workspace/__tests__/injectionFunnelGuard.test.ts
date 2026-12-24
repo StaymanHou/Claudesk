@@ -84,20 +84,21 @@ describe("the injection funnel (M17 WP3)", () => {
 describe("the injection purpose (M19 WP4)", () => {
   /** Production files whose code passes the `"core"` purpose to an injection call. */
   function corePassers(): string[] {
-    return (
-      sourceFiles()
-        .filter((f) => {
-          const c = code(readFileSync(f, "utf8"));
-          return (
-            /(injectCommand|fireSkill|fireSkillCommand)\(/.test(c) &&
-            /["']core["']/.test(c)
-          );
-        })
-        .map((f) => relative(SRC, f))
-        // The module that DEFINES `InjectPurpose` spells `"core"` in the type; it passes nothing.
-        .filter((f) => f !== "components/workspace/autoResumeFire.ts")
-        .sort()
-    );
+    return sourceFiles()
+      .filter((f) => {
+        // The type's own declaration spells `"core"`; strip IT, not its whole module, which is
+        // the auto-resume fire's home and must stay in scope.
+        const c = code(readFileSync(f, "utf8")).replace(
+          /export type InjectPurpose\s*=[^;]*;/,
+          "",
+        );
+        return (
+          /(injectCommand|fireSkill|fireSkillCommand)\(/.test(c) &&
+          /["']core["']/.test(c)
+        );
+      })
+      .map((f) => relative(SRC, f))
+      .sort();
   }
 
   // M21 WP4 — the companion link's `keys` (`companion/keyBytes.ts` `sendTerminalKeys`) joined

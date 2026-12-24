@@ -36,6 +36,16 @@
 - **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP5-DOC-LINES-PAST-WRAP-WIDTH — both comments are rewrapped.
 - **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP6-RENAME-LEFT-LONG-DOC-LINES — the article is fixed and the long doc lines are rewrapped.
 - **Backlog resolved:** SURFACE-2026-12-21-RUSTDOC-47-BROKEN-INTRA-DOC-LINKS — every broken doc link is fixed, and `pnpm verify:auto` now runs `cargo doc` with broken links denied.
+- **Task closed:** The two frontend tests that sometimes turned the verify gate red are fixed at their cause, four guards check what they claim to, and lint fails on any warning.
+- **Backlog resolved:** SURFACE-2026-11-27-APPBOOT-PIP-MOUNT-TEST-FLAKY-UNDER-GATE-LOAD — the boot test read its call log before React had run the effects; it now waits for the call, and passes under a scheduler slowed to 60 ms per task, which failed the old test every time.
+- **Backlog resolved:** SURFACE-2026-12-19-PROMPT-FOCUS-CHORD-LIVE-TEST-COLD-CACHE-FLAKE — the test pressed the chord before the lazy Prompt panel had loaded; it now waits for the editor, and passes with that load slowed to 200 ms.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-STRICTMODE-TEST-FAKES-A-SYNC-THROW-NOT-THE-REAL-REJECTION — the test now fakes Tauri's real async rejection as well as a sync throw, so removing the rejection handling fails it.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-LISTENER-COUNT-REGEX-MISSES-INFERRED-CALLS — the guard counts typed and inferred `useTauriListen` calls, and the count is a module constant.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-CORE-PASSER-GUARD-EXCLUDES-AUTORESUMEFIRE — the guard strips only the type declaration, so a `"core"` injection planted in `autoResumeFire.ts` now fails it.
+- **Backlog resolved:** SURFACE-2026-12-04-QUALITY-AGENT-TIER-GUARD-REPINS-SUBJECT-TOTAL — the guard asserts its own intent (arms 1 to 6, no agent-tier subject) and no longer repeats the total.
+- **Backlog resolved:** SURFACE-2026-12-04-QUALITY-OPEN-FOLDER-GUARDS-KEYED-ON-LOCAL-NAME — the two source guards are retired; the live Open Folder… tests fail on both mutants they covered.
+- **Backlog resolved:** SURFACE-2026-12-15-XTERMPANE-SPREAD-DEPS-LINT-WARNING — the standing warning is gone, and `pnpm lint` now fails on any warning.
+- **Backlog resolved:** SURFACE-2026-09-12-ONE-TRANSITION-HAS-NO-PAUSE-POLICY-ROW-UPSTREAM — mccc added the I2 (report → triage) PAUSE row and the typed table now carries it; a drift test compares the row count with upstream.
 
 ## 2026-12-23
 

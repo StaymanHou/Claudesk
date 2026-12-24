@@ -51,7 +51,7 @@ vi.mock(
 // Every "absent" is paired with the same query on a Claude Code mount (the positive control): an
 // absent element proves nothing if it would be absent anyway.
 //
-// ⚠️ M19 owns NO arm of the OFF-invariant guard (6 arms; 11 subjects at M19, 12 since M20 WP2 added one to arm 4). This is a
+// ⚠️ M19 owns NO arm of the OFF-invariant guard (six arms). This is a
 // separate guard, and the last block below pins that it did not leak into the other one.
 //
 // Mutation-proof (each subject alone, a `Tests N` line per run, at WP4 Phase 1 build): flip
@@ -204,12 +204,11 @@ describe("agentTierGuard — the picker row cell (gate ON)", () => {
   });
 });
 
-// M19 owns no arm of the OFF-invariant guard: its pinned subject list was 11 across 6 arms.
-// M20 WP2 added ONE subject to arm 4 (the new-project sheet's lines), making 12, still 6 arms:
-// this pin moves with that deliberate change and still fails on any OTHER addition (an M19-style
-// agent surface sneaking in as a subject) or a seventh arm.
-describe("agentTierGuard — the OFF-invariant guard's shape is unchanged", () => {
-  it("still 6 arms / 12 subjects", () => {
+// M19 owns no arm of the OFF-invariant guard, and no agent-tier surface is one of its subjects: the
+// two guards test opposite gates. ⚠️ The TOTAL subject count is `offInvariantGuard`'s own pin and is
+// deliberately not repeated here.
+describe("agentTierGuard — it did not leak into the OFF-invariant guard", () => {
+  it("still arms 1–6, and no subject is an agent-tier surface", () => {
     const src = readFileSync(
       join(
         __dirname,
@@ -227,7 +226,10 @@ describe("agentTierGuard — the OFF-invariant guard's shape is unchanged", () =
     expect(start).toBeGreaterThan(-1);
     const block = src.slice(start, end);
     const subjects = [...block.matchAll(/"(\d) [A-Z][^"]*"/g)];
-    expect(subjects).toHaveLength(12);
+    expect(subjects.length).toBeGreaterThan(0);
+    expect(
+      subjects.map((m) => m[0]).filter((s) => /agent|agy|tier/i.test(s)),
+    ).toEqual([]);
     expect(new Set(subjects.map((m) => m[1]))).toEqual(
       new Set(["1", "2", "3", "4", "5", "6"]),
     );

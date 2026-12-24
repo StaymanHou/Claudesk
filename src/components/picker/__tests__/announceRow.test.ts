@@ -511,27 +511,8 @@ describe("the component's structure (source guards — STRUCTURE only, never run
     expect(rowCode).not.toMatch(/\binvoke\b/);
   });
 
-  it("Open Folder… passes an explicit null rather than relying on map absence", () => {
-    // ⚠️ TRIAGED, NOT REWRITTEN AWAY, at P4.6. The old assertion was the exact literal
-    // `onOpen(picked, null)`, which P4.6 had to change — and the change is the point rather than
-    // churn: `null` suppresses only the INJECT arm. This path can reach a project whose unclean
-    // flag is set (re-picking a folder already in recents), and the ARGV arm is resolved in the
-    // backend from that flag, so `null` alone would have let "Open Folder…" resume. The test's
-    // intent ("this door never auto-fires") is unchanged; what it takes to satisfy it grew.
-    expect(code).toMatch(
-      /onOpen\(picked,\s*null,\s*"no-fire",\s*readAgent\(added\.agent\)\)/,
-    );
-  });
-
-  it("BOTH auto-resume arms are suppressed on the Open Folder… path (P4.6)", () => {
-    // Stated as two separate expectations so a future edit that drops one is attributable.
-    // The pairing is the property: one argument per arm, and neither is redundant.
-    const call = /onOpen\(picked,([^)]*)\)/.exec(code);
-    expect(call).not.toBeNull();
-    const args = call![1];
-    expect(args).toContain("null"); // inject arm
-    expect(args).toContain("no-fire"); // argv arm
-  });
+  // The Open Folder… door (`null` action AND `"no-fire"`, so neither auto-resume arm runs) is
+  // asserted on live mounts: `pickerOpenFolderLive.test.tsx` and `pickerNewProjectSheetLive.test.tsx`.
 });
 
 describe("rowAffordances — a remote row's session label (M17 WP5)", () => {
