@@ -404,4 +404,27 @@ describe("text that arrives right after a send", () => {
     expect(loadDraft(PROJECT)).toBe("");
     expect(loadHistory(PROJECT)).toEqual(["second", "first"]);
   });
+
+  it("a recovered text is in the view at once too, and an edit right after it survives", async () => {
+    mount("sent body");
+    await send("auto-submit");
+    // The send's own clear arms the latch, so this recover lands inside it.
+    await act(async () =>
+      host!
+        .querySelector<HTMLElement>('[data-testid="prompt-recover-toggle"]')!
+        .click(),
+    );
+    await act(async () =>
+      host!
+        .querySelector<HTMLElement>('[data-testid="prompt-recover-item-0"]')!
+        .click(),
+    );
+    expect(viewText()).toBe("sent body");
+    await act(async () => companion!.deliverText("more"));
+    const both = viewText();
+    expect(both).toContain("sent body");
+    expect(both).toContain("more");
+    await pause(450);
+    expect(viewText()).toBe(both);
+  });
 });

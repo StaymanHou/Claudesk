@@ -1,6 +1,6 @@
 ---
 workflow: feature
-state: ship (complete)
+state: Completed 2026-12-24
 created: 2026-12-24
 drive_mode: autopilot
 ---
@@ -8,7 +8,7 @@ drive_mode: autopilot
 # Feature: Paydown 2026-12-24 WP6 — Workspace pane, prompt and notices
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** Completed 2026-12-24
 **Created:** 2026-12-24
 **Source:** `workflow-system/product/backlog-paydown-wbs.md` §WP6 (ruling R4)
 
@@ -78,8 +78,8 @@ looser than they should be.
     Test scope: full — last phase (the verify-auto run; no code changed since)
 
 ## Current Node
-- **Path:** Feature > review-quality
-- **Active scope:** review-quality
+- **Path:** Feature > closed
+- **Active scope:** none
 - **Blocked:** none
 - **Unvisited:** none
 - **Open discoveries:** none
@@ -99,3 +99,18 @@ Action: the guards name `workflowEnabled`; what they require is unchanged
 ## Discoveries
 <!-- Format: [SURFACED-<date>] <target node> — <summary>
      Each entry is also logged to workflow-system/state/backlog.md -->
+
+## Code-Quality Review — 2026-12-24 (`03e62f3..6fc26e9`)
+0 CRITICAL, 0 MAJOR, 4 MINOR, all FIXED in the finalize commit:
+- **MINOR (fixed)** `applyRecover` kept the deferred `setDoc` path. One `replaceText` helper now serves send and recover; test + mutant.
+- **MINOR (fixed)** an orphaned comment in `Workspace.tsx`.
+- **MINOR (fixed)** `turnNavWiring` transcribed the whole builder; it now asserts only the live refs and the origin's inputs; 2 mutants killed.
+- **MINOR (fixed)** `surfacesForCaps` documents that a mixed agent gets a new object per call.
+
+## Retrospect
+- **What changed in our understanding:** the dead turn button was worse than dead: its counter moved. And "CC uses the alternate screen" had been recorded as both always and never; it follows the `tui` setting.
+- **Assumptions that held:** the existing nav view could carry the state; the typing latch was the Prompt bug's cause.
+- **Assumptions that were wrong:** text plus Enter in one injected chunk submits. A long line is taken as a paste, so a live probe must send Enter separately (the first probe run proved nothing for that reason).
+- **Approach delta:** the recover path was fixed too, from the review.
+
+**Closure:** Requester = operator; closure notice for self-record.

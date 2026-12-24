@@ -108,8 +108,16 @@ describe("XtermPane turn-navigation wiring", () => {
     // refs, and the origin must come from the same markers and position as the counts.
     expect(code).toMatch(/onTurnNavChange\?\.\(turnNavView\(\)\)/);
     expect(code).toMatch(/turnNavState: \(\) => turnNavView\(\)/);
-    expect(code).toMatch(
-      /const turnNavView = useCallback\(\(\): TurnNavView => \{\s*const markers = turnMarkersRef\.current;\s*const position = turnPositionRef\.current;\s*if \(isFullscreen\(termRef\.current\)\) \{\s*return \{ \.\.\.navState\(\[\]\), origin: null, fullscreen: true \};\s*\}\s*return \{\s*\.\.\.navState\(markers, position\),\s*origin: selectedTag\(markers, position, turnOriginsRef\.current\),/,
+    // Only that, not the builder's whole body: its fullscreen branch is proven on the real pane
+    // (`turnNavFullscreenLive.test.tsx`), and a full transcript here broke on every edit to it.
+    const from = code.indexOf("const turnNavView = useCallback(");
+    expect(from).toBeGreaterThan(-1);
+    const builder = code.slice(from, code.indexOf("}, []);", from));
+    expect(builder).toContain("const markers = turnMarkersRef.current;");
+    expect(builder).toContain("const position = turnPositionRef.current;");
+    expect(builder).toContain("...navState(markers, position),");
+    expect(builder).toMatch(
+      /origin: selectedTag\(markers, position, turnOriginsRef\.current\),/,
     );
   });
 

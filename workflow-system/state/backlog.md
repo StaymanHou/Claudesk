@@ -165,24 +165,12 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Priority:** low
 - **Status:** open — upstream (mccc); **sent 2026-11-27** (`HANDOFF-to-mccc-2026-11-27-f10b-classifier-and-install-sh-backup.md`, §2; re-checked present at mccc `f8e8873`). Claudesk only re-runs the script. Stays open until mccc applies or declines it.
 
-## Code-quality findings — paydown-2026-11-27-wp5-input-and-listeners (2026-11-27)
-
-- **Pointer:** 2 open: `2026-11-27-QUALITY-WORKSPACE-REDUNDANT-WORKFLOW-DERIVATION`, `2026-11-27-QUALITY-DRIFT-COPY-UNEVEN-ORIGIN-WORDING`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp5-input-and-listeners — 2026-11-27`.
-- **Priority:** medium
-- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
-
 ## Code-quality findings — hook-listener-read-timeout (2026-11-27)
 
 - **Pointer:** **1 MAJOR + 5 MINOR** from the review of `e96e3b4`. MAJOR: the 2 s timeout caps one stall, but a byte-every-2-s client holds the loop and stalls add up on a bad shared `ssh -R` link (the backlog can fill again); why the forwarded channel never closed is still unknown. MINOR: a per-connection `try_clone` the doc says is free; the EINVAL check's call site is unpinned; a third `now_ms`; a stale writer list in the `status_log` doc; `lines=` counts garbage lines. Details: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# hook-listener-read-timeout — 2026-11-27`.
 - **Priority:** medium (the MAJOR), low (the rest)
 - **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 - **Pickup shape:** the MAJOR waits for the next stall's `HOOKSOCK` line (evidence first); the MINORs fit one small cleanup task.
-
-## Code-quality findings — paydown-2026-11-27-wp8-workspace-notices (2026-11-27)
-
-- **Pointer:** 5 open: `2026-11-27-QUALITY-WP8-TOAST-STACK-GAPS-BLOCK-CLICKS`, `2026-11-27-QUALITY-WP8-OSC52-FAILURE-SINK-OPTIONAL`, `2026-11-27-QUALITY-WP8-OSC52TEXT-TEST-ONLY-WRAPPER`, `2026-11-27-QUALITY-WP8-OPENTIMENOTICE-DUPLICATES-TOAST-TYPES`, `2026-11-27-QUALITY-WP8-FIRERUN-INJECT-WIDENED-TO-UNKNOWN`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# paydown-2026-11-27-wp8-workspace-notices — 2026-11-27`.
-- **Priority:** low
-- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
 ## Code-quality findings — paydown-2026-11-27-wp9-cc-session-shape (2026-11-27)
 
@@ -199,12 +187,6 @@ the durability half holds — that is what the pain point was about, not the WBS
 ## Code-quality findings — m19-wp3-agy-session (2026-12-02)
 
 - **Pointer:** 2 open: `2026-12-02-QUALITY-CONTINUE-RULE-DUPLICATED-IN-ANNOUNCE`, `2026-12-02-QUALITY-SPAWN-RE-RESOLVES-HOME-AND-DATA-DIR`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp3-agy-session — 2026-12-02`.
-- **Priority:** medium
-- **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
-
-## Code-quality findings — m19-wp4-agy-surfaces-picker (2026-12-02)
-
-- **Pointer:** 2 open: `2026-12-02-QUALITY-SURFACES-CAPS-MAPPING-LOSSY`, `2026-12-02-QUALITY-RIGHTPANEL-SURFACES-UNDEFINED-AGENT`. Bodies: [`workflow-system/state/backlog-quality-findings.md`](backlog-quality-findings.md) → `# m19-wp4-agy-surfaces-picker — 2026-12-02`.
 - **Priority:** medium
 - **Status:** open — scheduled in `workflow-system/product/backlog-paydown-wbs.md`
 
@@ -249,26 +231,6 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Suggested action:** On the installed `v0.12.0`: with PiP mode On and a workspace open, switch desktops several times over a working day, then read the installed PiP's Space membership with SkyLight `SLSCopySpacesForWindows` (the task's `spaces.swift` recipe is in the archived WIP): all 4 user Spaces = PASS. A positive observable, not "no complaints".
 - **Priority:** medium
 - **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*: runnable now, waiting on ordinary use with PiP on. Readings on the installed `v0.12.1` (up since 2026-12-24 10:51): ~12:06 (desktop 1 active) and 12:08 (desktop 4 active), both all 4 user Spaces. Too early for the working-day criterion; one more reading at least several hours later closes this
-
-## SURFACE-2026-12-19-CC-ALTERNATE-SCREEN-VS-XTERM-VIEWPORT-FEATURES
-- **Source:** feature:verify-self (m21-wp4-input-commands Phase 2)
-- **Target level:** product:arch
-- **Type:** gap
-- **Summary:** Claude Code (v2.1.353, seen live 2026-12-19) draws in xterm's ALTERNATE screen with SGR mouse tracking (`mouseTrackingMode: any`): `buffer.active.type === "alternate"`, `baseY` 0, no scrollback. Anything in Claudesk that moves or reads xterm's viewport/scrollback for a CC pane (`Terminal.scrollLines`, M13.5 turn navigation and its markers) may now do nothing there.
-- **Context:** WP4's phone `scroll left` was built on `scrollLines` and answered ok while nothing moved; fixed by sending wheel ticks. Turn navigation was not checked.
-- **Suggested action:** check M13.5 turn navigation (⌘↑/⌘↓ turn steps) against a live CC pane in the alternate screen; if it no longer moves, decide whether CC's own scroll keys/wheel replace it.
-- **Priority:** medium
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
-
-## SURFACE-2026-12-19-PROMPT-EXTERNAL-VALUE-DEFERRED-BY-UIW-TYPING-LATCH
-- **Source:** feature:build (m21-wp4-input-commands Phase 2)
-- **Target level:** product:arch
-- **Type:** bug
-- **Summary:** `@uiw/react-codemirror` 4.25 holds back an external `value` change for ~200 ms after ANY doc change (its `TYPING_TIMOUT` latch, scheduled on a `setInterval`), so a Prompt send's `setDoc("")` clears the VIEW only after the latch; an edit that lands inside that window (a phone `deliver_text` right after `send_prompt`, or typing within ~200 ms of ⌘↵) appends to the stale view text, and the deferred replace then overwrites the view with "" while React's `doc` keeps the new text.
-- **Context:** found writing WP4's send test (the clear landed ~200 ms later). Benign in normal use (dictation and typing are slower than 200 ms), but the view and the stored draft can disagree after such a burst.
-- **Suggested action:** clear the view directly in `send` (a CM6 transaction emptying the doc, which also resets the latch) instead of relying on the `value` prop; pin it with a test that sends, then delivers within 50 ms.
-- **Priority:** low
-- **Status:** deferred — carry to next cycle *(M21 close, 2026-12-23)*
 
 ## Code-quality findings — m21-wp5-trusted-wifi (2026-12-21)
 

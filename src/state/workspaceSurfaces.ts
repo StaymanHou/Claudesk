@@ -159,7 +159,8 @@ export function workspaceSurfaces(
 
 /**
  * A local workspace's surfaces for `caps`: each CC-tier surface follows its OWN cap, so an agent
- * with only one of the two keeps that one. Both or neither give the shared frozen sets.
+ * with only one of the two keeps that one. ⚠️ Both or neither give the shared frozen sets; a mixed
+ * agent (none today) gets a NEW object per call, so memoize it before keying an effect on it.
  */
 export function surfacesForCaps(
   caps: Pick<AgentCaps, "supervisor" | "turnMarkers">,

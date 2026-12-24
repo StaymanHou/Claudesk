@@ -4,22 +4,6 @@ This file collects findings surfaced by `feature-review-quality` between ship an
 
 To pick up: read the entries below, then run `/feature-refactor` to address them. To dismiss: edit the originating WIP file's `## Code-Quality Review` section and mark the line `[DISMISSED]`.
 
-# paydown-2026-11-27-wp5-input-and-listeners — 2026-11-27
-
-*(feature-review-quality on ship commit `bc161e8`, window `bc161e8^..bc161e8`; drive_mode=autopilot. 0 CRITICAL, 2 MAJOR, 5 MINOR, all auto-backlogged.)*
-
-## SURFACE-2026-11-27-QUALITY-WORKSPACE-REDUNDANT-WORKFLOW-DERIVATION
-- **Source:** feature-review-quality (paydown-2026-11-27 WP5, MINOR)
-- **Summary:** `Workspace.tsx` → `workflowFeaturesEnabled` is now the same `isWorkflowApplicable(workflowGate, workspaceProfile, workspaceHost)` as `workflowEnabled`; the comment above `workspaceProfile` still mentions "the second hook call further down".
-- **Suggested action:** one name, and fix the stale comment.
-- **Priority:** low
-
-## SURFACE-2026-11-27-QUALITY-DRIFT-COPY-UNEVEN-ORIGIN-WORDING
-- **Source:** feature-review-quality (paydown-2026-11-27 WP5, MINOR)
-- **Summary:** `RemoteHostsSettings.tsx` → `driftLine` mixes "the clone's origin", "its origin" and "origin" in one readout.
-- **Suggested action:** pick one wording (the operator approved "origin" at WP5 verify-human; keep the decision, even the phrasing).
-- **Priority:** low
-
 # hook-listener-read-timeout — 2026-11-27
 
 *(feature-review-quality on ship commit `e96e3b4`, window `e96e3b4^..e96e3b4`; drive_mode=autopilot. 0 CRITICAL, 1 MAJOR, 5 MINOR, all auto-backlogged.)*
@@ -64,45 +48,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Type:** doc/semantics mismatch
 - **Summary:** The `lines=` field of `HOOKSOCK read-timeout` counts every non-empty line, including ones that fail `parse_line`; the format doc calls them lines the connection "had already delivered".
 - **Suggested action:** rename to "received" in the doc, or count only parsed lines.
-- **Priority:** low
-
-# paydown-2026-11-27-wp8-workspace-notices — 2026-11-27
-
-*(feature-review-quality on ship commit `53bac5a`, window `53bac5a^..53bac5a`; drive_mode=autopilot. 0 CRITICAL, 0 MAJOR, 7 MINOR, all auto-backlogged.)*
-
-## SURFACE-2026-11-27-QUALITY-WP8-TOAST-STACK-GAPS-BLOCK-CLICKS
-- **Source:** feature-review-quality (paydown-2026-11-27 WP8, MINOR)
-- **Type:** UX gap (new with the stack)
-- **Summary:** `.workspace-inject-toasts` (`src/App.css`) is an absolutely positioned flex column sized to its WIDEST row. The empty area left of narrower rows, and the `gap` between rows, sits over the content beneath (usually the CC pane) and swallows clicks there while notices are showing. The old single toast had no such dead area.
-- **Suggested action:** `pointer-events: none` on `.workspace-inject-toasts`, `pointer-events: auto` on `.workspace-inject-toast`. Verify live: a click in the gap reaches the pane (`document.elementFromPoint`).
-- **Priority:** low
-
-## SURFACE-2026-11-27-QUALITY-WP8-OSC52-FAILURE-SINK-OPTIONAL
-- **Source:** feature-review-quality (paydown-2026-11-27 WP8, MINOR)
-- **Type:** API shape
-- **Summary:** `osc52.ts` → `registerOsc52` / `osc52Handler` / `macClipboardSink` take `onFailure` as OPTIONAL, and `sink` defaults to `writeMacClipboard` (no failure sink). A bare `registerOsc52(term)` brings the silent failed copy back. `XtermPane` passes the same callback twice (`registerOsc52(term, macClipboardSink(copyFailed), copyFailed)`). The same WP made `withheldNotice`'s `cause` required for this reason. Latent: the only production caller is pinned by `osc52Live`.
-- **Suggested action:** make `onFailure` required and build the Mac sink inside `registerOsc52` (a test override stays possible through an options argument).
-- **Priority:** low
-
-## SURFACE-2026-11-27-QUALITY-WP8-OSC52TEXT-TEST-ONLY-WRAPPER
-- **Source:** feature-review-quality (paydown-2026-11-27 WP8, MINOR)
-- **Type:** dead-ish code
-- **Summary:** `osc52.ts` → `osc52Text` is now a wrapper over `osc52Decode` with no production reader; only `osc52.test.ts` calls it.
-- **Suggested action:** move the `osc52Text` tests onto `osc52Decode` and delete the wrapper.
-- **Priority:** low
-
-## SURFACE-2026-11-27-QUALITY-WP8-OPENTIMENOTICE-DUPLICATES-TOAST-TYPES
-- **Source:** feature-review-quality (paydown-2026-11-27 WP8, MINOR)
-- **Type:** duplication
-- **Summary:** `remoteHookWarning.ts` → `OpenTimeNotice` restates `kind: "error" | "info"` and `source?: "hook"` instead of importing `ToastKind` / `ToastSource` from `workspaceToasts.ts`, and `Workspace.tsx` spreads it straight into a `push` action.
-- **Suggested action:** type it from the toast module (e.g. `Pick<Toast, "text" | "kind"> & { source?: "hook" }`).
-- **Priority:** low
-
-## SURFACE-2026-11-27-QUALITY-WP8-FIRERUN-INJECT-WIDENED-TO-UNKNOWN
-- **Source:** feature-review-quality (paydown-2026-11-27 WP8, MINOR)
-- **Type:** typing
-- **Summary:** `autoResumeFire.ts` → `FireRun.inject` was widened to `Promise<unknown>` rather than `Promise<InjectRefusal | null>`, dropping the new typed refusal at that seam (a double may return anything).
-- **Suggested action:** type it `Promise<InjectRefusal | null | void>` (the existing doubles return void) or migrate the doubles to return `null`.
 - **Priority:** low
 
 # paydown-2026-11-27-wp9-cc-session-shape — 2026-11-27
@@ -175,25 +120,6 @@ To pick up: read the entries below, then run `/feature-refactor` to address them
 - **Type:** tech-debt (duplication in a long function)
 - **Summary:** `SessionRegistry::spawn` resolves `home` once for the conversation lookup but the adjacent transcript closure calls `app.path().home_dir()` again; `app_data_dir()` is read twice (agent resolution, then `data_dir`). `spawn` is ~260 lines with a 25-line inline closure.
 - **Suggested action:** Reuse `home` / `data_dir`; lift the transcript closure into a named helper. Mind the dense-text caller guards that pin `spawn`'s call text.
-- **Priority:** low
-- **Status:** pending
-
-# m19-wp4-agy-surfaces-picker — 2026-12-02
-
-## SURFACE-2026-12-02-QUALITY-SURFACES-CAPS-MAPPING-LOSSY
-- **Source:** feature-review-quality (M19 WP4, MINOR)
-- **Type:** tech-debt
-- **Summary:** `workspaceSurfaces` maps caps to surfaces lossily (`caps.supervisor && caps.turnMarkers ? LOCAL : AGY`) and names the basic-tier set after one agent. Derive `{ ...LOCAL, supervisor: caps.supervisor, turnJump: caps.turnMarkers }` and call the `undefined` fallback `BASIC_TIER`.
-- **Context:** A third agent with only one of the two caps would silently lose the other surface.
-- **Suggested action:** as above, with the `workspaceSurfaces.test.ts` rows per cap.
-- **Priority:** low
-- **Status:** pending
-
-## SURFACE-2026-12-02-QUALITY-RIGHTPANEL-SURFACES-UNDEFINED-AGENT
-- **Source:** feature-review-quality (M19 WP4, MINOR)
-- **Type:** tech-debt
-- **Summary:** `RightPanelHost` calls `workspaceSurfaces(projectPath, undefined).fsWatch` although it holds `workspaceAgent`; harmless today (fsWatch is agent-independent) but blurs the "pass `undefined` only when no agent is held" rule.
-- **Suggested action:** pass `workspaceAgent`.
 - **Priority:** low
 - **Status:** pending
 

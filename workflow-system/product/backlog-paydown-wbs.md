@@ -169,7 +169,7 @@ No executable change. ⚠️ Keep the RUSTDOC gate step (D9) in its own commit: 
 - QF `12-04-SHEET-ARIA-MODAL-WITHOUT-FOCUS-TRAP` (D5; check live, since jsdom ignores `inert`)
 - QF `12-04-DRIVE-MODE-SELECT-OPTIONS-TRIPLICATED` · QF `12-02-SWITCH-LOSSES-COMPUTED-TWICE`
 
-## WP6: Workspace pane, prompt and notices  `[impact: Med · effort: S–M · risk: Low–Med]` · feature
+## WP6: Workspace pane, prompt and notices ✅ DONE 2026-12-24  `[impact: Med · effort: S–M · risk: Low–Med]` · feature
 
 - BL `12-19-CC-ALTERNATE-SCREEN-VS-XTERM-VIEWPORT-FEATURES` (R4). ⚠️ **The entry's premise is narrower
   than it says.** Measured 2026-12-24 on CC 2.1.358: `tui: "fullscreen"` enters the alternate screen

@@ -63,6 +63,18 @@
 - **Backlog resolved:** SURFACE-2026-12-04-QUALITY-SHEET-ARIA-MODAL-WITHOUT-FOCUS-TRAP — one shared helper keeps Tab inside the new-project sheet and `ConfirmModal`.
 - **Backlog resolved:** SURFACE-2026-12-04-QUALITY-DRIVE-MODE-SELECT-OPTIONS-TRIPLICATED — the picker row, workspace header and new-project sheet share one drive-mode list, and the profile list is shared too.
 - **Backlog resolved:** SURFACE-2026-12-02-QUALITY-SWITCH-LOSSES-COMPUTED-TWICE — the agent-switch dialog shows the losses that opened it.
+- **Feature shipped:** In Claude Code's fullscreen view the ↑/↓ turn buttons are disabled with a tooltip that says why (they used to change the counter and move nothing); a sent prompt leaves the editor at once, and clicks pass through the empty space around notices.
+- **Backlog resolved:** SURFACE-2026-12-19-CC-ALTERNATE-SCREEN-VS-XTERM-VIEWPORT-FEATURES — checked live in both modes: turn jumps work with `tui: "default"` and cannot work with `"fullscreen"`, where the buttons are now disabled with a reason; the docs that said "always" or "never" are corrected.
+- **Backlog resolved:** SURFACE-2026-12-19-PROMPT-EXTERNAL-VALUE-DEFERRED-BY-UIW-TYPING-LATCH — a send and a recover replace the editor's text directly, so an edit right after either is kept.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP8-TOAST-STACK-GAPS-BLOCK-CLICKS — only the notice rows take clicks.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP8-OSC52-FAILURE-SINK-OPTIONAL — registering the copy handler requires a failure notice, and it builds the clipboard sink itself.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP8-OSC52TEXT-TEST-ONLY-WRAPPER — the wrapper is deleted and its tests use `osc52Decode`.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP8-OPENTIMENOTICE-DUPLICATES-TOAST-TYPES — the open-time notice takes its types from the notice module.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WP8-FIRERUN-INJECT-WIDENED-TO-UNKNOWN — the injection seam is typed with the refusal it returns.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-SURFACES-CAPS-MAPPING-LOSSY — the supervisor and the turn jump each follow their own capability.
+- **Backlog resolved:** SURFACE-2026-12-02-QUALITY-RIGHTPANEL-SURFACES-UNDEFINED-AGENT — the right panel passes the agent it holds.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-WORKSPACE-REDUNDANT-WORKFLOW-DERIVATION — `Workspace` derives the workflow gate once, under one name.
+- **Backlog resolved:** SURFACE-2026-11-27-QUALITY-DRIFT-COPY-UNEVEN-ORIGIN-WORDING — every drift line says "the clone's origin".
 
 ## 2026-12-23
 

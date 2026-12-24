@@ -724,7 +724,7 @@ export function Workspace({
   // the first arm, but NOT a benign outcome for the second, so it now REPORTS which happened and
   // `onRecycle` below logs the declined case distinctly. (The old comment framed both arms as
   // purely protective; that reading is what let an announced-but-never-started recycle look fine.)
-  // ⚠️ Gated by the same `workflowEnabled` as every other workflow surface here.
+
   // M14 WP0 Phase 2 — flip the supervisor toggle for this project.
   //
   // ⚠️ **OPTIMISTIC, WITH AN EXPLICIT REVERT — not fire-and-forget.** The write can genuinely

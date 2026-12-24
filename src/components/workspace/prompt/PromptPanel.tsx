@@ -344,6 +344,19 @@ export function PromptPanel({
   useEffect(() => {
     viewRef.current = view;
   }, [view]);
+  /**
+   * Replace the whole text, in the VIEW and in `doc`. ⚠️ Never `setDoc` alone from a handler:
+   * `@uiw/react-codemirror` holds back a `value` change for ~200 ms after any edit, so the old text
+   * stayed in the editor that long, and an edit landing there (a phone's `deliver_text`) was
+   * appended to it, then wiped by the late change while the draft kept it.
+   */
+  const replaceText = useCallback((text: string) => {
+    const editor = viewRef.current;
+    editor?.dispatch({
+      changes: { from: 0, to: editor.state.doc.length, insert: text },
+    });
+    setDoc(text);
+  }, []);
 
   const send = useCallback(
     (mode: SendMode) => {
@@ -394,16 +407,9 @@ export function PromptPanel({
       // would merely schedule a debounced write; the draft must be gone NOW because the text is
       // already on its way to the PTY. So the store is cleared directly and the pending timer is
       // cancelled by running an empty flush through the funnel — which also reports presence.
-      //
-      // ⚠️ Empty the VIEW itself, first. `@uiw/react-codemirror` holds back a `value` change for
-      // ~200 ms after any edit, so `setDoc("")` alone left the sent text in the editor that long:
-      // an edit landing there (a phone's next `deliver_text`) was appended to it, then wiped by the
-      // late clear while the draft kept it. The edit runs `onChange`, which schedules a debounced
-      // write; the lines below cancel it.
-      const editor = viewRef.current;
-      editor?.dispatch({ changes: { from: 0, to: editor.state.doc.length } });
+      // ⚠️ `replaceText` FIRST: its edit schedules a debounced write, which the lines below cancel.
+      replaceText("");
       clearDraft(path);
-      setDoc("");
       pendingRef.current = null;
       if (timerRef.current !== null) {
         clearTimeout(timerRef.current);
@@ -412,8 +418,8 @@ export function PromptPanel({
       presenceRef.current?.(false);
       return sent;
     },
-    // Every value read inside comes from a ref, so this is genuinely stable.
-    [],
+    // Every value read inside comes from a ref (`replaceText` too), so this is genuinely stable.
+    [replaceText],
   );
 
   /**
@@ -425,14 +431,14 @@ export function PromptPanel({
    */
   const applyRecover = useCallback(
     (text: string) => {
-      setDoc(text);
+      replaceText(text);
       runPlan(planEdit(projectPathRef.current, text));
       // Collapse after recovering: the operator's attention belongs back in the buffer, and a
       // list left open over the text they just restored is in the way.
       setRecoverOpen(false);
       setPendingRecover(null);
     },
-    [runPlan],
+    [runPlan, replaceText],
   );
 
   const recover = useCallback(

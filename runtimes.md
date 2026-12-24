@@ -38,6 +38,7 @@ real chronology.
        below shows 93-104s. Recomputing from the warm figure would set a timeout that
        kills the next cold run. -->
 - **History:**
+  - 39s — 2026-12-24 (paydown-2026-12-24 WP6: slowest of 3 runs, two lanes)
   - 58s — 2026-12-24 (paydown-2026-12-24 WP5: slowest of 7 runs, two lanes with the static checks before vitest)
   - 68s — 2026-12-24 (companion-address-only-code: last run)
   - 84s — 2026-12-21 (m21-wp5-networks-module: slowest of 1 run)
