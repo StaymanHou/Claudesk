@@ -34,7 +34,7 @@ use tokio_rustls::TlsAcceptor;
 use super::log::event as log;
 use super::pairing::{Attempt, PairingWindow};
 use super::protocol::{
-    parse_line, read_line_capped, ErrorBody, ErrorCode, InMsg, LineRead, OutMsg, Request,
+    parse_line, read_line_capped, ErrorBody, ErrorCode, InMsg, LineRead, OutMsg, Request, FEATURES,
     MAX_LINE_BYTES, PROTOCOL_VERSION,
 };
 use super::tls::{classify_peer, Fingerprint, PeerClass, PinPolicy};
@@ -638,6 +638,7 @@ async fn authenticated(reader: Reader, mut writer: Writer, shared: Arc<ServerSha
         claudesk_version: shared.claudesk_version.clone(),
         identity: shared.identity.to_string(),
         lan: shared.lan(),
+        features: FEATURES,
     };
     let mut ok = write_within(&mut writer, &hello, t.write_deadline).await;
     for m in shared.hooks.connect_snapshot() {

@@ -22,6 +22,7 @@ function workspace(
 ) {
   return registerWorkspaceTargets("ws-1", {
     focusTerminal: () => {},
+    returnFocusToTerminal: () => {},
     runCommand: async () => null,
     terminalKeys: async () => null,
     scrollTerminal: async () => null,

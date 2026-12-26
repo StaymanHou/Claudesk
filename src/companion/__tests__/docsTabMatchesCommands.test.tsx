@@ -54,6 +54,9 @@ it.each<[string, MountOptions, boolean]>([
   const tab = () => el.querySelector('[data-testid="panel-tab-docs"]');
   expect(tab() !== null, "the tab").toBe(has);
   expect(commandsFor(MOUNTED_ID).includes("show_docs"), "listed").toBe(has);
+  expect(commandsFor(MOUNTED_ID), "every workspace has a Prompt").toContain(
+    "show_prompt",
+  );
 
   await act(async () =>
     el.querySelector<HTMLElement>('[data-testid="panel-tab-prompt"]')!.click(),

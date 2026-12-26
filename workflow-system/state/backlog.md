@@ -204,3 +204,13 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Suggested action:** after `remote_session` ships, reuse its typing path for these buttons.
 - **Priority:** low
 - **Status:** open
+
+## SURFACE-2026-12-26-COMPANION-PROJECTS-FROM-THE-PHONE
+- **Source:** inbox message `2026-12-26-claudesk-companion-panel-keys-and-projects.md` (Part B), accepted by the operator 2026-12-26
+- **Target level:** feature (`/feature-spec`)
+- **Type:** feature-request
+- **Summary:** Let the paired phone list, open and create projects by opaque id, from operator-set projects folders, and answer Claude Code's folder-trust question.
+- **Context:** away from the Mac the operator can't start a project: `new_workspace` opens a picker they can't see. The message (in `workflow-system/inbox/archive/`) holds the full wire shapes, limits and "done" list. Open design questions: how to detect the trust question, given that we never infer state from PTY output; the bypass-permissions warning; and the security limits on the phone creating folders and accepting trust.
+- **Suggested action:** spec it after Part A (`companion-panel-keys`) ships; advertise it as `"projects"` in `hello.features`; reply to the companion workspace with the trust-detection answer and anything shaped differently.
+- **Priority:** medium
+- **Status:** open

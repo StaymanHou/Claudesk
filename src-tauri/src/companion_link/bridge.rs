@@ -252,6 +252,7 @@ mod tests {
             req_id: 3,
             request: Request::Keys {
                 workspace_id: "ws-1".into(),
+                panel: None,
                 keys: vec![
                     super::super::protocol::KeyEntry::Key("up".into()),
                     super::super::protocol::KeyEntry::Text("1".into()),

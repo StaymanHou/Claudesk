@@ -12,6 +12,10 @@ import {
   teardownIpc,
   uncaught,
 } from "../components/workspace/__tests__/liveWorkspace";
+import {
+  registerPanelTargets,
+  type PanelTargets,
+} from "../companion/companionTargets";
 import { REQUEST_EVENT, type LinkRequest } from "../companion/linkBridge";
 import {
   focusRecordFor,
@@ -282,6 +286,50 @@ describe("the companion bridge on the real App", () => {
       expect(calls.filter((c) => c.cmd === "cc_input")).toEqual([]);
     },
   );
+
+  it("a sent prompt focuses the center stage's terminal, but never takes the keyboard from the picker or a dialog", async () => {
+    await mountWithTwo();
+    // The right half is stubbed here; its real send is `linkBridgePromptLive.test.tsx`.
+    const off = registerPanelTargets(ids.b, {
+      sendPrompt: async () => null,
+    } as unknown as PanelTargets);
+    const send = () => request({ type: "send_prompt", workspace_id: ids.b });
+    const focuses = () => paneFor(ids.b).focuses;
+    const inside = document.createElement("div");
+    inside.innerHTML =
+      '<textarea id="t-editor"></textarea><div role="dialog"><input id="t-dialog" /></div>';
+    host!
+      .querySelector(`[data-testid="workspace-${ids.b}"]`)!
+      .appendChild(inside);
+    const from = async (el: HTMLElement | null) => {
+      await act(async () => {
+        if (el) el.focus();
+        else (document.activeElement as HTMLElement | null)?.blur();
+      });
+      const before = focuses();
+      expect(await send()).toEqual({ ok: true });
+      return focuses() - before;
+    };
+    expect(await from(null), "nothing focused").toBe(1);
+    expect(
+      await from(inside.querySelector<HTMLElement>("#t-editor")),
+      "typing in the same workspace",
+    ).toBe(1);
+    expect(
+      await from(inside.querySelector<HTMLElement>("#t-dialog")),
+      "a dialog in the workspace (finder, search)",
+    ).toBe(0);
+    const outside = document.createElement("input"); // e.g. renaming a filmstrip tile
+    host!.appendChild(outside);
+    expect(await from(outside), "a field outside the workspace").toBe(0);
+    await request({ type: "new_workspace" });
+    const filter = host!.querySelector<HTMLElement>(
+      '[data-testid="picker-overlay"] input',
+    )!;
+    expect(await from(filter), "the open picker").toBe(0);
+    expect(document.activeElement).toBe(filter);
+    off();
+  });
 
   it("scroll left moves THAT workspace's CC terminal through its own scrollLines", async () => {
     await mountWithTwo();

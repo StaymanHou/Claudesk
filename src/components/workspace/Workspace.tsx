@@ -1039,6 +1039,17 @@ export function Workspace({
     () =>
       registerWorkspaceTargets(workspaceId, {
         focusTerminal: () => ccPaneRef.current?.focus(),
+        returnFocusToTerminal: () => {
+          const held = document.activeElement;
+          if (
+            held !== null &&
+            held !== document.body &&
+            (!rootRef.current?.contains(held) ||
+              held.closest('[role="dialog"], [role="alertdialog"]') !== null)
+          )
+            return;
+          ccPaneRef.current?.focus();
+        },
         runCommand: async (command) => {
           if (!commandsFor(workspaceId).includes(command))
             return {

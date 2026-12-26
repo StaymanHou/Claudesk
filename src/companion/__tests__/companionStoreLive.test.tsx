@@ -45,7 +45,7 @@ afterEach(async () => {
 });
 
 /**
- * The commands the header actually shows, read from the DOM. `show_docs` has no header button and
+ * The commands the header actually shows, read from the DOM. The `show_*` ones have no header button and
  * the right half is stubbed here: `docsTabMatchesCommands.test.tsx` holds it against the real tab.
  * `remote_session` has no control on the Mac at all; its own test is below.
  */
@@ -76,7 +76,7 @@ describe("a workspace reports its header commands", () => {
     ).toHaveLength(n);
     expect(
       commandsFor(MOUNTED_ID).filter(
-        (c) => c !== "show_docs" && c !== "remote_session",
+        (c) => !c.startsWith("show_") && c !== "remote_session",
       ),
     ).toEqual(shown);
   });

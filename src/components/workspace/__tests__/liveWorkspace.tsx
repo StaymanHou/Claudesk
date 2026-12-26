@@ -86,6 +86,8 @@ export interface PaneRecord {
   spawnIntents: OpenIntent[];
   /** M21 WP4 — every `scroll(n)` the companion link asked of this pane. */
   scrolls: number[];
+  /** How many times `Workspace` focused this pane. */
+  focuses: number;
   /** What the next `scroll(n)` answers (default: the viewport moved). */
   scrollResult: TerminalScrollResult;
 }
@@ -106,6 +108,7 @@ function recordFor(workspaceId: string): PaneRecord {
       relaunches: 0,
       spawnIntents: [],
       scrolls: [],
+      focuses: 0,
       scrollResult: { kind: "moved" },
     };
     panes.set(workspaceId, rec);
@@ -132,6 +135,7 @@ export const pane: PaneRecord = {
   relaunches: 0,
   spawnIntents: [],
   scrolls: [],
+  focuses: 0,
   scrollResult: { kind: "moved" },
 };
 
@@ -150,7 +154,9 @@ function XtermPaneStub(props: StubPaneProps, ref: Ref<unknown>) {
     paneHandle.detached
       ? null
       : {
-          focus() {},
+          focus() {
+            recordFor(id).focuses += 1;
+          },
           scroll(lines: number) {
             const rec = recordFor(id);
             rec.scrolls.push(lines);

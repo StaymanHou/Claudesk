@@ -22,9 +22,11 @@ import {
   commandsFor,
   companionStoreVersion,
   focusSurfaceFor,
+  rightTabFor,
   subscribeCompanionStore,
   type CompanionCommand,
   type FocusSurface,
+  type RightTab,
 } from "./companionStore";
 
 /** One filmstrip tile, as the publisher needs it (filmstrip ORDER is the array order). */
@@ -57,6 +59,8 @@ export interface FocusMessage {
   claudesk_active: boolean;
   workspace_id?: string;
   panel: FocusPanel;
+  /** The center stage's front right tab, whatever holds focus; absent with no center stage. */
+  right_tab?: RightTab;
 }
 
 /** The `workspaces` snapshot: every tile, in filmstrip order. Pure. */
@@ -91,9 +95,12 @@ export function buildFocusMessage(inputs: {
   pickerOpen: boolean;
   centerId: string | null;
   surfaceFor: (id: string) => FocusSurface;
+  rightTabOf: (id: string) => RightTab | undefined;
   claudeskActive: boolean;
 }): FocusMessage {
-  const { pickerOpen, centerId, surfaceFor, claudeskActive } = inputs;
+  const { pickerOpen, centerId, surfaceFor, rightTabOf, claudeskActive } =
+    inputs;
+  const rightTab = centerId !== null ? rightTabOf(centerId) : undefined;
   const panel: FocusPanel = pickerOpen
     ? "picker"
     : centerId !== null
@@ -103,6 +110,7 @@ export function buildFocusMessage(inputs: {
     claudesk_active: claudeskActive,
     ...(centerId !== null ? { workspace_id: centerId } : {}),
     panel,
+    ...(rightTab ? { right_tab: rightTab } : {}),
   };
 }
 
@@ -160,6 +168,7 @@ export function useCompanionPublisher(inputs: {
           pickerOpen,
           centerId,
           surfaceFor: focusSurfaceFor,
+          rightTabOf: rightTabFor,
           claudeskActive,
         }),
       );

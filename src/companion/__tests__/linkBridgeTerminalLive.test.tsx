@@ -59,7 +59,7 @@ describe("terminal keys on other agents and hosts", () => {
   it("an agy workspace: keys go in as core (its caps gate refuses only workflow)", async () => {
     await mountWorkspace({ gate: true, profile: null, agent: AGENT_AGY });
     // Positive control on the workspace's own report: agy has clear but no restore.
-    expect(commandsFor(MOUNTED_ID)).toEqual(["clear"]);
+    expect(commandsFor(MOUNTED_ID)).toEqual(["clear", "show_prompt"]);
     expect(
       await ask({ type: "keys", workspace_id: MOUNTED_ID, keys: [...KEYS] }),
     ).toEqual({ ok: true });

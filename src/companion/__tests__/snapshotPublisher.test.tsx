@@ -13,6 +13,7 @@ import {
 import {
   noteFocus,
   resetCompanionStoreForTests,
+  setRightTab,
   setWorkspaceCommands,
 } from "../companionStore";
 import type { WireWorkspaceState } from "../../state/workspaceStatus";
@@ -103,9 +104,15 @@ describe("buildFocusMessage", () => {
         pickerOpen: true,
         centerId: "ws-1",
         surfaceFor: surface,
+        rightTabOf: () => "docs",
         claudeskActive: true,
       }),
-    ).toEqual({ claudesk_active: true, workspace_id: "ws-1", panel: "picker" });
+    ).toEqual({
+      claudesk_active: true,
+      workspace_id: "ws-1",
+      panel: "picker",
+      right_tab: "docs",
+    });
   });
   it("center stage → its focus surface", () => {
     expect(
@@ -113,20 +120,23 @@ describe("buildFocusMessage", () => {
         pickerOpen: false,
         centerId: "ws-1",
         surfaceFor: surface,
+        rightTabOf: () => "docs",
         claudeskActive: false,
       }),
     ).toEqual({
       claudesk_active: false,
       workspace_id: "ws-1",
       panel: "prompt",
+      right_tab: "docs",
     });
   });
-  it("no center stage → other, no workspace_id", () => {
+  it("no center stage → other, no workspace_id and no right_tab", () => {
     expect(
       buildFocusMessage({
         pickerOpen: false,
         centerId: null,
         surfaceFor: surface,
+        rightTabOf: () => "docs",
         claudeskActive: true,
       }),
     ).toEqual({ claudesk_active: true, panel: "other" });
@@ -265,6 +275,22 @@ describe("useCompanionPublisher", () => {
     const items = lastOf("workspaces")?.items as { commands: string[] }[];
     expect(items[0].commands).toEqual(["clear"]);
     expect(lastOf("focus")).toMatchObject({ panel: "prompt" });
+  });
+
+  it("switching the center stage's right tab republishes focus; a background one's does not", async () => {
+    const tiles = [tile("ws-1", "a"), tile("ws-2", "b")];
+    await render({ enabled: true, tiles, centerId: "ws-1" });
+    const focuses = () => published.filter((p) => p.kind === "focus").length;
+    await act(async () => setRightTab("ws-1", "docs"));
+    await wait();
+    expect(lastOf("focus")).toMatchObject({ right_tab: "docs" });
+    await act(async () => setRightTab("ws-1", "editor"));
+    await wait();
+    expect(lastOf("focus")).toMatchObject({ right_tab: "editor" });
+    const before = focuses();
+    await act(async () => setRightTab("ws-2", "diff"));
+    await wait();
+    expect(focuses()).toBe(before);
   });
 
   it("a picker opening sets focus.panel = picker", async () => {

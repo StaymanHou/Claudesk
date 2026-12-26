@@ -31,13 +31,15 @@ real chronology.
 
 ## pnpm verify:auto
 
-- **Last:** 104s (2026-12-24, paydown-2026-12-24 WP2: every step, as two parallel lanes (webview / Rust), EXIT=0; now includes the `cargo doc` step, ~7s incremental and 40s on its first run; timeout kept at the cold-run value)
+- **Last:** 53s (2026-12-26, companion-panel-keys: two parallel lanes, warm cargo, EXIT=0; 144s as one sequence the same day; 104s on 2026-12-24 as two parallel lanes (webview / Rust); now includes the `cargo doc` step, ~7s incremental and 40s on its first run; timeout kept at the cold-run value)
 - **Use timeout:** 315000
   <!-- ⚠️ Deliberately NOT recomputed from the 32s observation. That run had a warm
        incremental cargo cache; a cold one is the realistic worst case and the history
        below shows 93-104s. Recomputing from the warm figure would set a timeout that
        kills the next cold run. -->
 - **History:**
+  - 53s — 2026-12-26 (companion-panel-keys codify: two parallel lanes, webview 53s / Rust 40s warm, EXIT=0)
+  - 144s — 2026-12-26 (companion-panel-keys: the script as one sequence, EXIT=0; run it as two parallel lanes, webview / Rust, to finish sooner)
   - 80s — 2026-12-24 (companion-remote-session review fixes: the single command, steps in sequence, warm cargo cache)
   - 74s — 2026-12-24 (paydown-2026-12-24 WP9: two lanes, slowest of three runs; another took 66 s)
   - 43s — 2026-12-24 (paydown-2026-12-24 WP8: two lanes, warm; from the step logs' timestamps, so it leaves out the first step)

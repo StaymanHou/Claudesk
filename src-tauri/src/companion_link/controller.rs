@@ -1602,6 +1602,7 @@ mod tests {
         assert_eq!(hello["protocol"], 1);
         assert_eq!(hello["identity"], "dev");
         assert_eq!(hello["claudesk_version"], "0.0.0-test");
+        assert_eq!(hello["features"], serde_json::json!(["key_panel"]));
     }
 
     #[tokio::test]
@@ -1922,24 +1923,28 @@ mod tests {
         assert_eq!(rt.activations.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
-    /// The phone sends this right after a prompt, with another app in front.
+    /// The phone sends these around a prompt, with another app in front.
     #[tokio::test]
-    async fn show_docs_is_routed_to_the_webview_and_never_activates_the_window() {
+    async fn show_docs_and_show_prompt_are_routed_to_the_webview_and_never_activate_the_window() {
         let mut rt = routed(fast());
         let mut c = pair(&rt.r, &phone()).await;
-        send(
-            &mut c,
-            r#"{"type":"run_command","req_id":"p-10","workspace_id":"ws-2","command":"show_docs"}"#,
-        )
-        .await;
-        let asked = next_asked(&mut rt).await;
-        assert_eq!(
-            serde_json::to_value(&asked.request).expect("json"),
-            serde_json::json!({"type":"run_command","workspace_id":"ws-2","command":"show_docs"}),
-        );
-        assert!(rt.r.ctrl.reply(asked.req_id, web_ok()));
-        let res = next_result(&mut c).await.expect("result");
-        assert_eq!(res["ok"], true);
+        for command in ["show_docs", "show_prompt"] {
+            send(
+                &mut c,
+                &format!(
+                    r#"{{"type":"run_command","req_id":"p-10","workspace_id":"ws-2","command":"{command}"}}"#
+                ),
+            )
+            .await;
+            let asked = next_asked(&mut rt).await;
+            assert_eq!(
+                serde_json::to_value(&asked.request).expect("json"),
+                serde_json::json!({"type":"run_command","workspace_id":"ws-2","command":command}),
+            );
+            assert!(rt.r.ctrl.reply(asked.req_id, web_ok()));
+            let res = next_result(&mut c).await.expect("result");
+            assert_eq!(res["ok"], true, "{command}");
+        }
         assert_eq!(rt.activations.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 

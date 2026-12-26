@@ -19,11 +19,13 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
   type Ref,
 } from "react";
+import { flushSync } from "react-dom";
 import { EditorSplit, type EditorSplitHandle } from "./editor/EditorSplit";
 import type { XtermPaneHandle } from "./XtermPane";
 import { tabSwitchIndex } from "./editor/tabSwitchChord";
@@ -57,6 +59,7 @@ import {
   registerPanelTargets,
   type Refusal,
 } from "../../companion/companionTargets";
+import { setRightTab } from "../../companion/companionStore";
 import { NOTHING_TO_SCROLL, scrollSlot } from "../../companion/panelScroll";
 import type { PromptCompanionHandle } from "./prompt/PromptPanel";
 import {
@@ -660,6 +663,11 @@ export function RightPanelHost({
     panelRef.current = panel;
   }, [panel]);
 
+  // The companion link's copy of the front tab (`focus.right_tab`, and what refuses
+  // `keys {panel: "right"}`). A layout effect: written in the commit that shows the tab, so with
+  // `frontPrompt`'s flushSync it is current before that request is answered.
+  useLayoutEffect(() => setRightTab(workspaceId, panel), [workspaceId, panel]);
+
   // M21 WP4 — the companion link's handles on this right half (arch §F), registered for the
   // workspace's lifetime. Everything goes through the panels' own paths: the Prompt's handle (its
   // view's transactions and its ⌘↵ send), the shared `showPanel` (⌘⇧O), the active terminal's
@@ -693,7 +701,7 @@ export function RightPanelHost({
         const why = await h.sendPrompt();
         return why === null ? null : { code: "surface_absent", message: why };
       },
-      frontPrompt: () => showPanel("prompt"),
+      frontPrompt: () => flushSync(() => showPanel("prompt")),
       showDocs: () => {
         // `selectPanel`'s own availability question, asked first so a refusal is spoken: a
         // no-op select would otherwise answer ok with nothing shown.

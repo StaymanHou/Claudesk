@@ -14,7 +14,7 @@ import {
 } from "../../components/workspace/draftStore";
 import { DRAFT_DEBOUNCE_MS } from "../../components/workspace/prompt/promptDraftSync";
 import { PROMPT_DICTATED_WRAP_KEY } from "../../components/workspace/prompt/promptDictatedWrap";
-import { answerRequest, type LinkReply } from "../linkBridge";
+import { answerRequest, type KeyEntry, type LinkReply } from "../linkBridge";
 import {
   registerAppTargets,
   registerWorkspaceTargets,
@@ -23,6 +23,7 @@ import {
 import {
   focusRecordFor,
   noteFocus,
+  rightTabFor,
   resetCompanionStoreForTests,
 } from "../companionStore";
 import "../../test-support/cm6JsdomShims";
@@ -89,6 +90,9 @@ const DOCS: DocEntry[] = [
   },
 ];
 const docs = { list: [] as DocEntry[] };
+/** The stand-in terminal: only the tests that aim keys at it allow them. */
+const terminalKeys = { allowed: false, got: [] as KeyEntry[] };
+const returnedFocus = { count: 0 };
 const injects: { sessionId: string; data: string; purpose: string }[] = [];
 
 async function settle(ms = 30) {
@@ -109,6 +113,8 @@ async function mount({
 }) {
   terminalStub.result = terminalScroll ?? { kind: "absent" };
   injects.length = 0;
+  terminalKeys.got.length = 0;
+  returnedFocus.count = 0;
   terminalStub.scrolls.length = 0;
   resetCompanionStoreForTests();
   resetCompanionTargetsForTests();
@@ -139,9 +145,15 @@ async function mount({
   );
   registerWorkspaceTargets(ID, {
     focusTerminal: () => {},
+    returnFocusToTerminal: () => {
+      returnedFocus.count += 1;
+    },
     runCommand: async () => null,
-    terminalKeys: async () => {
-      throw new Error("terminal keys must not be used with a prompt record");
+    terminalKeys: async (keys) => {
+      if (!terminalKeys.allowed)
+        throw new Error("terminal keys must not be used with a prompt record");
+      terminalKeys.got.push(...keys);
+      return null;
     },
     scrollTerminal: async () => null,
   });
@@ -188,6 +200,7 @@ afterEach(async () => {
   resetHostSubstrateStoreForTests();
   resetCompanionTargetsForTests();
   gate.on = false;
+  terminalKeys.allowed = false;
   docs.list = [];
   clearDraft(PATH);
   localStorage.removeItem(PROMPT_DICTATED_WRAP_KEY);
@@ -359,23 +372,157 @@ describe("send_prompt", () => {
   });
 });
 
+const front = () =>
+  host!
+    .querySelector('[role="tab"][aria-selected="true"]')
+    ?.getAttribute("data-testid");
+const pick = async (tab: string) => {
+  await act(async () =>
+    host!
+      .querySelector<HTMLElement>(`[data-testid="panel-tab-${tab}"]`)!
+      .click(),
+  );
+  expect(front(), "positive control: another tab is in front").toBe(
+    `panel-tab-${tab}`,
+  );
+};
+
+describe("send_prompt gives the keys back to the terminal", () => {
+  it.each([
+    ["the center stage", true, 1],
+    ["a BACKGROUND workspace", false, 0],
+  ])("a sent prompt on %s", async (_w, on, focusMoves) => {
+    await mount({ visible: on, center: on });
+    await ask({ type: "deliver_text", workspace_id: ID, text: " go" });
+    expect(focusRecordFor(ID), "positive control").toBe("prompt");
+    expect((await ask({ type: "send_prompt", workspace_id: ID })).ok).toBe(
+      true,
+    );
+    expect(focusRecordFor(ID)).toBe("terminal");
+    expect(returnedFocus.count, "real focus moves only on screen").toBe(
+      focusMoves,
+    );
+  });
+
+  it("a refused one moves nothing: plain keys still reach the Prompt", async () => {
+    await mount({ visible: true, center: true });
+    await act(async () =>
+      promptView().dispatch({
+        changes: { from: 0, to: promptView().state.doc.length },
+      }),
+    );
+    await settle();
+    noteFocus(ID, "prompt");
+    expect((await ask({ type: "send_prompt", workspace_id: ID })).ok).toBe(
+      false,
+    );
+    expect(focusRecordFor(ID)).toBe("prompt");
+    expect(returnedFocus.count).toBe(0);
+    await ask({ type: "keys", workspace_id: ID, keys: [{ text: "k" }] });
+    expect(promptView().state.doc.toString()).toBe("k");
+  });
+});
+
+describe("run_command show_prompt", () => {
+  it.each([
+    ["the center stage", true],
+    ["a BACKGROUND workspace", false],
+  ])(
+    "on %s: fronts the Prompt, aims the keys at it, types and sends nothing",
+    async (_w, on) => {
+      await mount({ visible: on, center: on });
+      await pick("diff");
+      const show = () =>
+        ask({ type: "run_command", workspace_id: ID, command: "show_prompt" });
+      expect(await show()).toEqual({ ok: true });
+      expect(front()).toBe("panel-tab-prompt");
+      expect(focusRecordFor(ID)).toBe("prompt");
+      expect(await show()).toEqual({ ok: true });
+      expect(front(), "selects, never toggles").toBe("panel-tab-prompt");
+      expect(promptView().state.doc.toString()).toBe(SEED);
+      expect(injects).toEqual([]);
+    },
+  );
+
+  it("the tab is in front by the time it is answered, so the phone's next keys land", async () => {
+    // Outside `act`, as in the app: `act` would flush the render for us and hide a late one.
+    await mount({ visible: false, center: false });
+    await pick("diff");
+    const g = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    g.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      await answerRequest({
+        type: "run_command",
+        workspace_id: ID,
+        command: "show_prompt",
+      });
+      expect(rightTabFor(ID)).toBe("prompt");
+    } finally {
+      g.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    await settle();
+  });
+});
+
+describe("keys that name their panel", () => {
+  const keys = (panel: "left" | "right" | undefined) =>
+    ask({
+      type: "keys",
+      workspace_id: ID,
+      ...(panel ? { panel } : {}),
+      keys: [{ text: "k" }],
+    });
+
+  it("left reaches the terminal with the record on the Prompt, and leaves the record alone", async () => {
+    terminalKeys.allowed = true;
+    await mount({ visible: false, center: false });
+    await pick("prompt");
+    noteFocus(ID, "prompt");
+    expect(await keys("left")).toEqual({ ok: true });
+    expect(terminalKeys.got).toEqual([{ text: "k" }]);
+    expect(promptView().state.doc.toString()).toBe(SEED);
+    expect(focusRecordFor(ID)).toBe("prompt");
+  });
+
+  it("right reaches the Prompt with the record on the terminal, and leaves the record alone", async () => {
+    terminalKeys.allowed = true;
+    await mount({ visible: false, center: false });
+    await pick("prompt");
+    noteFocus(ID, "terminal");
+    expect(await keys("right")).toEqual({ ok: true });
+    expect(promptView().state.doc.toString()).toBe("k" + SEED);
+    expect(terminalKeys.got).toEqual([]);
+    expect(focusRecordFor(ID)).toBe("terminal");
+    // ...and with no panel named, the record still decides.
+    await keys(undefined);
+    expect(terminalKeys.got).toEqual([{ text: "k" }]);
+  });
+
+  it("right behind another tab is refused and types nothing; unnamed keys still reach that Prompt", async () => {
+    await mount({ visible: true, center: true });
+    await pick("diff");
+    noteFocus(ID, "prompt");
+    const res = await keys("right");
+    expect(res.error?.code).toBe("surface_absent");
+    expect(res.error?.message).toMatch(/not the tab in front/);
+    expect(promptView().state.doc.toString()).toBe(SEED);
+    expect(await keys(undefined)).toEqual({ ok: true });
+    expect(promptView().state.doc.toString()).toBe("k" + SEED);
+  });
+
+  it("the store holds the tab in front, for every tab", async () => {
+    gate.on = true;
+    await mount({ visible: true, center: true });
+    for (const tab of ["docs", "prompt", "editor", "diff", "terminal"]) {
+      if (front() !== `panel-tab-${tab}`) await pick(tab);
+      expect(rightTabFor(ID)).toBe(tab);
+    }
+  });
+});
+
 describe("run_command show_docs", () => {
   const show = () =>
     ask({ type: "run_command", workspace_id: ID, command: "show_docs" });
-  const front = () =>
-    host!
-      .querySelector('[role="tab"][aria-selected="true"]')
-      ?.getAttribute("data-testid");
-  const pick = async (tab: string) => {
-    await act(async () =>
-      host!
-        .querySelector<HTMLElement>(`[data-testid="panel-tab-${tab}"]`)!
-        .click(),
-    );
-    expect(front(), "positive control: another tab is in front").toBe(
-      `panel-tab-${tab}`,
-    );
-  };
 
   it.each([
     ["the center stage", true],

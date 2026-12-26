@@ -13,6 +13,10 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 /// Protocol version carried in `hello`.
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// `hello.features` (arch §E delta 14): what this build adds to v1 beyond the per-workspace
+/// `commands`, so the phone can tell. `key_panel` = `keys.panel` + `focus.right_tab`.
+pub const FEATURES: &[&str] = &["key_panel"];
+
 /// The longest line accepted, in bytes, excluding the `\n`.
 pub const MAX_LINE_BYTES: usize = 64 * 1024;
 
@@ -63,6 +67,7 @@ pub enum OutMsg {
         /// is up: absent from the line otherwise, never `null`.
         #[serde(skip_serializing_if = "Option::is_none")]
         lan: Option<String>,
+        features: &'static [&'static str],
     },
     Result {
         req_id: Value,
@@ -147,13 +152,17 @@ pub enum RunCommandName {
     SessionRestore,
     /// Front the workspace's Docs tab (what ⌘⇧K does there). Never activates the window.
     ShowDocs,
+    /// Front the workspace's Prompt tab and point its keys there, with no text. Never activates
+    /// the window.
+    ShowPrompt,
     /// Turn on Claude Code Remote Control; the ID follows in a push ([`super::remote_session`]).
     RemoteSession,
 }
 
+/// A half of the workspace: left = the CC terminal, right = the right panel (for `keys`, the Prompt).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ScrollPanel {
+pub enum Panel {
     Left,
     Right,
 }
@@ -189,11 +198,14 @@ pub enum Request {
     },
     Scroll {
         workspace_id: String,
-        panel: ScrollPanel,
+        panel: Panel,
         lines: i64,
     },
     Keys {
         workspace_id: String,
+        /// Which half they go to; absent = the workspace's focus record decides.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        panel: Option<Panel>,
         keys: Vec<KeyEntry>,
     },
     Activate,
@@ -268,6 +280,14 @@ fn cap_chars(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
+fn parse_panel(v: &Value) -> Option<Panel> {
+    match v.as_str() {
+        Some("left") => Some(Panel::Left),
+        Some("right") => Some(Panel::Right),
+        _ => None,
+    }
+}
+
 /// Parse one line. Unknown fields are ignored; anything that is not a JSON object is `Bad`.
 pub fn parse_line(line: &[u8]) -> InMsg {
     let Ok(Value::Object(obj)) = serde_json::from_slice::<Value>(line) else {
@@ -337,6 +357,7 @@ pub fn parse_line(line: &[u8]) -> InMsg {
                         Some("clear") => RunCommandName::Clear,
                         Some("session_restore") => RunCommandName::SessionRestore,
                         Some("show_docs") => RunCommandName::ShowDocs,
+                        Some("show_prompt") => RunCommandName::ShowPrompt,
                         Some("remote_session") => RunCommandName::RemoteSession,
                         _ => return bad(req_id),
                     };
@@ -346,10 +367,8 @@ pub fn parse_line(line: &[u8]) -> InMsg {
                     }
                 }
                 "scroll" => {
-                    let panel = match obj.get("panel").and_then(Value::as_str) {
-                        Some("left") => ScrollPanel::Left,
-                        Some("right") => ScrollPanel::Right,
-                        _ => return bad(req_id),
+                    let Some(panel) = obj.get("panel").and_then(parse_panel) else {
+                        return bad(req_id);
                     };
                     let Some(lines) = obj.get("lines").and_then(Value::as_i64) else {
                         return bad(req_id);
@@ -361,7 +380,15 @@ pub fn parse_line(line: &[u8]) -> InMsg {
                     }
                 }
                 _ => {
-                    // keys
+                    // keys. An unreadable `panel` is refused, never treated as absent: the keys
+                    // would land somewhere the phone did not name.
+                    let panel = match obj.get("panel") {
+                        None => None,
+                        Some(p) => match parse_panel(p) {
+                            Some(p) => Some(p),
+                            None => return bad(req_id),
+                        },
+                    };
                     let Some(Value::Array(raw)) = obj.get("keys") else {
                         return bad(req_id);
                     };
@@ -384,7 +411,11 @@ pub fn parse_line(line: &[u8]) -> InMsg {
                             keys.push(KeyEntry::Text(k.to_string()));
                         }
                     }
-                    Request::Keys { workspace_id, keys }
+                    Request::Keys {
+                        workspace_id,
+                        panel,
+                        keys,
+                    }
                 }
             };
             InMsg::Request { req_id, req }
@@ -443,6 +474,7 @@ mod tests {
             claudesk_version: "0.0.0".into(),
             identity: "dev".into(),
             lan: None,
+            features: FEATURES,
         };
         let v: Value = serde_json::from_str(hello.to_line().trim()).expect("json");
         assert_eq!(v["type"], "hello");
@@ -455,6 +487,7 @@ mod tests {
             claudesk_version: "0.0.0".into(),
             identity: "dev".into(),
             lan: Some("192.0.2.10:47824".into()),
+            features: FEATURES,
         };
         let v: Value = serde_json::from_str(with_lan.to_line().trim()).expect("json");
         assert_eq!(v["lan"], "192.0.2.10:47824");
@@ -553,6 +586,33 @@ mod tests {
                 KeyEntry::Text("Up".into()),
             ]
         );
+    }
+
+    #[test]
+    fn keys_panel_is_optional_forwarded_and_never_guessed() {
+        let line = |panel: &str| {
+            format!(r#"{{"type":"keys","req_id":1,"workspace_id":"w",{panel}"keys":["up"]}}"#)
+        };
+        let forwarded = |panel: &str| match parse_line(line(panel).as_bytes()) {
+            InMsg::Request { req, .. } => serde_json::to_value(req).expect("json"),
+            other => panic!("request: {other:?}"),
+        };
+        assert_eq!(forwarded(r#""panel":"left","#)["panel"], "left");
+        assert_eq!(forwarded(r#""panel":"right","#)["panel"], "right");
+        // Absent stays ABSENT (not null) for the webview: today's rule.
+        assert!(forwarded("").get("panel").is_none());
+        for bad in [r#""panel":"up","#, r#""panel":null,"#, r#""panel":1,"#] {
+            assert!(
+                matches!(
+                    parse_line(line(bad).as_bytes()),
+                    InMsg::Refused {
+                        code: ErrorCode::BadRequest,
+                        ..
+                    }
+                ),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

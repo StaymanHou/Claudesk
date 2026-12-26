@@ -20,6 +20,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useTauriListen } from "../useTauriListen";
 import {
   focusRecordFor,
+  rightTabFor,
   noteFocus,
   type CompanionCommand,
 } from "./companionStore";
@@ -52,7 +53,13 @@ export type LinkRequest =
       panel: "left" | "right";
       lines: number;
     }
-  | { type: "keys"; workspace_id: string; keys: KeyEntry[] }
+  | {
+      type: "keys";
+      workspace_id: string;
+      /** Absent: the focus record decides. */
+      panel?: "left" | "right";
+      keys: KeyEntry[];
+    }
   | { type: "new_workspace" }
   | { type: "picker"; action: "up" | "down" | "enter" | "cancel" };
 
@@ -83,6 +90,9 @@ const NOT_READY = "Claudesk is still starting up.";
 const NO_PICKER = "The project picker is not open.";
 const PANEL_LOADING =
   "That workspace's right panel is still loading. Try again in a moment.";
+
+const PROMPT_NOT_FRONT =
+  "The Prompt is not the tab in front in that workspace, so nothing was typed.";
 
 /** Act on one request. Never throws: a throw from a handle answers `internal`. */
 export async function answerRequest(req: LinkRequest): Promise<LinkReply> {
@@ -141,12 +151,17 @@ export async function answerRequest(req: LinkRequest): Promise<LinkReply> {
         return OK;
       }
       case "run_command":
-        if (req.command === "show_docs") break; // the right half's, below
+        if (req.command === "show_docs" || req.command === "show_prompt") break; // the right half's, below
         return fromRefusal(await ws.runCommand(req.command));
       case "keys":
-        // Where the keys land is the workspace's FOCUS RECORD, never `document.activeElement`
-        // (one global focus; background workspaces are `inert`).
-        if (focusRecordFor(req.workspace_id) === "terminal")
+        // Where the keys land is the half the phone NAMED, else the workspace's FOCUS RECORD;
+        // never `document.activeElement` (one global focus; background workspaces are `inert`).
+        // Naming a half leaves the record alone.
+        if (
+          req.panel === "left" ||
+          (req.panel === undefined &&
+            focusRecordFor(req.workspace_id) === "terminal")
+        )
           return fromRefusal(await ws.terminalKeys(req.keys));
         break;
       case "scroll":
@@ -172,13 +187,30 @@ export async function answerRequest(req: LinkRequest): Promise<LinkReply> {
         return OK;
       }
       case "keys":
+        // Only a NAMED right half needs the Prompt in front: the record can point at a Prompt
+        // behind another tab (`deliver_text` into a background workspace), and those keys work.
+        if (req.panel === "right" && rightTabFor(req.workspace_id) !== "prompt")
+          return refuse("surface_absent", PROMPT_NOT_FRONT);
         return fromRefusal(panel.promptKeys(req.keys));
       case "run_command":
-        // Only `show_docs` gets here. Like ⌘⇧K it leaves the focus record alone, and it neither
-        // promotes the workspace nor activates the window: another app may be in front.
+        // Only the `show_*` two get here. Neither promotes the workspace nor activates the window:
+        // another app may be in front.
+        if (req.command === "show_prompt") {
+          panel.frontPrompt();
+          noteFocus(req.workspace_id, "prompt");
+          return OK;
+        }
+        // Like ⌘⇧K, `show_docs` leaves the focus record alone.
         return fromRefusal(panel.showDocs());
-      case "send_prompt":
-        return fromRefusal(await panel.sendPrompt());
+      case "send_prompt": {
+        const r = await panel.sendPrompt();
+        if (r) return fromRefusal(r); // nothing was sent: the keys stay where they were
+        // What comes next answers Claude Code, so the keys go back to its terminal.
+        noteFocus(req.workspace_id, "terminal");
+        if (appTargets()?.centerStage() === req.workspace_id)
+          ws.returnFocusToTerminal();
+        return OK;
+      }
       case "scroll":
         return fromRefusal(panel.scrollRight(req.lines));
     }

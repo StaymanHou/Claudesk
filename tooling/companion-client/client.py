@@ -16,12 +16,12 @@ WP4 commands (each sends ONE request, prints its `result` and exits 1 if it was 
 
   client.py activate
   client.py focus_workspace <ws-id>
-  client.py run_command <ws-id> clear|session_restore|show_docs|remote_session
+  client.py run_command <ws-id> clear|session_restore|show_docs|show_prompt|remote_session
                                                   (remote_session also waits for its push)
   client.py new_workspace
   client.py picker up|down|enter|cancel
   client.py deliver_text <ws-id> <text>          (text "-" reads stdin)
-  client.py keys <ws-id> <key-or-token> ...      (up down left right enter esc tab backspace, or text)
+  client.py keys <ws-id> [--panel left|right] <key-or-token> ...      (up down left right enter esc tab backspace, or text)
   client.py send_prompt <ws-id>
   client.py scroll <ws-id> left|right <lines>
 
@@ -239,6 +239,8 @@ def cmd_request(args):
         req = {"type": t, "workspace_id": args.ws, "text": text}
     elif t == "keys":
         req = {"type": t, "workspace_id": args.ws, "keys": args.keys}
+        if args.panel:
+            req["panel"] = args.panel
     elif t == "scroll":
         req = {"type": t, "workspace_id": args.ws, "panel": args.panel, "lines": args.lines}
     else:
@@ -278,7 +280,7 @@ def main():
         q.set_defaults(func=cmd_request)
     rc = sub.add_parser("run_command")
     rc.add_argument("ws")
-    rc.add_argument("command", choices=["clear", "session_restore", "show_docs", "remote_session"])
+    rc.add_argument("command", choices=["clear", "session_restore", "show_docs", "show_prompt", "remote_session"])
     rc.set_defaults(func=cmd_request)
     dt = sub.add_parser("deliver_text")
     dt.add_argument("ws")
@@ -287,6 +289,7 @@ def main():
     ks = sub.add_parser("keys")
     ks.add_argument("ws")
     ks.add_argument("keys", nargs="+")
+    ks.add_argument("--panel", choices=["left", "right"])
     ks.set_defaults(func=cmd_request)
     sc = sub.add_parser("scroll")
     sc.add_argument("ws")

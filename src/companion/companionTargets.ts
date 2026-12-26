@@ -19,8 +19,11 @@
 import type { CompanionCommand } from "./companionStore";
 import type { KeyEntry } from "./linkBridge";
 
-/** The commands `Workspace` runs; `show_docs` is the right panel's (`PanelTargets`). */
-export type HeaderCommand = Exclude<CompanionCommand, "show_docs">;
+/** The commands `Workspace` runs; the `show_*` ones are the right panel's (`PanelTargets`). */
+export type HeaderCommand = Exclude<
+  CompanionCommand,
+  "show_docs" | "show_prompt"
+>;
 
 /** What a refused handle says, in plain words for the phone. */
 export interface Refusal {
@@ -33,12 +36,17 @@ export interface WorkspaceTargets {
   /** Focus the CC terminal (left half). A no-op while the workspace is hidden. */
   focusTerminal(): void;
   /**
+   * After a phone Send: focus the CC terminal, unless the operator's keyboard is somewhere a send
+   * must not take it from (outside this workspace, e.g. the picker or Settings, or in a dialog).
+   */
+  returnFocusToTerminal(): void;
+  /**
    * Run a header command through the button's own path. Resolves `null` once the command was
    * sent, or a refusal (the button is not shown here, or the session refused the injection).
    * `remote_session` has no button: it goes to Rust, which pushes the ID to the phone itself.
    */
   runCommand(command: HeaderCommand): Promise<Refusal | null>;
-  /** `keys` whose focus record is the terminal: the VT bytes into the CC session (WP4 Phase 2). */
+  /** `keys` for the terminal: the VT bytes into the CC session (WP4 Phase 2). */
   terminalKeys(keys: readonly KeyEntry[]): Promise<Refusal | null>;
   /**
    * Scroll the CC terminal by `lines` (negative = up): what the wheel does there (xterm's viewport
@@ -55,11 +63,14 @@ export interface WorkspaceTargets {
 export interface PanelTargets {
   /** Append to the Prompt draft through the panel's own write path, caret at the end. */
   deliverText(text: string): Refusal | null;
-  /** `keys` whose focus record is the Prompt: CM6 transactions (⏎ = newline, never send). */
+  /** `keys` for the Prompt: CM6 transactions (⏎ = newline, never send). */
   promptKeys(keys: readonly KeyEntry[]): Refusal | null;
   /** What ⌘↵ does in this Prompt panel. Resolves a refusal when nothing was (or could be) sent. */
   sendPrompt(): Promise<Refusal | null>;
-  /** Front the Prompt tab and focus its editor: what ⌘⇧O does. */
+  /**
+   * Front the Prompt tab and focus its editor (when on screen): what ⌘⇧O does. The tab is in front
+   * when this returns, so keys the phone sends next find it there.
+   */
   frontPrompt(): void;
   /** Front the Docs tab: what ⌘⇧K does. Refused while this workspace has no Docs tab. */
   showDocs(): Refusal | null;

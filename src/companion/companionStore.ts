@@ -1,9 +1,10 @@
 // M21 WP3 — what each open workspace tells the companion link about itself (arch §F).
 //
-// Two facts per workspace id, both written BY the workspace (the only place they are known):
+// Three facts per workspace id, all written BY the workspace (the only place they are known):
 //
-// - `commands`: the subset of `clear` / `session_restore` / `show_docs` / `remote_session` it
-//   offers RIGHT NOW (the last has no control on the Mac: a local CC session that is running).
+// - `commands`: the subset of `clear` / `session_restore` / `show_docs` / `show_prompt` /
+//   `remote_session` it offers RIGHT NOW (`show_prompt` always: every workspace has a Prompt tab;
+//   the last has no control on the Mac: a local CC session that is running).
 //   Written by `Workspace.tsx` from the very booleans that decide whether the two header buttons
 //   and the Docs tab render (`showClearButton`, `showSkillButtons`, the workflow funnel), so the
 //   phone's keys and the Mac cannot disagree.
@@ -16,6 +17,9 @@
 //   workspaces are `inert`, so it cannot answer for a background workspace.
 //   `current` additionally says "other" while a non-terminal, non-Prompt surface (editor, diff,
 //   the right-panel terminal) holds real focus; `focus.panel` reports it for the center stage.
+// - `rightTab`: the right tab in front, written by `RightPanelHost` from the panel it RENDERS.
+//   `focus.right_tab` reports it for the center stage, and `keys {panel: "right"}` is refused by
+//   it, so what the phone was told and what it is refused cannot disagree.
 //
 // A workspace's entry is dropped when it closes (Workspace unmounts; all workspaces otherwise stay
 // mounted). A tiny external store: the app-level publisher subscribes; React reads nothing here.
@@ -24,14 +28,28 @@ export type CompanionCommand =
   | "clear"
   | "session_restore"
   | "show_docs"
+  | "show_prompt"
   | "remote_session";
 export type FocusRecord = "terminal" | "prompt";
 export type FocusSurface = FocusRecord | "other";
+/**
+ * `focus.right_tab` on the wire. `RightPanel` must stay assignable to it, so a new panel is a
+ * compile error until someone decides what the phone is told (`other` is there for that).
+ */
+export type RightTab =
+  | "prompt"
+  | "docs"
+  | "editor"
+  | "diff"
+  | "terminal"
+  | "other";
 
 interface Entry {
   commands: CompanionCommand[];
   record: FocusRecord;
   current: FocusSurface;
+  /** Unset until the right half has rendered once. */
+  rightTab?: RightTab;
 }
 
 const entries = new Map<string, Entry>();
@@ -63,6 +81,7 @@ export function companionCommands(shown: {
   if (shown.clear) out.push("clear");
   if (shown.restore) out.push("session_restore");
   if (shown.docs) out.push("show_docs");
+  out.push("show_prompt");
   if (shown.remoteSession) out.push("remote_session");
   return out;
 }
@@ -85,6 +104,19 @@ export function noteFocus(id: string, surface: FocusSurface): void {
   e.current = surface;
   e.record = record;
   changed();
+}
+
+/** `tab` is the right tab in front in workspace `id`. */
+export function setRightTab(id: string, tab: RightTab): void {
+  const e = entry(id);
+  if (e.rightTab === tab) return;
+  e.rightTab = tab;
+  changed();
+}
+
+/** The right tab in front in `id` (`undefined` before its right half rendered). */
+export function rightTabFor(id: string): RightTab | undefined {
+  return entries.get(id)?.rightTab;
 }
 
 /** The workspace closed. */
