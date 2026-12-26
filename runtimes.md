@@ -1,6 +1,6 @@
 ---
 shape: runtime-registry
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 # Runtime Registry
@@ -253,9 +253,10 @@ real chronology.
 
 ## pnpm tauri build
 
-- **Last:** 119s (2026-12-24, /release v0.12.1: cold build alone, after a cargo clean that removed 27173 files / 14.6 GiB; Apple-signed + minisign-signed; notarization a separate notarytool round-trip, not counted)
+- **Last:** 113s (2026-12-26, /release v0.12.3: cargo clean + cold build, signed; notarization a separate 27 s round-trip, not counted)
 - **Use timeout:** 600000
 - **History:**
+  - 113s — 2026-12-26 (/release v0.12.3: cargo clean 45082 files/21.2GiB, signed; notarization not counted)
   - 110s — 2026-12-24 (/release v0.12.2: cargo clean 74125 files/25.8GiB, signed; notarization not counted)
   - 154s — 2026-12-21 (/release v0.12.0: cargo clean + cold build, signed + notarized)
   - 108s — 2026-12-16 (/release v0.11.3: cargo clean + cold build, signed + notarized)
@@ -298,9 +299,10 @@ real chronology.
 
 ## pnpm tauri build --debug --bundles app --config src-tauri/tauri.dev.json --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
-- **Last:** 45s (2026-12-26, standalone dev app rebuild for claudesk-companion from a detached worktree; timeout kept at the cold-run value)
+- **Last:** 43s (2026-12-26, standalone dev app at the v0.12.3 release commit; timeout kept at the cold-run value)
 - **Use timeout:** 155000
 - **History:**
+  - 43s — 2026-12-26 (standalone dev app at the v0.12.3 release commit, in the main checkout)
   - 45s — 2026-12-26 (standalone dev app at bbad180 for claudesk-companion, from a detached worktree with this repo's cargo target)
   - 55s — 2026-12-24 (standalone dev app rebuild at v0.12.2, cold after cargo clean)
   - 38s — 2026-12-24 (standalone dev app rebuild, warm cargo)
