@@ -6,9 +6,10 @@
 // waits 5 s, then answers `timeout` itself.
 //
 // ⚠️ Rules this file keeps:
-// - **No requestAnimationFrame, no real-focus reads.** A hidden window gets no rAF, and a
-//   background workspace is `inert`; the phone drives both (WP1 1.4: events, CM6 and `invoke`
-//   work hidden and with the screen locked).
+// - **No requestAnimationFrame, and real focus never decides where keys land.** A hidden window
+//   gets no rAF, and a background workspace is `inert`; the phone drives both (WP1 1.4: events,
+//   CM6 and `invoke` work hidden and with the screen locked). Real focus is read for ONE question,
+//   `mayTakeFocus`: may this command move it, or is the operator typing in the picker or a dialog?
 // - **Every command calls the function its Claudesk control calls**, via the owner's handle.
 // - **Never silent.** Every path answers, and a refusal carries plain words
 //   (`[PRIOR: a-silent-non-action-must-not-read-as-done]`). A throw is `internal`.
@@ -183,7 +184,7 @@ export async function answerRequest(req: LinkRequest): Promise<LinkReply> {
         // too (⌘⇧O's path). Never sends, never activates the window.
         noteFocus(req.workspace_id, "prompt");
         if (appTargets()?.centerStage() === req.workspace_id)
-          panel.frontPrompt();
+          panel.frontPrompt(ws.mayTakeFocus());
         return OK;
       }
       case "keys":
@@ -196,7 +197,7 @@ export async function answerRequest(req: LinkRequest): Promise<LinkReply> {
         // Only the `show_*` two get here. Neither promotes the workspace nor activates the window:
         // another app may be in front.
         if (req.command === "show_prompt") {
-          panel.frontPrompt();
+          panel.frontPrompt(ws.mayTakeFocus());
           noteFocus(req.workspace_id, "prompt");
           return OK;
         }
@@ -207,8 +208,11 @@ export async function answerRequest(req: LinkRequest): Promise<LinkReply> {
         if (r) return fromRefusal(r); // nothing was sent: the keys stay where they were
         // What comes next answers Claude Code, so the keys go back to its terminal.
         noteFocus(req.workspace_id, "terminal");
-        if (appTargets()?.centerStage() === req.workspace_id)
-          ws.returnFocusToTerminal();
+        if (
+          appTargets()?.centerStage() === req.workspace_id &&
+          ws.mayTakeFocus()
+        )
+          ws.focusTerminal();
         return OK;
       }
       case "scroll":

@@ -1039,16 +1039,13 @@ export function Workspace({
     () =>
       registerWorkspaceTargets(workspaceId, {
         focusTerminal: () => ccPaneRef.current?.focus(),
-        returnFocusToTerminal: () => {
+        mayTakeFocus: () => {
           const held = document.activeElement;
-          if (
-            held !== null &&
-            held !== document.body &&
-            (!rootRef.current?.contains(held) ||
-              held.closest('[role="dialog"], [role="alertdialog"]') !== null)
-          )
-            return;
-          ccPaneRef.current?.focus();
+          if (held === null || held === document.body) return true;
+          return (
+            rootRef.current?.contains(held) === true &&
+            held.closest('[role="dialog"], [role="alertdialog"]') === null
+          );
         },
         runCommand: async (command) => {
           if (!commandsFor(workspaceId).includes(command))

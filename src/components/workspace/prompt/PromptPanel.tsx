@@ -20,7 +20,14 @@
 // that module, NOT a second `saveDraft` call here — see its header for why (M11 WP4 shipped
 // a CRITICAL from exactly that shape: a guarded state machine with unguarded callers).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import type { EditorView } from "@codemirror/view";
 import { editorDarkTheme } from "../editor/theme";
@@ -106,10 +113,12 @@ interface PromptPanelProps {
    * element is a silent no-op. A prop change is read by an effect that runs AFTER the commit that
    * shows the slot, so "already front" and "becoming front" share one path.
    *
-   * ⚠️ `autoFocus` alone cannot do this: `@uiw/react-codemirror` focuses only when `autoFocus`
-   * CHANGES to true, so an already-front panel never refocuses.
+   * ⚠️ The focus-on-front effect alone cannot do this: it fires only when the panel BECOMES the
+   * one in front, so an already-front panel never refocuses.
    */
   focusRequest?: number;
+  /** `true` while the panel is being fronted WITHOUT taking focus (the companion link). */
+  quietFrontRef?: RefObject<boolean>;
   /**
    * M21 WP4 — hands the companion link this panel's handle (or `null` on unmount): the phone's
    * text, keys, send and scroll act on THIS view, through this panel's own write and send paths.
@@ -139,6 +148,7 @@ export function PromptPanel({
   onRegisterSend,
   onSendFailure,
   focusRequest = 0,
+  quietFrontRef,
   onRegisterCompanion,
 }: PromptPanelProps) {
   // Seeded from the project's persisted draft (P3.1). Lazy initializer so the read happens
@@ -285,13 +295,20 @@ export function PromptPanel({
   // ⌘⇧O — focus the editor, caret at the end of the draft. `view` is STATE (not a ref) so the
   // effect re-runs when the lazily-loaded panel first creates its view: a ⌘⇧O that arrives
   // before the chunk loads still lands once the editor exists. `0` means "never requested", so
-  // a plain mount or a tab click (which only `autoFocus` handles) never moves the caret.
+  // a plain mount or a tab click (which only the focus-on-front effect handles) never moves the caret.
   //
   // ⚠️ ONE FOCUS PER REQUEST. `handledRef` records the last request acted on, so a later
   // `visible`/`panelFront` change (a tab click, a workspace switch) never replays an old ⌘⇧O and
   // yanks the caret to the end. A request is held back only while the view does not exist yet.
   const [view, setView] = useState<EditorView | null>(null);
   const handledRef = useRef(0);
+  // Focus the editor when this panel becomes the one in front of the operator (and once the view
+  // exists), so a background workspace never steals the caret. Ours rather than CodeMirror's
+  // `autoFocus` prop, which has no way to skip one switch: see `quietFrontRef`.
+  const inFront = visible && panelFront;
+  useEffect(() => {
+    if (inFront && view && !quietFrontRef?.current) view.focus();
+  }, [inFront, view, quietFrontRef]);
   useEffect(() => {
     if (focusRequest === handledRef.current || !view) return;
     handledRef.current = focusRequest;
@@ -530,9 +547,6 @@ export function PromptPanel({
         // surface excludes. Every extension this view wants is composed explicitly in
         // `promptExtensions`.
         basicSetup={false}
-        // Autofocus only when this panel is actually the one in front of the operator, so
-        // a background workspace never steals the caret.
-        autoFocus={visible && panelFront}
         onCreateEditor={setView}
         data-testid="prompt-editor"
       />

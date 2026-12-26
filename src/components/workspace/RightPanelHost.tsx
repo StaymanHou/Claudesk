@@ -635,7 +635,10 @@ export function RightPanelHost({
   // Prompt" (M21 WP4), so the phone's ⌘⇧O and the Mac's cannot drift. The focus request rides the
   // same batch as the panel switch, so the panel reads it in the commit that shows its slot (a
   // focus on a still-hidden slot would be a silent no-op).
-  const showPanel = useCallback((target: RightPanel) => {
+  // `takeFocus: false` (the link, while the operator types elsewhere) shows the tab and moves no
+  // focus: no request, and `quietFrontRef` stops the Prompt's focus-on-front.
+  const quietFrontRef = useRef(false);
+  const showPanel = useCallback((target: RightPanel, takeFocus = true) => {
     setPanel((cur) =>
       selectPanel(
         cur,
@@ -644,7 +647,7 @@ export function RightPanelHost({
         surfacesRef.current,
       ),
     );
-    if (target === "prompt") setPromptFocusRequest((n) => n + 1);
+    if (target === "prompt" && takeFocus) setPromptFocusRequest((n) => n + 1);
   }, []);
   // M21 WP4 — the Prompt panel's companion handle (null until its lazy view exists).
   const promptCompanionRef = useRef<PromptCompanionHandle | null>(null);
@@ -701,7 +704,12 @@ export function RightPanelHost({
         const why = await h.sendPrompt();
         return why === null ? null : { code: "surface_absent", message: why };
       },
-      frontPrompt: () => flushSync(() => showPanel("prompt")),
+      frontPrompt: (takeFocus) => {
+        // flushSync runs the commit AND its effects, so the ref covers exactly this switch.
+        quietFrontRef.current = !takeFocus;
+        flushSync(() => showPanel("prompt", takeFocus));
+        quietFrontRef.current = false;
+      },
       showDocs: () => {
         // `selectPanel`'s own availability question, asked first so a refusal is spoken: a
         // no-op select would otherwise answer ok with nothing shown.
@@ -715,7 +723,8 @@ export function RightPanelHost({
             code: "surface_absent",
             message: "This workspace has no Docs tab right now.",
           };
-        showPanel("docs");
+        // As `frontPrompt`: `rightTab` must be current before this is answered.
+        flushSync(() => showPanel("docs"));
         return null;
       },
       scrollRight: (lines) => {
@@ -1701,6 +1710,7 @@ export function RightPanelHost({
               onRegisterCompanion={registerPromptCompanion}
               onSendFailure={onInjectFailure}
               focusRequest={promptFocusRequest}
+              quietFrontRef={quietFrontRef}
             />
           </Suspense>
         </div>

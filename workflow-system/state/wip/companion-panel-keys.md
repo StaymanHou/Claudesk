@@ -63,9 +63,17 @@ No third-party dependency. As-built authority: `workflow-system/product/arch/com
 
 **At ship:** reply to `/Users/stayman/Personal/projects/claudesk-companion/workflow-system/inbox/` (one file, no commit there): which build has Part A; background `deliver_text` still does not front the Prompt, so `keys {panel:"right"}` needs `show_prompt` first; Part B is backlogged and gets its own reply on trust detection.
 
+## Code-Quality Review — companion-panel-keys (2026-12-26, on `c590cf8`)
+
+0 CRITICAL, 1 MAJOR, 3 MINOR. All four were fixed the same day instead of backlogged: the MAJOR broke a rule the operator had approved at verify-human.3.
+
+- **MAJOR, fixed:** `show_prompt` and `deliver_text` focused the Prompt with no check, so they took the keyboard out of an open picker, and the guarded Send then moved it to the terminal. The rule held only for a Send on its own. Now all three ask one question, `mayTakeFocus`; without it the tab is fronted and no focus moves (`quietFrontRef`; the Prompt's focus-on-front is our own effect, since CodeMirror's `autoFocus` cannot skip one switch).
+- **MINOR, fixed:** arch §E delta 2 still said `commands` can be `[]`; `show_docs` could answer before the tab changed (now `flushSync`, like `show_prompt`); `linkBridge.ts`'s header said "no real-focus reads".
+- **Evidence:** 10 mutants, all killed (one first survived and its test was tightened); full gate again, both lanes EXIT 0 (4650 webview tests); live on the dev app through `companion-request` events: with the picker open, `show_prompt` → `deliver_text` → `send_prompt` kept focus in the picker and the prompt was sent; with none open, focus went Prompt → terminal; a tab click on Prompt still focuses it.
+
 ## Current Node
-- **Path:** Feature > review-quality
-- **Active scope:** review-quality
+- **Path:** Feature > finalize
+- **Active scope:** finalize
 - **Blocked:** none
 - **Unvisited:** none beyond Phase 1
 - **Open discoveries:** none

@@ -14,7 +14,12 @@ import {
 } from "../../components/workspace/draftStore";
 import { DRAFT_DEBOUNCE_MS } from "../../components/workspace/prompt/promptDraftSync";
 import { PROMPT_DICTATED_WRAP_KEY } from "../../components/workspace/prompt/promptDictatedWrap";
-import { answerRequest, type KeyEntry, type LinkReply } from "../linkBridge";
+import {
+  answerRequest,
+  type KeyEntry,
+  type LinkReply,
+  type LinkRequest,
+} from "../linkBridge";
 import {
   registerAppTargets,
   registerWorkspaceTargets,
@@ -93,6 +98,8 @@ const docs = { list: [] as DocEntry[] };
 /** The stand-in terminal: only the tests that aim keys at it allow them. */
 const terminalKeys = { allowed: false, got: [] as KeyEntry[] };
 const returnedFocus = { count: 0 };
+/** What the workspace answers; the real rule is `linkBridgeWiring.test.tsx`. */
+const mayTake = { focus: true };
 const injects: { sessionId: string; data: string; purpose: string }[] = [];
 
 async function settle(ms = 30) {
@@ -144,10 +151,10 @@ async function mount({
     { shouldMockEvents: true },
   );
   registerWorkspaceTargets(ID, {
-    focusTerminal: () => {},
-    returnFocusToTerminal: () => {
+    focusTerminal: () => {
       returnedFocus.count += 1;
     },
+    mayTakeFocus: () => mayTake.focus,
     runCommand: async () => null,
     terminalKeys: async (keys) => {
       if (!terminalKeys.allowed)
@@ -201,6 +208,7 @@ afterEach(async () => {
   resetCompanionTargetsForTests();
   gate.on = false;
   terminalKeys.allowed = false;
+  mayTake.focus = true;
   docs.list = [];
   clearDraft(PATH);
   localStorage.removeItem(PROMPT_DICTATED_WRAP_KEY);
@@ -423,6 +431,82 @@ describe("send_prompt gives the keys back to the terminal", () => {
   });
 });
 
+describe("the operator is typing in the picker or a dialog", () => {
+  const show: LinkRequest = {
+    type: "run_command",
+    workspace_id: ID,
+    command: "show_prompt",
+  };
+  const deliver: LinkRequest = {
+    type: "deliver_text",
+    workspace_id: ID,
+    text: " x",
+  };
+  const promptHasFocus = () =>
+    promptView().contentDOM === document.activeElement;
+
+  it.each([
+    ["show_prompt", show],
+    ["deliver_text", deliver],
+  ])(
+    "%s fronts the Prompt and takes no focus; the whole dictate-then-send flow leaves it there",
+    async (_w, first) => {
+      await mount({ visible: true, center: true });
+      await pick("diff");
+      const field = document.createElement("input");
+      document.body.appendChild(field);
+      try {
+        field.focus();
+        const blurs = vi.fn();
+        field.addEventListener("blur", blurs);
+        mayTake.focus = false;
+        for (const req of [first, deliver]) {
+          expect(await ask(req)).toEqual({ ok: true });
+          expect(front()).toBe("panel-tab-prompt");
+        }
+        expect(await ask({ type: "send_prompt", workspace_id: ID })).toEqual({
+          ok: true,
+        });
+        expect(document.activeElement).toBe(field);
+        expect(
+          blurs,
+          "not even briefly: a blur can commit a rename",
+        ).not.toHaveBeenCalled();
+        expect(returnedFocus.count).toBe(0);
+        expect(focusRecordFor(ID), "the phone's keys still moved").toBe(
+          "terminal",
+        );
+      } finally {
+        field.remove();
+      }
+    },
+  );
+
+  it("otherwise both focus the Prompt, and a quiet switch does not mute the next one", async () => {
+    await mount({ visible: true, center: true });
+    for (const req of [show, deliver]) {
+      await pick("diff");
+      // jsdom keeps focus on an editor that was just hidden; WebKit does not.
+      (document.activeElement as HTMLElement | null)?.blur();
+      mayTake.focus = false;
+      await ask(req);
+      expect(promptHasFocus(), "quiet").toBe(false);
+      await pick("diff");
+      mayTake.focus = true;
+      await ask(req);
+      expect(promptHasFocus()).toBe(true);
+    }
+    // ...nor a plain tab click right after one, which goes through the focus-on-front effect alone.
+    await pick("diff");
+    mayTake.focus = false;
+    await ask(show);
+    await pick("diff");
+    (document.activeElement as HTMLElement).blur();
+    await pick("prompt");
+    expect(promptHasFocus()).toBe(true);
+  });
+});
+
 describe("run_command show_prompt", () => {
   it.each([
     ["the center stage", true],
@@ -518,6 +602,25 @@ describe("keys that name their panel", () => {
       expect(rightTabFor(ID)).toBe(tab);
     }
   });
+});
+
+it("show_docs, too, is in front by the time it is answered", async () => {
+  gate.on = true;
+  await mount({ visible: false, center: false });
+  await pick("prompt");
+  const g = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  g.IS_REACT_ACT_ENVIRONMENT = false; // see show_prompt's own test
+  try {
+    await answerRequest({
+      type: "run_command",
+      workspace_id: ID,
+      command: "show_docs",
+    });
+    expect(rightTabFor(ID)).toBe("docs");
+  } finally {
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+  }
+  await settle();
 });
 
 describe("run_command show_docs", () => {

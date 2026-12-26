@@ -36,10 +36,11 @@ export interface WorkspaceTargets {
   /** Focus the CC terminal (left half). A no-op while the workspace is hidden. */
   focusTerminal(): void;
   /**
-   * After a phone Send: focus the CC terminal, unless the operator's keyboard is somewhere a send
-   * must not take it from (outside this workspace, e.g. the picker or Settings, or in a dialog).
+   * May a phone command move the Mac's REAL focus inside this workspace? `false` while the
+   * operator's keyboard is outside it (the picker, Settings, another workspace) or in a dialog.
+   * Every text or send command asks this first; it never decides where the phone's keys land.
    */
-  returnFocusToTerminal(): void;
+  mayTakeFocus(): boolean;
   /**
    * Run a header command through the button's own path. Resolves `null` once the command was
    * sent, or a refusal (the button is not shown here, or the session refused the injection).
@@ -68,10 +69,10 @@ export interface PanelTargets {
   /** What ⌘↵ does in this Prompt panel. Resolves a refusal when nothing was (or could be) sent. */
   sendPrompt(): Promise<Refusal | null>;
   /**
-   * Front the Prompt tab and focus its editor (when on screen): what ⌘⇧O does. The tab is in front
-   * when this returns, so keys the phone sends next find it there.
+   * Front the Prompt tab: what ⌘⇧O does, focusing its editor only when `takeFocus`. The tab is in
+   * front when this returns, so keys the phone sends next find it there.
    */
-  frontPrompt(): void;
+  frontPrompt(takeFocus: boolean): void;
   /** Front the Docs tab: what ⌘⇧K does. Refused while this workspace has no Docs tab. */
   showDocs(): Refusal | null;
   /** Scroll the front right-panel tab by `lines`. */
