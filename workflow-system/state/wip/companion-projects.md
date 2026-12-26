@@ -83,8 +83,14 @@ So the feature ends when Claude Code is working on the idea, not when a workspac
 - `create_folder` makes an empty folder only.
 
 ## Open Questions
-- [ ] Which keys answer the trust question (and the bypass warning) safely, and how soon after start? The question was on screen 0.15 s after start; ↓ then Enter as two writes worked by hand before (memory `cc-trust-dialog-defaults-to-exit`). Probe first, in throwaway folders.
+- [x] Which keys answer the trust question safely, and how soon? **↓ and Enter in ONE write, repeated about every 0.5 s until the status file appears** (probe 2026-12-26, CC 2.1.358, throwaway folders, dev profile):
+  - Once the question takes input: `↓⏎` in one write → trusted, `idle` within ~0.15 s. ↓ then ⏎ as two writes also works, but a lost ↓ would leave ⏎ on "No, exit"; one write cannot split.
+  - Sent before the question takes input, the write is dropped whole (0–1 s after start, 6 variants): the question then shows untouched, and nothing exits.
+  - ⏎ alone, or ↓↓⏎, picks "No, exit" and closes the session. `1`, `2` and `y` do nothing.
+  - The loop: 8 of 8 runs ready in 0.5–2.3 s with 1–5 writes; none exited.
+  - ⚠️ The bypass warning has the same shape and default, so a write too many would ACCEPT it. Check whether it is due (`bypass_prompt`) before the loop, and never run the loop past the trust record turning true. The warning itself was not probed: it was already accepted in both profiles.
 - [x] Can Claudesk tell a ready session from one stuck on the trust question? **Yes** (probe 2026-12-26, CC 2.1.358, one run each in a throwaway folder, since removed). New folder under a trusted parent: no question, status file `idle` 0.25 s after start. New folder with no trusted parent: the question on screen, and no status file in 8 s.
 
 ## Discoveries
+- [PROBE-2026-12-26] left ten trust records for removed `zz-trust-*` folders in the dev profile's `.claude.json`; harmless.
 - [SURFACED-2026-12-26] feature-spec — design-priors.md exceeds size guard (465 lines); read the headings and the eight priors that could apply.
