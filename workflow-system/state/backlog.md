@@ -186,14 +186,14 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Status:** pending
 
 ## SURFACE-2026-12-24-STATUS-CHANNEL-INSTALLED-BUILD-CHECK
-- **Source:** paydown 2026-12-24 WP8 (`d07b8a1`), carried over at the sweep's fold-back
+- **Source:** paydown 2026-12-24 WP8 (`d07b8a1`), carried over at the sweep's fold-back; narrowed 2026-12-26
 - **Target level:** task (verification only)
 - **Type:** gap
-- **Summary:** WP8's status-channel changes (hook registration and socket failures reported, the listener's connection limits) were checked on the dev build only. Check them once on an installed build launched from Finder.
-- **Context:** the hook registration and the socket run at launch, where a Finder-launched app's environment differs from a terminal's. WP9's spawn changes ride the same build; its hands-on look was waived.
-- **Suggested action:** at the next `/release`, launch the installed app from Finder, open a workspace, and see in the installed `status-channel.log` that its events are `emitted`, that no hook-install or hook-socket failure line follows the launch, and that a forwarded remote connection is cut at about 250 ms rather than 2 s.
-- **Priority:** medium
-- **Status:** open — waits on the next release
+- **Summary:** On an installed build, check that a hook connection forwarded from a remote host is cut at about 250 ms, not 2 s.
+- **Context:** no SSH workspace has been open since v0.12.2 was installed (2026-12-24), so the installed log has nothing to show. The rest of this check passed on 2026-12-26.
+- **Suggested action:** after the operator next works in an SSH workspace on v0.12.2 or later, read the installed `status-channel.log`: the `HOOKSOCK` lines with `peer=ssh` should give about 250 ms. No such line only means no connection stalled; it is not a pass.
+- **Priority:** low
+- **Status:** open, waits on an SSH workspace being used
 
 ## SURFACE-2026-12-24-SKILL-BUTTONS-SUBMIT-AN-UNSENT-DRAFT
 - **Source:** feature-spec `companion-remote-session` (live probes, 2026-12-24)
