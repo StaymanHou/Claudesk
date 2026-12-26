@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: Projects from the phone (`projects`)
 
 **Workflow:** feature
-**State:** research (spec approved by the operator 2026-12-26)
+**State:** plan (complete)
 **Created:** 2026-12-26
 **Entry:** spec (complex feature)
 
@@ -90,6 +90,82 @@ So the feature ends when Claude Code is working on the idea, not when a workspac
   - The loop: 8 of 8 runs ready in 0.5–2.3 s with 1–5 writes; none exited.
   - ⚠️ The bypass warning has the same shape and default, so a write too many would ACCEPT it. Check whether it is due (`bypass_prompt`) before the loop, and never run the loop past the trust record turning true. The warning itself was not probed: it was already accepted in both profiles.
 - [x] Can Claudesk tell a ready session from one stuck on the trust question? **Yes** (probe 2026-12-26, CC 2.1.358, one run each in a throwaway folder, since removed). New folder under a trusted parent: no question, status file `idle` 0.25 s after start. New folder with no trusted parent: the question on screen, and no status file in 8 s.
+
+## Plan: design decisions
+- **Order of phases = value.** Phase 1 is the operator's scenario whole (new idea → project → vision recording). Listed projects and existing folders follow.
+- **Who does what.** The webview owns what only it knows (picker order, `note`, what is open, opening) and holds the id → path tables. Rust owns the disk (roots, subfolders, create), the trust and status reads, the answer loop, and the wire.
+- **Pushes.** The controller forwards an accepted request with its own `push` token and, once the `result` is written, waits for the webview's `companion_push {token, body}`; it adds `type` and the phone's `req_id`. That one place guarantees the order (result, then push), exactly one push, and the 30 s limit. The webview stops at 28 s and opens nothing after it.
+- **Startup** (`companion_link/startup.rs`): one worker answers "is this session ready?" from the trust record, the bypass record, the live process and the status file, and runs the `↓⏎` loop when told to. ⚠️ It refuses to type while the bypass warning is due unless the phone answered that one, stops at the first of: trust recorded, status file, process gone, deadline.
+- **Trust by creation** is limited to a folder THIS request created. Never a folder that already existed.
+- **One open path** (Phase 2): `handleOpenRecent`'s decisions move to a module with no picker state; the picker and the link both call it.
+- `product_vision` is phone-only, like `remote_session`; `session_start` runs the row's existing button. Both need the session ready, so they are typed only into a session that takes input.
+
+## Work Tree
+
+- [ ] Phase 1: a new idea from the phone (roots, create, ready, start commands)  <!-- status: NOT-STARTED -->
+  **Observable outcomes:**
+  - CLI: `cargo test companion_link` exits 0, covering names (each AC-6 rule), create under a symlinked root, an existing name, roots from two or more listed projects and the fallback, push order, exactly one push, and the 30 s failure
+  - Browser + link (state-changing: dev app, stand-in phone, scratch folders and dev `projects.json` rows, removed afterwards): `list_projects` returns `roots` and no path; `create_folder` under an UNTRUSTED scratch root → `result`, then `opened` within 10 s, and `sessions/<pid>.json` reads `idle`
+  - Link: straight after `opened`, `run_command product_vision`, `deliver_text`, `send_prompt` → `UserPromptSubmit` twice in the dev `status-channel.log`, and CC's transcript holds `/product-vision` and the dictated text
+  - Link: `../x`, `a/b`, `.x`, an empty name, a 101-character name and a duplicate → refused, and the root's listing is unchanged
+  - Link: `hello.features` holds `projects`; `product_vision` / `session_start` are listed only where `session_restore` is
+  - CLI: `pnpm verify:auto` exits 0
+  **Alignment questions:**
+  - The main flow over the stand-in phone, recorded step by step: is this the path from an idea to a recorded vision you meant?
+  - (decision) The folders offered for a new project, from your real list: are these the right places, in the right order?
+  - [ ] P1.1 Rust: the messages, limits and `features`; the push token and `companion_push`  <!-- status: NOT-STARTED -->
+  - [ ] P1.2 Rust: roots, name rules and the single create, as pure functions plus thin commands  <!-- status: NOT-STARTED -->
+  - [ ] P1.3 Rust: `startup.rs` (ready / asks trust / asks bypass / exited) and the answer loop, with an injected reader and writer  <!-- status: NOT-STARTED -->
+  - [ ] P1.4 Webview: `list_projects` (roots and items), id tables cleared when the phone disconnects  <!-- status: NOT-STARTED -->
+  - [ ] P1.5 Webview: `create_folder` → add, open without auto-resume, wait for ready, push; one retry if the session exits  <!-- status: NOT-STARTED -->
+  - [ ] P1.6 `product_vision` and `session_start` in `commands` and `runCommand`  <!-- status: NOT-STARTED -->
+  - [ ] P1.7 Tests through the real App and real Workspace, mutation-proved; the stand-in client's commands; arch §E/§F  <!-- status: NOT-STARTED -->
+  - [ ] verify-auto  <!-- status: NOT-STARTED -->
+  - [ ] verify-self  <!-- status: NOT-STARTED -->
+  - [ ] verify-human  <!-- status: NOT-STARTED -->
+  - [ ] verify-codify  <!-- status: NOT-STARTED -->
+
+- [ ] Phase 2: open a listed project  <!-- status: NOT-STARTED; depends on Phase 1 -->
+  **Observable outcomes:**
+  - Browser: the picker's own tests pass unchanged after the extraction; a row click and `open_project` on the same row spawn the same argv and inject the same command
+  - Link (dev app, scratch rows): items match the picker's rows in order, with `open`, `remote` and `note`; opening one gives `opened` and center stage; an already open one is brought to center stage with no new session
+  - Link: a stale id, a missing profile and an unreachable host → `failed` or refused with words, and no new tile
+  - CLI: `pnpm verify:auto` exits 0
+  **Alignment questions:**
+  - A phone open of a live SSH session reconnects without asking: still what you want?
+  - [ ] P2.1 Extract the open path from `ProjectPicker` with no behaviour change  <!-- status: NOT-STARTED -->
+  - [ ] P2.2 `open_project` on it, incl. reconnect instead of the Mac's question  <!-- status: NOT-STARTED -->
+  - [ ] P2.3 Truncation at 64 KiB for both lists  <!-- status: NOT-STARTED -->
+  - [ ] P2.4 Tests, mutation-proved  <!-- status: NOT-STARTED -->
+  - [ ] verify-auto  <!-- status: NOT-STARTED -->
+  - [ ] verify-self  <!-- status: NOT-STARTED -->
+  - [ ] verify-human  <!-- status: NOT-STARTED -->
+  - [ ] verify-codify  <!-- status: NOT-STARTED -->
+
+- [ ] Phase 3: existing folders and the trust question  <!-- status: NOT-STARTED; depends on Phase 2 -->
+  **Observable outcomes:**
+  - Link (dev app, untrusted scratch folder): `list_folders` lists it; `open_folder` → `opened` with `asks_trust: true`; `answer_trust {trust: true}` → ok and `idle`; `{trust: false}` closes the workspace
+  - Link: `answer_trust` with no question showing → `surface_absent`, and nothing is typed (CC's input unchanged)
+  - CLI: with the bypass warning due (fixture records), the loop never types and the request says so
+  - CLI: `pnpm verify:auto` exits 0
+  **Alignment questions:**
+  - (decision) "No" to trust closes that workspace: right?
+  - [ ] P3.1 Probe the bypass warning's keys in a throwaway config, then settle its wire shape and tell the companion  <!-- status: NOT-STARTED -->
+  - [ ] P3.2 `list_folders`, `open_folder`  <!-- status: NOT-STARTED -->
+  - [ ] P3.3 `answer_trust` and the bypass answer  <!-- status: NOT-STARTED -->
+  - [ ] P3.4 `asks_trust` for `open_project` on an untrusted row  <!-- status: NOT-STARTED -->
+  - [ ] P3.5 Tests, mutation-proved; arch; the note naming the build  <!-- status: NOT-STARTED -->
+  - [ ] verify-auto  <!-- status: NOT-STARTED -->
+  - [ ] verify-self  <!-- status: NOT-STARTED -->
+  - [ ] verify-human  <!-- status: NOT-STARTED -->
+  - [ ] verify-codify  <!-- status: NOT-STARTED -->
+
+## Current Node
+- **Path:** Feature > Phase 1 > P1.1
+- **Active scope:** P1.1
+- **Blocked:** none
+- **Unvisited:** Phase 2, Phase 3
+- **Open discoveries:** none
 
 ## Discoveries
 - [PROBE-2026-12-26] left ten trust records for removed `zz-trust-*` folders in the dev profile's `.claude.json`; harmless.
