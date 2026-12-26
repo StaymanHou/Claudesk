@@ -1,7 +1,7 @@
 ---
 stage: design-priors
 state: active
-updated: 2026-12-21
+updated: 2026-12-26
 ---
 
 # Design Priors — Claudesk
@@ -463,3 +463,20 @@ A basic-tier agent gets **good-enough** versions of what is in scope, not parity
 **Boundary with [[confirm-before-an-irreversible-loss]] (complementary):** a self-expiring action loses nothing when it ends (nothing was saved), so its end needs no confirmation.
 
 **Origin:** M21 WP5 verify-human (2026-12-21). The operator's Pixel 8a hotspot gets a new gateway MAC on every start, so a trusted hotspot showed up as a new, untrusted network each time and left a dead saved row behind. The operator asked for *"a way to just trust a network temporarily without having to forget it afterward"* → **Trust until I leave** (trusted for now, nothing stored, ended when the Mac leaves the network, the link turns off, or Claudesk restarts; **Keep** or a name saves it). Related: [[confirm-before-an-irreversible-loss]], [[paired-actions-need-paired-affordances]].
+
+
+## away-from-the-mac-means-the-phone-alone
+
+**Axis:** completeness of a remote flow (what may be left for the operator to do at the Mac)
+
+**Lean:** Every away-from-the-Mac flow works from the phone alone, the first time too: no setup at the Mac beforehand, and no failure whose fix is at the Mac when the phone could do it.
+
+**Decision rule:** for each step and each failure of a phone flow, ask **"what does the operator do now, with only the phone?"**
+- **"Go to the Mac"**, and the phone could do it → the flow is not finished: derive the setting instead of asking for it, or bring the question to the phone.
+- **"Go to the Mac"**, and the phone truly cannot → say so in plain words, at once; never a silent wait.
+
+**Why (operator-stated, 2026-12-26):** *"When I'm away, how can I do anything on the Mac?"* A phone flow with one step at the Mac fails exactly when it is needed.
+
+**Boundary with [[guard-the-trust-boundary-not-each-action]] (complementary):** that prior says a paired phone MAY do everything; this one says the flow must LET it. Neither licenses answering for the operator: a question that is theirs (trusting an existing folder, the Bypass Permissions warning) is asked on the phone, not skipped.
+
+**Origin:** `companion-projects` spec (2026-12-26). An early draft broke it twice, with a projects-folder setting on the Mac and trust settled at the Mac; both were replaced (places derived from the listed projects; `answer_trust` / `answer_bypass`). Approved as proposed by the operator the same day.
