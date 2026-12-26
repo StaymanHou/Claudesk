@@ -72,7 +72,7 @@ No third-party dependency. As-built authority: `workflow-system/product/arch/com
 - **Evidence:** 10 mutants, all killed (one first survived and its test was tightened); full gate again, both lanes EXIT 0 (4650 webview tests); live on the dev app through `companion-request` events: with the picker open, `show_prompt` → `deliver_text` → `send_prompt` kept focus in the picker and the prompt was sent; with none open, focus went Prompt → terminal; a tab click on Prompt still focuses it.
 
 ## Current Node
-- **Path:** Feature > finalize
+- **Path:** Feature > done
 - **Active scope:** none
 - **Blocked:** none
 - **Unvisited:** none beyond Phase 1

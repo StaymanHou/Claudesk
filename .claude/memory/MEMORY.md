@@ -175,4 +175,5 @@
 
 ## Workflow-system discipline
 
+- [Peer sessions share a name](peer-sessions-share-a-name-match-by-cwd.md) — `ListAgents` shows no folder; match by `cwd` in `~/.claude/sessions/<pid>.json` before SendMessage.
 - [SURFACED in Discoveries](feedback_surfaced_in_discoveries_not_worktree.md) — Tree leaves are work; SURFACED notices belong in Discoveries.
