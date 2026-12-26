@@ -39,7 +39,10 @@ import type { TerminalScrollResult, TurnNavView } from "../XtermPane";
 import type { SupervisorOrigin } from "../../../state/supervisor/turnOrigin";
 import type { Workspace as WorkspaceModel } from "../../../state/workspace";
 import type { WireLinkOverlay } from "../../../state/workspaceStatus";
-import type { OpenIntent } from "../../../state/predictAction";
+import type {
+  AutoResumeAction,
+  OpenIntent,
+} from "../../../state/predictAction";
 import { takeSpawnArgs, type SpawnIntentRef } from "../../../cc/spawnArgs";
 
 (
@@ -68,6 +71,7 @@ interface StubPaneProps {
   /** paydown-2026-11-27 WP8 — a refused or failed OSC 52 copy. */
   onCopyFailed?: (notice: string) => void;
   openIntent?: OpenIntent;
+  pendingAction?: AutoResumeAction;
   spawnIntentRef?: SpawnIntentRef;
 }
 
@@ -211,6 +215,8 @@ interface RightPanelStubProps {
   onDocsNotice?: (notice: DocsNotice) => void;
   /** paydown-2026-11-27 WP8 — the second terminal's refused or failed OSC 52 copy. */
   onCopyFailed?: (notice: string) => void;
+  /** App's registry of unsaved-doc counts, by workspace id. */
+  registerDirtyProbe?: (id: string, probe: (() => number) | null) => void;
 }
 
 function RightPanelHostStub(props: RightPanelStubProps) {

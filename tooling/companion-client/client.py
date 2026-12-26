@@ -18,6 +18,8 @@ WP4 commands (each sends ONE request, prints its `result` and exits 1 if it was 
   client.py focus_workspace <ws-id>
   client.py run_command <ws-id> clear|session_restore|show_docs|show_prompt|remote_session|product_vision|session_start
                                                   (remote_session also waits for its push)
+  client.py send '{"type":"list_projects","req_id":1}'   (projects: ids last one connection, so a
+                                                  whole open needs a script on `paired_lines`)
   client.py new_workspace
   client.py picker up|down|enter|cancel
   client.py deliver_text <ws-id> <text>          (text "-" reads stdin)

@@ -215,6 +215,28 @@ pub enum Request {
     },
     /// The places a new project may go (and the listed projects). Answered with one `projects`.
     ListProjects,
+    /// Open a listed project, as its picker row does. One `project_open` follows.
+    OpenProject {
+        project_id: String,
+    },
+    /// The folders in one of those places that are not listed projects. One `folders` follows.
+    ListFolders {
+        root_id: String,
+    },
+    /// Add one of those folders and open it. One `project_open` follows.
+    OpenFolder {
+        folder_id: String,
+    },
+    /// The operator's answer to a startup question a `project_open` said is up. Yes: one more
+    /// `project_open` follows. No: the workspace is closed.
+    AnswerTrust {
+        workspace_id: String,
+        trust: bool,
+    },
+    AnswerBypass {
+        workspace_id: String,
+        accept: bool,
+    },
     /// Make a folder in one of those places, add it and open it. One `project_open` follows.
     CreateFolder {
         root_id: String,
@@ -230,7 +252,14 @@ pub enum Request {
 impl Request {
     /// Whether an ok `result` promises a later `project_open` push.
     pub fn owes_project_open(&self) -> bool {
-        matches!(self, Request::CreateFolder { .. })
+        matches!(
+            self,
+            Request::CreateFolder { .. }
+                | Request::OpenProject { .. }
+                | Request::OpenFolder { .. }
+                | Request::AnswerTrust { trust: true, .. }
+                | Request::AnswerBypass { accept: true, .. }
+        )
     }
 
     /// The wire name, for log lines (a TYPE, never a field value).
@@ -243,6 +272,11 @@ impl Request {
             Request::Scroll { .. } => "scroll",
             Request::Keys { .. } => "keys",
             Request::ListProjects => "list_projects",
+            Request::OpenProject { .. } => "open_project",
+            Request::ListFolders { .. } => "list_folders",
+            Request::OpenFolder { .. } => "open_folder",
+            Request::AnswerTrust { .. } => "answer_trust",
+            Request::AnswerBypass { .. } => "answer_bypass",
             Request::CreateFolder { .. } => "create_folder",
             Request::Activate => "activate",
             Request::NewWorkspace => "new_workspace",
@@ -346,6 +380,48 @@ pub fn parse_line(line: &[u8]) -> InMsg {
             req_id,
             req: Request::ListProjects,
         },
+        "open_project" => match str_field("project_id") {
+            Some(project_id) => InMsg::Request {
+                req_id,
+                req: Request::OpenProject { project_id },
+            },
+            None => bad(req_id),
+        },
+        "list_folders" => match str_field("root_id") {
+            Some(root_id) => InMsg::Request {
+                req_id,
+                req: Request::ListFolders { root_id },
+            },
+            None => bad(req_id),
+        },
+        "open_folder" => match str_field("folder_id") {
+            Some(folder_id) => InMsg::Request {
+                req_id,
+                req: Request::OpenFolder { folder_id },
+            },
+            None => bad(req_id),
+        },
+        "answer_trust" | "answer_bypass" => {
+            let yes = |k: &str| obj.get(k).and_then(Value::as_bool);
+            let workspace = str_field("workspace_id");
+            let req = match (kind, workspace) {
+                ("answer_trust", Some(workspace_id)) => {
+                    yes("trust").map(|trust| Request::AnswerTrust {
+                        workspace_id,
+                        trust,
+                    })
+                }
+                (_, Some(workspace_id)) => yes("accept").map(|accept| Request::AnswerBypass {
+                    workspace_id,
+                    accept,
+                }),
+                (_, None) => None,
+            };
+            match req {
+                Some(req) => InMsg::Request { req_id, req },
+                None => bad(req_id),
+            }
+        }
         "create_folder" => {
             let (Some(root_id), Some(name)) = (str_field("root_id"), str_field("name")) else {
                 return bad(req_id);

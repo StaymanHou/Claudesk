@@ -684,6 +684,8 @@ fn ensure_brings_the_link_up_and_reports_home_and_control_path() {
         info.control_path,
         control_path(h._dir.path(), "me@mini-host")
     );
+    // `ensure` may return just before the event it was woken by is recorded.
+    h.wait_for("Up", 5, |e| e.iter().any(|e| e.state == LinkState::Up));
     assert_eq!(h.states()[..2], [LinkState::Connecting, LinkState::Up]);
     let argv = h.t.spawned.lock().unwrap()[0].clone();
     assert!(argv.contains(

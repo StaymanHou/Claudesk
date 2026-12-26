@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: Projects from the phone (`projects`)
 
 **Workflow:** feature
-**State:** build (Phase 2)
+**State:** ship (complete)
 **Created:** 2026-12-26
 **Entry:** spec (complex feature)
 
@@ -52,9 +52,9 @@ So the feature ends when Claude Code is working on the idea, not when a workspac
 
 **Startup questions are answered from the phone**
 - **AC-15** A folder the phone just CREATED is trusted by that act: it is empty and the operator named it. Claudesk answers Claude Code's "trust this folder?" with Yes itself, and `opened` comes once the session takes input. No extra tap.
-- **AC-16** An EXISTING folder that is not trusted yet: `project_open` is `{state: "opened", workspace_id, asks_trust: true}`, the phone asks "Trust this folder?", and `answer_trust {workspace_id, trust: true}` answers it. Its `result` is ok only once the session is seen to take input. `trust: false` closes that workspace, so nothing is left stuck.
+- **AC-16** An EXISTING folder that is not trusted yet: `project_open` is `{state: "opened", workspace_id, asks_trust: true}`, the phone asks "Trust this folder?", and `answer_trust {workspace_id, trust: true}` answers it. [Updated 2026-12-26: a yes gets `result`, then exactly one more `project_open`, like an open. It was "`result` ok only once it takes input": the bypass question can follow the trust one, and a start can outlast the 5 s a `result` may take.] `trust: false` closes that workspace, so nothing is left stuck; one with unsaved files stays open and says so.
 - **AC-17** The question counts as showing only when all hold: Claude Code's own trust record does not cover the folder, its process is alive, and it has written no status file. Otherwise `answer_trust` is `surface_absent` and nothing is typed. Never decided from terminal output.
-- **AC-18** The Bypass Permissions warning (once per account) is handled the same way when it is due: the phone asks, and the answer is typed there.
+- **AC-18** The Bypass Permissions warning (once per account) is handled the same way when it is due: `asks_bypass: true`, answered by `answer_bypass {workspace_id, accept}`.
 - **AC-19** If an answer closes the session instead (the question's default is "No, exit"), the workspace is opened once more; a second failure is `failed` with the reason.
 
 ## Out of Scope
@@ -135,7 +135,7 @@ So the feature ends when Claude Code is working on the idea, not when a workspac
   - [x] verify-codify
     Test scope: full — suite not long (runtimes.md: 53 s in two lanes)
 
-- [ ] Phase 2: open a listed project  <!-- status: NOT-STARTED; depends on Phase 1 -->
+- [x] Phase 2: open a listed project
   **Observable outcomes:**
   - Browser: the picker's own tests pass unchanged after the extraction; a row click and `open_project` on the same row spawn the same argv and inject the same command
   - Link (dev app, scratch rows): items match the picker's rows in order, with `open`, `remote` and `note`; opening one gives `opened` and center stage; an already open one is brought to center stage with no new session
@@ -143,16 +143,27 @@ So the feature ends when Claude Code is working on the idea, not when a workspac
   - CLI: `pnpm verify:auto` exits 0
   **Alignment questions:**
   - A phone open of a live SSH session reconnects without asking: still what you want?
-  - [ ] P2.1 Extract the open path from `ProjectPicker` with no behaviour change  <!-- status: NOT-STARTED -->
-  - [ ] P2.2 `open_project` on it, incl. reconnect instead of the Mac's question  <!-- status: NOT-STARTED -->
-  - [ ] P2.3 Truncation at 64 KiB for both lists  <!-- status: NOT-STARTED -->
-  - [ ] P2.4 Tests, mutation-proved  <!-- status: NOT-STARTED -->
-  - [ ] verify-auto  <!-- status: NOT-STARTED -->
-  - [ ] verify-self  <!-- status: NOT-STARTED -->
-  - [ ] verify-human  <!-- status: NOT-STARTED -->
-  - [ ] verify-codify  <!-- status: NOT-STARTED -->
+  - [x] P2.1 Extract the open path from `ProjectPicker` with no behaviour change
+  - [x] P2.2 `open_project` on it, incl. reconnect instead of the Mac's question
+  - [x] P2.3 Truncation at 64 KiB for both lists
+  - [x] P2.4 Tests, mutation-proved
+  - [x] verify-auto — evidence: `verify:auto` in lanes: webview EXIT 0, 4672 tests; Rust EXIT 0, 1950 tests; 23 mutants, all killed after two tests were added (the gate as it is now, the "Connecting…" toast)
+  - [x] verify-self (orchestrator-driven: the bridge is not in subagents. Dev app HIDDEN, stand-in phone over the trusted-Wi-Fi link; the dev data restored, shas match)
+    - [x] list — evidence: 12 items, the same rows, order and `continue` notes as the Mac's picker read straight after; 2 KB
+    - [x] open — evidence: `scratch-c` `opened` in 0.67 s and `restore-test` in 0.51 s, each spawned with `--continue`, both `idle`
+    - [x] already open — evidence: `scratch-c` again → `opened` 0.03 s, center stage back on it, no new session
+    - [x] refusals — evidence: missing profile and unresolvable host → `failed` in the picker's own words, no tile; a stale id → `surface_absent`; a project whose folder is gone is not sent and stays stored
+    - [x] picker (the extracted path) — evidence: real clicks: the missing-profile toast, the unreachable toast with Retry, `scratch-b` opened with `--continue` and the overlay closed
+    - [x] SSH, live (2026-12-26, Tailscale on) — evidence: a new session `opened` in 2.9 s; then with that session left running and Claudesk's record of it dropped, `opened` in 5.6 s attached to the SAME remote process, with no dialog and nothing ended
+    - align: SSH reconnect without asking — evidence: tests only (`remote_end_session` never called, opened through the reconnect door)
+  - [x] verify-human
+    - [x] P2.verify-human.1 a live SSH session is reconnected without asking (operator: good)
+    - [x] P2.verify-human.2 (decision) `hint` shows the folder from `~/`, or `host:/path` for SSH (operator: keep)
+    - [x] P2.verify-human.3 the SSH reconnect, live (operator turned Tailscale on; passed)
+  - [x] verify-codify (no new test needed: each approved behaviour has one, mutation-proved)
+    Test scope: full — suite not long (runtimes.md: 53 s in two lanes; this run 46 s)
 
-- [ ] Phase 3: existing folders and the trust question  <!-- status: NOT-STARTED; depends on Phase 2 -->
+- [x] Phase 3: existing folders and the trust question
   **Observable outcomes:**
   - Link (dev app, untrusted scratch folder): `list_folders` lists it; `open_folder` → `opened` with `asks_trust: true`; `answer_trust {trust: true}` → ok and `idle`; `{trust: false}` closes the workspace
   - Link: `answer_trust` with no question showing → `surface_absent`, and nothing is typed (CC's input unchanged)
@@ -160,21 +171,35 @@ So the feature ends when Claude Code is working on the idea, not when a workspac
   - CLI: `pnpm verify:auto` exits 0
   **Alignment questions:**
   - (decision) "No" to trust closes that workspace: right?
-  - [ ] P3.1 Probe the bypass warning's keys in a throwaway config, then settle its wire shape and tell the companion  <!-- status: NOT-STARTED -->
-  - [ ] P3.2 `list_folders`, `open_folder`  <!-- status: NOT-STARTED -->
-  - [ ] P3.3 `answer_trust` and the bypass answer  <!-- status: NOT-STARTED -->
-  - [ ] P3.4 `asks_trust` for `open_project` on an untrusted row  <!-- status: NOT-STARTED -->
-  - [ ] P3.5 Tests, mutation-proved; arch; the note naming the build  <!-- status: NOT-STARTED -->
-  - [ ] verify-auto  <!-- status: NOT-STARTED -->
-  - [ ] verify-self  <!-- status: NOT-STARTED -->
-  - [ ] verify-human  <!-- status: NOT-STARTED -->
-  - [ ] verify-codify  <!-- status: NOT-STARTED -->
+  - [x] P3.1 Probe the bypass warning's keys in a throwaway config, then settle its wire shape and tell the companion — `↓⏎` again: accepted ~30 ms after a write it takes, `⏎` alone exits; 11 runs, dummy key, throwaway config; always after trust
+  - [x] P3.2 `list_folders`, `open_folder`
+  - [x] P3.3 `answer_trust` and the bypass answer
+  - [x] P3.4 `asks_trust` for `open_project` on an untrusted row
+  - [x] P3.5 Tests, mutation-proved; arch; the note to the companion (sent 2026-12-26, copy in `workflow-system/outbox/`)
+  - [x] verify-auto — evidence: `verify:auto` in lanes EXIT 0: 4685 webview tests, 1955 Rust tests; 16 webview and 7 Rust mutants, all killed
+  - [x] verify-self (orchestrator-driven; dev app HIDDEN, stand-in phone, throwaway folders and a dummy-key profile; the dev data restored, shas match)
+    - [x] list and open — evidence: only the unlisted folders; an untrusted one → `opened` + `asks_trust` in 1.7 s; one under a trusted parent → plain `opened` in 0.4 s
+    - [x] yes — evidence: `opened` in 0.14 s, CC `idle`; asked again → `surface_absent`; no prompt was submitted in any session
+    - [x] no — evidence: the workspace closed; reopened from the project list it asks again; opening it once more while it asks repeats the question (a phone that reconnected)
+    - [x] the bypass warning — evidence: trust yes → `asks_bypass`, not accepted 2 s later; bypass yes → `opened` in 0.13 s, `skipDangerousModePermissionPrompt: true`
+  - [x] verify-human
+    - [x] P3.verify-human.1 the feature's main path, as a whole (operator: all good)
+    - [x] P3.verify-human.2 (decision) "No" to trust closes that workspace, and the project stays listed (operator: keep)
+    - [x] P3.verify-human.3 (decision) a yes gets one more `project_open`; send the note to the companion (operator: yes)
+  - [x] verify-codify (no new test needed: each approved behaviour has one, mutation-proved)
+    Test scope: full — last phase
+
+## Test Triage — remote_link::tests::ensure_brings_the_link_up_and_reports_home_and_control_path
+Classification: flaky test, failure unrelated to this feature (`remote_link` is untouched)
+Confidence: high
+Evidence: `h.states()[..2]` found one event: `ensure` can return just before the "Up" event is recorded; 5 later runs passed, 2 of them full
+Action: the test waits for "Up" with the harness's own `wait_for` before reading the events
 
 ## Current Node
-- **Path:** Feature > Phase 2 > P2.1
-- **Active scope:** P2.1
+- **Path:** Feature > review-quality
+- **Active scope:** review-quality
 - **Blocked:** none
-- **Unvisited:** Phase 3
+- **Unvisited:** none
 - **Open discoveries:** none
 
 ## Discoveries

@@ -35,7 +35,15 @@ import {
 } from "./companionTargets";
 
 import { LINK_STATE_EVENT, type LinkStateView } from "./linkState";
-import { createProject, forgetHandedOutIds, projectsMessage } from "./projects";
+import {
+  answerStartup,
+  createProject,
+  foldersMessage,
+  forgetHandedOutIds,
+  openFolder,
+  openListedProject,
+  projectsMessage,
+} from "./projects";
 
 export const REQUEST_EVENT = "companion-request";
 
@@ -65,6 +73,11 @@ export type LinkRequest =
       keys: KeyEntry[];
     }
   | { type: "list_projects" }
+  | { type: "open_project"; project_id: string }
+  | { type: "list_folders"; root_id: string }
+  | { type: "open_folder"; folder_id: string }
+  | { type: "answer_trust"; workspace_id: string; trust: boolean }
+  | { type: "answer_bypass"; workspace_id: string; accept: boolean }
   | { type: "create_folder"; root_id: string; name: string }
   | { type: "new_workspace" }
   | { type: "picker"; action: "up" | "down" | "enter" | "cancel" };
@@ -104,7 +117,7 @@ const PROMPT_NOT_FRONT =
 
 /**
  * Act on one request. Never throws: a throw from a handle answers `internal`. `push` is the token
- * for the outcome a `create_folder` owes later.
+ * for the outcome an open or a create owes later.
  */
 export async function answerRequest(
   req: LinkRequest,
@@ -114,6 +127,18 @@ export async function answerRequest(
     switch (req.type) {
       case "list_projects":
         return { ok: true, push: await projectsMessage() };
+      case "open_project":
+        if (push === undefined)
+          return refuse("internal", "Claudesk could not route that request.");
+        return fromRefusal(openListedProject(req.project_id, push));
+      case "list_folders": {
+        const r = await foldersMessage(req.root_id);
+        return "refused" in r ? fromRefusal(r.refused) : { ok: true, ...r };
+      }
+      case "open_folder":
+        if (push === undefined)
+          return refuse("internal", "Claudesk could not route that request.");
+        return fromRefusal(await openFolder(req.folder_id, push));
       case "create_folder":
         if (push === undefined)
           return refuse("internal", "Claudesk could not route that request.");
@@ -173,6 +198,14 @@ export async function answerRequest(
       case "run_command":
         if (req.command === "show_docs" || req.command === "show_prompt") break; // the right half's, below
         return fromRefusal(await ws.runCommand(req.command));
+      case "answer_trust":
+        return fromRefusal(
+          await answerStartup(req.workspace_id, "trust", req.trust, push),
+        );
+      case "answer_bypass":
+        return fromRefusal(
+          await answerStartup(req.workspace_id, "bypass", req.accept, push),
+        );
       case "keys":
         // Where the keys land is the half the phone NAMED, else the workspace's FOCUS RECORD;
         // never `document.activeElement` (one global focus; background workspaces are `inert`).

@@ -156,6 +156,8 @@ describe("restoreFocus", () => {
       centerStage: () => "ws-center",
       openProject: () => {},
       openWorkspaces: () => [],
+      rowGate: () => false,
+      closeWorkspace: () => true,
     });
     const background = document.createElement("div");
     background.setAttribute("inert", "");

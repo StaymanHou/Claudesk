@@ -41,6 +41,7 @@ real chronology.
   - 53s — 2026-12-26 (companion-panel-keys codify: two parallel lanes, webview 53s / Rust 40s warm, EXIT=0)
   - 144s — 2026-12-26 (companion-panel-keys: the script as one sequence, EXIT=0; run it as two parallel lanes, webview / Rust, to finish sooner)
   - 80s — 2026-12-24 (companion-remote-session review fixes: the single command, steps in sequence, warm cargo cache)
+  - 56s — 2026-12-26 (companion-projects phases 2-3: slowest of 5 runs, lanes in parallel, warm)
   - 74s — 2026-12-24 (paydown-2026-12-24 WP9: two lanes, slowest of three runs; another took 66 s)
   - 43s — 2026-12-24 (paydown-2026-12-24 WP8: two lanes, warm; from the step logs' timestamps, so it leaves out the first step)
   - 36s — 2026-12-24 (paydown-2026-12-24 WP7: slowest single run, two lanes)

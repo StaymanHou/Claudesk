@@ -86,28 +86,24 @@ describe("the profile line (F-b)", () => {
   });
 });
 
-describe("ProjectPicker — the open-time refusal is wired BEFORE the open (A.6)", () => {
-  it("handleOpenRecent refuses a missing-profile row before record_open / onOpen", () => {
-    // Ordering, not presence: `toContain` would pass with the refusal placed AFTER the open.
+describe("openRow — the open-time refusal is wired BEFORE the open (A.6)", () => {
+  it("planOpen refuses a missing-profile row, and only commitOpen records or opens", () => {
+    // Structure, not order: deciding and opening are two functions, and only one opens.
     const src = stripComments(
       readFileSync(
-        join(process.cwd(), "src", "components", "picker", "ProjectPicker.tsx"),
+        join(process.cwd(), "src", "components", "picker", "openRow.ts"),
         "utf8",
       ),
     );
-    const start = src.indexOf("async function handleOpenRecent(");
+    const start = src.indexOf("export async function planOpen(");
     expect(start).toBeGreaterThan(-1);
     const body = src.slice(
       start,
-      src.indexOf("async function handleOpenFolder(", start),
+      src.indexOf("export async function commitOpen(", start),
     );
-    const refusal = body.indexOf("missingProfileRefusal(");
-    const returnAfterRefusal = body.indexOf("return;", refusal);
-    expect(refusal).toBeGreaterThan(-1);
-    expect(returnAfterRefusal).toBeGreaterThan(refusal);
-    expect(returnAfterRefusal).toBeLessThan(
-      body.indexOf('invoke("record_open"'),
-    );
-    expect(returnAfterRefusal).toBeLessThan(body.indexOf("onOpen("));
+    expect(body).toContain("missingProfileRefusal(");
+    expect(body).not.toContain('"record_open"');
+    expect(body).not.toContain("onOpen(");
+    expect(src.slice(start + body.length)).toContain('"record_open"');
   });
 });

@@ -27,7 +27,7 @@ use super::log::event as log;
 use super::protocol::ErrorBody;
 use super::read_side::StatusSource;
 use super::remote_session::{RemoteSessions, StatusRead};
-use super::startup::{Look, Startup};
+use super::startup::{Look, Startup, Yes};
 use super::store::keystore::key_store_for;
 use super::tls::{fingerprint_hex, Fingerprint};
 use crate::cc_session::{
@@ -36,6 +36,7 @@ use crate::cc_session::{
 };
 use crate::cc_status_file::Activity;
 use crate::config_store::profiles::ConfigTarget;
+use crate::config_store::Project;
 use crate::status_broadcaster::commands::STATUS_EVENT;
 use crate::status_broadcaster::SharedRegistry;
 
@@ -334,40 +335,63 @@ pub async fn companion_remote_session(
     .await
 }
 
-/// A folder a new project may be made in, for the webview: it hands the phone an id for `path`
-/// and `shown` to display.
+/// What `list_projects` is made from, for the webview: it hands the phone ids for the paths, and
+/// each `shown` to display.
 #[derive(Serialize)]
-pub struct ProjectRoot {
+pub struct PhoneProjects {
+    /// The project list in its own order, without the local ones whose folder is gone.
+    listed: Vec<Listed>,
+    /// The folders a new project may be made in ([`super::projects::roots`]).
+    roots: Vec<ProjectRoot>,
+}
+
+#[derive(Serialize)]
+struct Listed {
+    project: Project,
+    shown: String,
+}
+
+#[derive(Serialize)]
+struct ProjectRoot {
     path: PathBuf,
     shown: String,
 }
 
-/// The folders a new project may be made in ([`super::projects::roots`]).
 #[tauri::command]
-pub async fn companion_project_roots(app: tauri::AppHandle) -> Result<Vec<ProjectRoot>, String> {
+pub async fn companion_projects(app: tauri::AppHandle) -> Result<PhoneProjects, String> {
     crate::blocking::on_blocking_worker("reading the project folders", move || {
         let home = app.path().home_dir().ok();
-        Ok(project_roots(&app)?
-            .into_iter()
-            .map(|path| ProjectRoot {
-                shown: super::projects::shown(home.as_deref(), &path),
-                path,
-            })
-            .collect())
+        let shown = |path: &Path| super::projects::shown(home.as_deref(), path);
+        let projects = project_list(&app)?;
+        Ok(PhoneProjects {
+            roots: super::projects::roots(&projects)
+                .into_iter()
+                .map(|path| ProjectRoot {
+                    shown: shown(&path),
+                    path,
+                })
+                .collect(),
+            listed: super::projects::present(projects)
+                .into_iter()
+                .map(|project| Listed {
+                    shown: shown(&project.path),
+                    project,
+                })
+                .collect(),
+        })
     })
     .await
 }
 
-fn project_roots(app: &tauri::AppHandle) -> Result<Vec<PathBuf>, String> {
+fn project_list(app: &tauri::AppHandle) -> Result<Vec<Project>, String> {
     // ⚠️ Fixed words: these errors reach the phone, and a store error may name a path.
-    let projects = crate::config_store::commands::resolve_data_dir(app)
+    crate::config_store::commands::resolve_data_dir(app)
         .ok()
         .and_then(|dir| crate::config_store::read_projects(&dir).ok())
-        .ok_or("Claudesk could not read its project list.")?;
-    Ok(super::projects::roots(&projects))
+        .ok_or_else(|| "Claudesk could not read its project list.".to_string())
 }
 
-/// Make `name` in `root` (one of [`companion_project_roots`], asked again here). `Err` is in words
+/// Make `name` in `root` (one of [`companion_projects`]' roots, asked again here). `Err` is in words
 /// for the phone and names no path.
 #[tauri::command]
 pub async fn companion_create_folder(
@@ -376,14 +400,28 @@ pub async fn companion_create_folder(
     name: String,
 ) -> Result<PathBuf, String> {
     crate::blocking::on_blocking_worker("making a project folder", move || {
-        super::projects::create_in(&project_roots(&app)?, &root, &name)
+        let roots = super::projects::roots(&project_list(&app)?);
+        super::projects::create_in(&roots, &root, &name)
+    })
+    .await
+}
+
+/// The folders directly in `root` (one of [`companion_projects`]' roots, asked again here) that are
+/// not listed projects. `Err` is in words for the phone and names no path.
+#[tauri::command]
+pub async fn companion_list_folders(
+    app: tauri::AppHandle,
+    root: PathBuf,
+) -> Result<Vec<PathBuf>, String> {
+    crate::blocking::on_blocking_worker("reading a project folder", move || {
+        super::projects::unlisted_folders(&project_list(&app)?, &root)
     })
     .await
 }
 
 /// Wait up to `within_ms` until the session a phone request just opened takes input, or say what
-/// it is stuck on ([`super::startup`]). `answer_trust` answers "trust this folder?" with Yes: ⚠️ only
-/// for a folder the request itself created, or on the phone's own answer.
+/// it is stuck on ([`super::startup`]). `yes` names the startup questions to answer Yes: ⚠️ only trust
+/// for a folder the request itself created, or what the phone itself answered.
 ///
 /// A session with no local status file (another agent, a remote one) is ready once it runs.
 #[tauri::command]
@@ -391,7 +429,7 @@ pub async fn companion_await_ready(
     app: tauri::AppHandle,
     session_id: String,
     project_path: PathBuf,
-    answer_trust: bool,
+    yes: Yes,
     within_ms: u64,
 ) -> Result<Startup, String> {
     crate::blocking::on_blocking_worker("waiting for the session to start", move || {
@@ -428,11 +466,11 @@ pub async fn companion_await_ready(
                 |_| {},
             );
             if let Err(e) = done {
-                log(&format!("answering the trust question failed: {e}"));
+                log(&format!("answering a startup question failed: {e}"));
             }
         };
         let within = Duration::from_millis(within_ms);
-        Ok(super::startup::wait(look, answer, answer_trust, within))
+        Ok(super::startup::wait(look, answer, yes, within))
     })
     .await
 }

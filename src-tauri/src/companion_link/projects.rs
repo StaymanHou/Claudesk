@@ -1,4 +1,4 @@
-//! Projects from the phone: WHERE a new one may go, and making its folder.
+//! Projects from the phone: the listed ones, WHERE a new one may go, and making its folder.
 //!
 //! ⚠️ Two rules:
 //! - **A path is only ever SHOWN to the phone** ([`shown`], operator 2026-12-26), never taken from
@@ -8,6 +8,9 @@
 
 use std::path::{Path, PathBuf};
 
+use serde_json::{Map, Value};
+
+use super::protocol::MAX_LINE_BYTES;
 use crate::config_store::Project;
 
 /// How many listed projects make their parent folder a place for new ones.
@@ -44,6 +47,41 @@ pub fn roots(projects: &[Project]) -> Vec<PathBuf> {
     counted.into_iter().map(|(dir, _)| dir).collect()
 }
 
+/// The listed projects the phone may see: a local one whose folder is gone is left out. ⚠️ Only
+/// left out: the picker REMOVES such a row, and says so on the Mac, where nobody is looking now.
+pub fn present(projects: Vec<Project>) -> Vec<Project> {
+    projects
+        .into_iter()
+        .filter(|p| p.is_remote() || p.path.exists())
+        .collect()
+}
+
+/// Cut `message`'s lists from the end until its line is within the protocol's limit, and say so in
+/// `truncated`. The longest list gives way first, so a short one beside it survives.
+pub fn fit_line(message: &mut Map<String, Value>) {
+    let mut over = line_bytes(message).saturating_sub(MAX_LINE_BYTES);
+    while over > 0 {
+        let Some(longest) = message
+            .values_mut()
+            .filter_map(Value::as_array_mut)
+            .max_by_key(|l| l.len())
+            .filter(|l| !l.is_empty())
+        else {
+            return;
+        };
+        while over > 0 {
+            let Some(cut) = longest.pop() else { break };
+            over = over.saturating_sub(cut.to_string().len() + 1); // its comma
+        }
+        message.insert("truncated".into(), true.into());
+        over = line_bytes(message).saturating_sub(MAX_LINE_BYTES);
+    }
+}
+
+fn line_bytes(message: &Map<String, Value>) -> usize {
+    serde_json::to_vec(message).map_or(0, |v| v.len())
+}
+
 /// `path` as the phone shows it: `~/…` under `home`, else in full.
 pub fn shown(home: Option<&Path>, path: &Path) -> String {
     match home.and_then(|h| path.strip_prefix(h).ok()) {
@@ -69,6 +107,38 @@ pub fn folder_name(raw: &str) -> Result<&str, &'static str> {
         return Err("A project name cannot contain / or :.");
     }
     Ok(name)
+}
+
+const NOT_A_PLACE: &str = "That place is not in the list any more. Refresh it.";
+
+/// The folders directly inside `root` (one of [`roots`]) that are not in `projects`, by name. No
+/// hidden ones and no symlinks: a link's target may be anywhere.
+pub fn unlisted_folders(projects: &[Project], root: &Path) -> Result<Vec<PathBuf>, String> {
+    if !roots(projects).iter().any(|r| r == root) {
+        return Err(NOT_A_PLACE.to_string());
+    }
+    let entries =
+        std::fs::read_dir(root).map_err(|_| "Claudesk could not read that folder.".to_string())?;
+    // By real path too: a project may be listed under another spelling of the same folder.
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let listed: std::collections::HashSet<PathBuf> = projects
+        .iter()
+        .filter(|p| !p.is_remote())
+        .map(|p| real(&p.path))
+        .collect();
+    let mut found: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .map(|e| e.path())
+        .filter(|p| !listed.contains(&real(p)))
+        .collect();
+    found.sort_by_cached_key(|p| {
+        p.file_name()
+            .map(|n| n.to_string_lossy().to_lowercase())
+            .unwrap_or_default()
+    });
+    Ok(found)
 }
 
 /// Make `name` directly inside `root`, which must be one of `allowed`. One `create_dir`, never
@@ -145,6 +215,92 @@ mod tests {
         .expect("remote row");
         assert!(row.is_remote(), "positive control");
         assert!(roots(&[row]).is_empty());
+    }
+
+    #[test]
+    fn a_project_whose_folder_is_gone_is_left_out_but_a_remote_one_never_is() {
+        let t = tempfile::tempdir().expect("tempdir");
+        dirs(t.path(), &["here"]);
+        let remote: Project = serde_json::from_value(serde_json::json!({
+            "project_path": crate::config_store::remote_key("u@host", "/tmp/a"),
+            "last_opened_at": 5, "remote": {"host": "u@host", "path": "/tmp/a"},
+        }))
+        .expect("remote row");
+        let here = project(&t.path().join("here"), 1);
+        let gone = project(&t.path().join("gone"), 9);
+        let kept = present(vec![gone, remote.clone(), here.clone()]);
+        assert_eq!(
+            kept.iter().map(|p| &p.path).collect::<Vec<_>>(),
+            vec![&remote.path, &here.path],
+            "in the order given"
+        );
+    }
+
+    #[test]
+    fn a_list_too_long_for_one_line_is_cut_from_its_end_and_says_so() {
+        let list = |n: usize| -> Map<String, Value> {
+            let items: Vec<Value> = (0..n)
+                .map(|i| serde_json::json!({"project_id": format!("p-{i}"), "name": "想".repeat(50)}))
+                .collect();
+            serde_json::json!({
+                "type": "projects", "items": items, "roots": [{"root_id": "r"}], "truncated": false
+            })
+            .as_object()
+            .expect("object")
+            .clone()
+        };
+        let mut short = list(10);
+        fit_line(&mut short);
+        assert_eq!(short, list(10), "nothing to cut");
+
+        let whole = list(1000);
+        assert!(line_bytes(&whole) > MAX_LINE_BYTES, "positive control");
+        let mut cut = whole.clone();
+        fit_line(&mut cut);
+        assert!(line_bytes(&cut) <= MAX_LINE_BYTES);
+        assert_eq!(cut["truncated"], true);
+        assert_eq!(cut["roots"], whole["roots"]);
+        let kept = cut["items"].as_array().expect("items");
+        let all = whole["items"].as_array().expect("items");
+        assert_eq!(kept[..], all[..kept.len()]);
+        assert!(
+            line_bytes(&cut) + 400 > MAX_LINE_BYTES,
+            "no more than needed"
+        );
+    }
+
+    #[test]
+    fn the_folders_to_open_are_the_direct_unlisted_plain_ones_by_name() {
+        let t = tempfile::tempdir().expect("tempdir");
+        let b = t.path();
+        dirs(
+            b,
+            &[
+                "p/listed",
+                "p/two",
+                "p/beta/nested",
+                "p/Alpha",
+                "p/.hidden",
+                "other/x",
+            ],
+        );
+        std::fs::write(b.join("p/file"), "").expect("file");
+        std::os::unix::fs::symlink(b.join("other"), b.join("p/link")).expect("symlink");
+        std::os::unix::fs::symlink(b.join("p/two"), b.join("two-by-another-name"))
+            .expect("symlink");
+        let ps = vec![
+            project(&b.join("p/listed"), 1),
+            project(&b.join("p/gone"), 1), // the second project that makes `p` a place
+            project(&b.join("two-by-another-name"), 1),
+        ];
+        assert_eq!(
+            unlisted_folders(&ps, &b.join("p")),
+            Ok(vec![b.join("p/Alpha"), b.join("p/beta")])
+        );
+        assert!(
+            unlisted_folders(&ps, &b.join("other")).is_err(),
+            "not a place"
+        );
     }
 
     #[test]

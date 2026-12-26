@@ -240,7 +240,20 @@ describe("the component's structure (source guards — STRUCTURE only, never run
     ),
   );
 
+  // What a click does (extracted from the picker 2026-12-26; the paired phone opens through it too).
+  const openCode = strip(
+    readFileSync(
+      fileURLToPath(new URL("../openRow.ts", import.meta.url)),
+      "utf8",
+    ),
+  );
+
   it("the source is readable (non-vacuity guard)", () => {
+    expect(openCode.length).toBeGreaterThan(2000);
+    // The picker really opens through it, and nowhere else.
+    expect(code).toContain("planOpen(");
+    expect(code).toContain("commitOpen(");
+    expect(code).not.toContain('invoke("record_open"');
     expect(code.length).toBeGreaterThan(2000);
     expect(rowCode.length).toBeGreaterThan(2000);
     expect(rowCode).toContain("PICKER_ROW_CELLS.map");
@@ -378,8 +391,8 @@ describe("the component's structure (source guards — STRUCTURE only, never run
     // WP1 Verdict (b)'s load-bearing rule. Asserted as a CALL shape (`rowAffordances(`)
     // rather than a bare identifier, because a bare identifier is satisfied by the
     // module's own import line or a comment mentioning it.
-    expect(code).toContain("rowAffordances(");
-    expect(code).toContain("actionForIntent(");
+    expect(openCode).toContain("rowAffordances(");
+    expect(openCode).toContain("actionForIntent(");
   });
 
   it("onOpen forwards the LIVE intent, not a hardcoded door (P4.6)", () => {
@@ -391,12 +404,13 @@ describe("the component's structure (source guards — STRUCTURE only, never run
     // shape M12 keeps paying for.
     //
     // So: the third argument must be the `intent` VARIABLE. A literal fails.
-    expect(code).toMatch(
-      /onOpen\(\s*projectPath,\s*actionForIntent\(action,\s*intent\),\s*intent,\s*rowAgent,?\s*\)/,
+    expect(openCode).toMatch(
+      /action:\s*actionForIntent\(action,\s*intent\),\s*intent,\s*agent,/,
     );
-    expect(code).not.toMatch(
-      /onOpen\(\s*projectPath,\s*actionForIntent\([^)]*\),\s*"(fire|no-fire)"/,
+    expect(openCode).toMatch(
+      /onOpen\(projectPath,\s*step\.action,\s*step\.intent,\s*step\.agent\)/,
     );
+    expect(openCode).not.toMatch(/intent:\s*"(fire|no-fire)"/);
   });
 
   it("the gate is read through the HOOK, never via an ad-hoc invoke or the raw getter", () => {
@@ -426,9 +440,9 @@ describe("the component's structure (source guards — STRUCTURE only, never run
     // The component's only legitimate gate use is passing the hook's value INTO
     // `rowAffordances`. So: the hook appears, `rowAffordances(` appears, and no expression
     // pairing the gate value with an arm/kind discriminator appears here.
-    // Both files call `rowAffordances(`: the picker on the click path, the row to render.
+    // Both files call `rowAffordances(`: the open path on a click, the row to render.
     for (const [name, text] of [
-      ["ProjectPicker", code],
+      ["openRow", openCode],
       ["PickerRow", rowCode],
     ] as const) {
       const squeezed = text.replace(/\s+/g, "");

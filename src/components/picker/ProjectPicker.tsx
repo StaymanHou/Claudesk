@@ -26,7 +26,6 @@ import { ProjectModelHints } from "./ProjectModelCell";
 import {
   listProfiles,
   PROFILES_CHANGED_EVENT,
-  missingProfileRefusal,
   type Profile,
 } from "../../state/profiles";
 import {
@@ -41,24 +40,23 @@ import {
   PROJECT_DRIVE_MODE_EVENT,
   type ProjectDriveModeChanged,
 } from "../../cc/driveModeIpc";
-import {
-  actionForIntent,
-  rowAffordances,
-  type OpenIntent,
-} from "./announceRow";
+import { type OpenIntent } from "./announceRow";
 import { useWorkflowFeaturesEnabled } from "../../state/useWorkflowFeaturesEnabled";
 import { isWorkflowApplicable } from "../../state/workflowApplicable";
-import {
-  readAgent,
-  type Agent,
-  type AgentAvailability,
-} from "../../state/agentCaps";
+import { readAgent, type AgentAvailability } from "../../state/agentCaps";
 import { getAgentAvailability } from "../../state/agentIpc";
 import { useHostSubstrates } from "../../state/useHostSubstrate";
-import { hostFromOpenCheck, hostSubstrateFor } from "../../state/hostSubstrate";
-import type { AnnounceMap, AutoResumeAction } from "../../state/predictAction";
+import { hostSubstrateFor } from "../../state/hostSubstrate";
+import type { AnnounceMap } from "../../state/predictAction";
 import { NO_TEXT_ASSIST } from "../noTextAssist";
 import { PickerRow } from "./PickerRow";
+import {
+  commitOpen,
+  isRowApplicable,
+  planOpen,
+  type OpenHandler,
+  type OpenStep,
+} from "./openRow";
 import { AddRemoteForm } from "./AddRemoteForm";
 import { addProject, type InitialSettings } from "./addProjectIpc";
 import { NewProjectSheet } from "./NewProjectSheet";
@@ -66,12 +64,9 @@ import { sheetFolderName, type SheetContext } from "./newProjectSheetLines";
 import {
   pathLineFor,
   remoteAskSpec,
-  remoteOpenPlan,
   remoteSearchText,
   type RemoteAskChoice,
   type RemoteAskKind,
-  type RemoteOpenCheck,
-  type RemoteStartSignals,
 } from "./remoteRow";
 import { ConfirmModal } from "../workspace/editor/ConfirmModal";
 import { orderPickerRows } from "./pickerOrder";
@@ -169,16 +164,7 @@ interface ProjectPickerProps {
    * door with no signal", and the backend must suppress the argv arm for the first but not the
    * second. Passing only `action` is what let the `⏵` door resume anyway.
    */
-  onOpen: (
-    projectPath: string,
-    action: AutoResumeAction,
-    intent: OpenIntent,
-    /**
-     * M19 WP4 — the row's agent, carried onto the new workspace (`Workspace.agent`), by the read
-     * rule (`readAgent`: an unknown stored value is Claude Code).
-     */
-    agent: Agent,
-  ) => void;
+  onOpen: OpenHandler;
   // M9 WP6a — the time-analytics dashboard is a GLOBAL (all-projects) surface, so it
   // must be reachable from the picker scene at launch, not only after a workspace opens
   // (SURFACE-2026-07-08-M9-WP6A-DASHBOARD-FROM-PICKER). When provided, the picker shows an
@@ -269,6 +255,8 @@ export function ProjectPicker({
     intent: OpenIntent;
     kind: RemoteAskKind;
     message: string;
+    /** What Reconnect opens. */
+    reconnect: OpenStep;
   } | null>(null);
   // F-b — the listed profiles, read ONCE for the whole picker (never per row) and re-read on
   // `profiles-changed` (adopt / remove in Settings), so a removed profile's rows turn "missing"
@@ -383,14 +371,10 @@ export function ProjectPicker({
     };
   }, [readAnnouncements]);
 
-  /** M17 WP5 — attach to a live remote session (the reconnect door): stamp recency, open. */
-  async function openReconnect(projectPath: string, agent: Agent) {
-    try {
-      await invoke("record_open", { path: projectPath });
-      onOpen(projectPath, null, "reconnect", agent);
-    } catch (e) {
-      setToast({ kind: "error", message: mapIpcError("open project", e) });
-    }
+  /** Record and open; a failure becomes the error toast. */
+  async function commit(projectPath: string, step: OpenStep) {
+    const failed = await commitOpen(projectPath, step, onOpen);
+    if (failed !== null) setToast({ kind: "error", message: failed });
   }
 
   /**
@@ -404,12 +388,7 @@ export function ProjectPicker({
     setPendingAsk(null);
     if (ask === null || choice === "cancel") return;
     if (choice === "reconnect") {
-      await openReconnect(
-        ask.projectPath,
-        readAgent(
-          recents.find((r) => r.project_path === ask.projectPath)?.agent,
-        ),
-      );
+      await commit(ask.projectPath, ask.reconnect);
       return;
     }
     setToast({ kind: "info", message: "Ending the remote session…" });
@@ -426,139 +405,59 @@ export function ProjectPicker({
   }
 
   /**
-   * Open a project via one of the two doors.
+   * Open a project via one of the two doors: the row click (`"fire"`) and the ⊘ (`"no-fire"`).
    *
-   * ⚠️ **BOTH row doors funnel through here** — the row click (`"fire"`) and the ⊘
-   * (`"no-fire"`). The one other open path is the remote dialogs' Reconnect
-   * ([`openReconnect`]), which attaches to a session that is already running, so it has no
-   * action to re-derive; it keeps its own recency stamp and error toast. That is deliberate: a second open path would be a second place for the
-   * recency stamp, the error handling, and the re-derivation to drift, and only one of them
-   * would get fixed when a bug appeared. `intent` is the ONLY difference between them.
-   *
-   * ⚠️ The action is **re-derived here, at click time**, from the current announce map —
-   * never read back from the rendered label. WP1 Verdict (b): *the announcement is a
-   * prediction, never the input to the action.* `.session.md` can vanish while the picker
-   * is open, so the label can be stale; re-deriving makes that harmless (a label that
-   * promised something and nothing fires) instead of wrong (firing a restore whose pointer
-   * is gone).
+   * ⚠️ BOTH funnel through here, and what an open DOES is decided in `openRow.ts`, which the
+   * paired phone shares. This function only shows the outcome: the toasts and the R-4 dialog.
    */
   async function handleOpenRecent(
     projectPath: string,
     intent: OpenIntent = "fire",
   ) {
-    // Re-derive, do not read the label. `rowAffordances` is the same function the row
-    // rendered with, called fresh — so a signal that changed since render is reflected.
     const row = recents.find((r) => r.project_path === projectPath);
-    // M17 WP3 — a REMOTE row is checked HERE, in the funnel both doors share, and BEFORE
-    // `record_open`: the row is re-validated, its host link brought up, and its folder confirmed
-    // to still exist. A failure opens nothing (no empty workspace, no recency stamp) and says why;
-    // a missing folder also offers Remove, never removing by itself.
-    // M17 WP5 (R-2): the open check found the session still running and left so by Claudesk.
-    let reconnect = false;
-    // M17 WP5 Phase 2 (AC-3.3): a remote START derives its action from the check's signals (read
-    // over the link at click time), never from the picker's map, whose remote entry is a label
-    // from the LOCAL record and cannot know the remote `.session.md`.
-    let announce: AnnounceMap = announceMap;
-    // M18 WP4 — a remote START's funnel host input is the substrate its check just observed.
-    let remoteStart: RemoteStartSignals | null = null;
-    if (row?.remote != null) {
+    if (row?.remote != null)
       setToast({ kind: "info", message: `Connecting to ${row.remote.host}…` });
-      let check: RemoteOpenCheck;
-      try {
-        check = await invoke<RemoteOpenCheck>("remote_open_check", {
-          projectPath,
-        });
-      } catch (e) {
-        setToast({
-          kind: "error",
-          message: mapIpcError("open remote project", e),
-        });
-        return;
-      }
-      const plan = remoteOpenPlan(projectPath, check);
-      if (plan.open === null) {
-        setToast({
-          kind: "error",
-          message: plan.message,
-          action: plan.offerRemove
-            ? {
-                label: "Remove",
-                run: () => {
-                  setToast(null);
-                  void handleRemove(projectPath);
-                },
-              }
-            : plan.offerRetry
-              ? {
-                  // M17 WP5 (AC-5.4) — an unreachable host is never a fallback: Retry re-runs
-                  // the same check through the same funnel and door.
-                  label: "Retry",
-                  run: () => {
-                    setToast(null);
-                    void handleOpenRecent(projectPath, intent);
-                  },
-                }
-              : undefined,
-        });
-        return;
-      }
-      setToast(null);
-      // M17 WP5 (R-4) — a live session Claudesk did not leave running: ask, open nothing yet.
-      if (plan.open === "ask") {
-        setPendingAsk({
-          projectPath,
-          intent,
-          kind: plan.kind,
-          message: plan.message,
-        });
-        return;
-      }
-      if (plan.open === "reconnect") reconnect = true;
-      else announce = plan.announce;
-      if (check.kind === "start") remoteStart = check;
-    }
-    // F-b A.6 — a row naming an unlisted profile opens NOTHING. The backend would refuse the
-    // spawn anyway; refusing here means no empty workspace is minted for it.
-    const refusal = missingProfileRefusal(row?.profile, profiles);
-    if (refusal !== null) {
-      setToast({ kind: "error", message: refusal });
+    const plan = await planOpen(projectPath, row, intent, {
+      announce: announceMap,
+      profiles,
+      rowGate: (r, start) => isRowApplicable(gateOn, r, hostMap, start),
+    });
+    if (plan.kind === "refused") {
+      const again = {
+        // Only offered: an unreachable host must never look like a deleted project.
+        remove: { label: "Remove", run: () => void handleRemove(projectPath) },
+        // M17 WP5 (AC-5.4) — the same check, through the same funnel and door.
+        retry: {
+          label: "Retry",
+          run: () => void handleOpenRecent(projectPath, intent),
+        },
+      };
+      const offered = plan.offer === null ? undefined : again[plan.offer];
+      setToast({
+        kind: "error",
+        message: plan.message,
+        action: offered && {
+          label: offered.label,
+          run: () => {
+            setToast(null);
+            offered.run();
+          },
+        },
+      });
       return;
     }
-    // M19 WP4 — the row's agent rides onto the new workspace (`Workspace.agent`). An unknown
-    // stored value reads as Claude Code (operator ruling, Phase 2 verify-human).
-    const rowAgent = readAgent(row?.agent);
-    // M17 WP5 (R-2): ATTACH to the live session, firing nothing. The row's announced action is
-    // not consulted: it predicted from the local record, and the check has decided.
-    if (reconnect) {
-      await openReconnect(projectPath, rowAgent);
+    if (row?.remote != null) setToast(null);
+    if (plan.kind === "ask") {
+      setPendingAsk({
+        projectPath,
+        intent,
+        kind: plan.ask,
+        message: plan.message,
+        reconnect: plan.reconnect,
+      });
       return;
     }
-    const { action } = rowAffordances(
-      projectPath,
-      announce,
-      isWorkflowApplicable(
-        gateOn,
-        row?.profile ?? null,
-        remoteStart !== null
-          ? hostFromOpenCheck(remoteStart)
-          : hostSubstrateFor(projectPath, hostMap),
-        rowAgent,
-      ),
-    );
-    // Stamp recency before handing off so the next list_projects reflects it. A
-    // rejection surfaces as an error toast (P4.2) — never dropped as an unhandled
-    // promise rejection. We do NOT proceed to onOpen if recording failed, since the
-    // store is in an unknown state. BOTH doors record the open; only the firing differs.
-    try {
-      await invoke("record_open", { path: projectPath });
-      // ⚠️ P4.6 — `intent` is passed ALONGSIDE the action, not folded into it.
-      // `actionForIntent` correctly nulls the action on the no-fire door, but `null` is
-      // ambiguous downstream (it also means "row door, no signal"), and the backend needs the
-      // unambiguous door to gate the argv arm. Folding them was the shipped defect.
-      onOpen(projectPath, actionForIntent(action, intent), intent, rowAgent);
-    } catch (e) {
-      setToast({ kind: "error", message: mapIpcError("open project", e) });
-    }
+    await commit(projectPath, plan);
   }
 
   async function handleOpenFolder() {

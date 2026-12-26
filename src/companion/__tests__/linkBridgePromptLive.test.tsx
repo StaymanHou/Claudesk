@@ -171,6 +171,8 @@ async function mount({
     centerStage: () => (center ? ID : null),
     openProject: () => {},
     openWorkspaces: () => [],
+    rowGate: () => false,
+    closeWorkspace: () => true,
   });
   host = document.createElement("div");
   document.body.appendChild(host);

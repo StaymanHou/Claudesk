@@ -131,13 +131,17 @@ const ASYNC_COMMANDS: &[(&str, &str)] = &[
          holding that session's gate across both; the work runs on `on_blocking_worker`",
     ),
     (
-        "companion_project_roots",
-        "reads the project list and asks the disk about each parent folder, which macOS may hold up \
+        "companion_projects",
+        "reads the project list and asks the disk about each project's folder and its parent, which macOS may hold up \
          behind a permission prompt; the work runs on `on_blocking_worker`",
     ),
     (
         "companion_create_folder",
         "the same read, then one `create_dir`; the work runs on `on_blocking_worker`",
+    ),
+    (
+        "companion_list_folders",
+        "the same read, then one folder listing; the work runs on `on_blocking_worker`",
     ),
     (
         "companion_await_ready",

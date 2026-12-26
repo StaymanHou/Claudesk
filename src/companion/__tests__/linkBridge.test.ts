@@ -99,6 +99,8 @@ describe("answerRequest", () => {
       centerStage: () => null,
       openProject: () => {},
       openWorkspaces: () => [],
+      rowGate: () => false,
+      closeWorkspace: () => true,
     });
     expect(
       await answerRequest({ type: "focus_workspace", workspace_id: "ws-1" }),

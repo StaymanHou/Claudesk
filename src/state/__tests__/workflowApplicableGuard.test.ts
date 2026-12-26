@@ -83,6 +83,8 @@ function checkCall(flat: string, i: number): string | null {
   // through the same profile + host inputs; it is never a workflow surface itself).
   if (before.endsWith("isWorkflowApplicable(")) return null;
   if (before.endsWith("isWorkflowHostBlocked(")) return null;
+  // `openRow.ts`'s wrapper: the funnel for a listed row, shared by the picker and the phone.
+  if (before.endsWith("isRowApplicable(")) return null;
   const m = /const([A-Za-z_$][\w$]*)(?::[A-Za-z_$][\w$<>.]*)?=$/.exec(before);
   if (!m)
     return `…${flat.slice(Math.max(0, i - 40), i + CALL.length)} (not wrapped, not bound)`;
@@ -112,6 +114,7 @@ function checkCall(flat: string, i: number): string | null {
     (j) =>
       !flat.slice(0, j).endsWith("isWorkflowApplicable(") &&
       !flat.slice(0, j).endsWith("isWorkflowHostBlocked(") &&
+      !flat.slice(0, j).endsWith("isRowApplicable(") &&
       !memoDeps.some(([a, b]) => j > a && j < b),
   );
   return bare.length === 0

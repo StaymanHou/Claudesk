@@ -374,6 +374,7 @@ impl LinkHooks for CtrlHooks {
             // written before the session loop looks at the outbound queue.
             if let Some(mut body) = follow_up {
                 body.insert("req_id".into(), phone_req_id.clone());
+                super::projects::fit_line(&mut body);
                 let server = server.clone();
                 tokio::spawn(async move { server.push(OutMsg::Raw(body)) });
             }
@@ -2015,6 +2016,107 @@ mod tests {
             }),
         );
         assert!(!rt.r.ctrl.deliver_push(token, opened()), "only once");
+    }
+
+    #[tokio::test]
+    async fn opening_a_listed_project_owes_the_same_push_and_needs_an_id() {
+        let mut rt = routed(fast());
+        let mut c = pair(&rt.r, &phone()).await;
+        send(&mut c, r#"{"type":"open_project","req_id":1}"#).await;
+        assert_eq!(next_raw(&mut c).await["error"]["code"], "bad_request");
+        send(
+            &mut c,
+            r#"{"type":"open_project","req_id":"o-1","project_id":"project-1-0"}"#,
+        )
+        .await;
+        let asked = next_asked(&mut rt).await;
+        assert_eq!(
+            serde_json::to_value(&asked.request).expect("json"),
+            serde_json::json!({"type":"open_project","project_id":"project-1-0"}),
+        );
+        let failed = body(serde_json::json!({"state":"failed","message":"no"}));
+        assert!(rt.r.ctrl.reply(asked.req_id, web_ok()));
+        assert!(rt.r.ctrl.deliver_push(asked.push.expect("a token"), failed));
+        assert_eq!(next_raw(&mut c).await["type"], "result");
+        assert_eq!(
+            next_raw(&mut c).await,
+            serde_json::json!({
+                "type":"project_open","req_id":"o-1","state":"failed","message":"no"
+            }),
+        );
+    }
+
+    #[tokio::test]
+    async fn only_a_yes_owes_a_push_and_an_answer_must_be_a_plain_yes_or_no() {
+        let mut rt = routed(fast());
+        let mut c = pair(&rt.r, &phone()).await;
+        for (line, owes) in [
+            (r#"{"type":"open_folder","req_id":1,"folder_id":"f"}"#, true),
+            (r#"{"type":"list_folders","req_id":1,"root_id":"r"}"#, false),
+            (
+                r#"{"type":"answer_trust","req_id":1,"workspace_id":"w","trust":true}"#,
+                true,
+            ),
+            (
+                r#"{"type":"answer_trust","req_id":1,"workspace_id":"w","trust":false}"#,
+                false,
+            ),
+            (
+                r#"{"type":"answer_bypass","req_id":1,"workspace_id":"w","accept":true}"#,
+                true,
+            ),
+            (
+                r#"{"type":"answer_bypass","req_id":1,"workspace_id":"w","accept":false}"#,
+                false,
+            ),
+        ] {
+            send(&mut c, line).await;
+            let asked = next_asked(&mut rt).await;
+            assert_eq!(asked.push.is_some(), owes, "{line}");
+            let mut sent = serde_json::to_value(&asked.request).expect("json");
+            sent["req_id"] = 1.into();
+            assert_eq!(sent, serde_json::from_str::<Value>(line).expect("json"));
+            rt.r.ctrl.reply(asked.req_id, web_ok());
+            assert_eq!(next_raw(&mut c).await["type"], "result");
+            if let Some(token) = asked.push {
+                let done = body(serde_json::json!({"state":"failed","message":"x"}));
+                assert!(rt.r.ctrl.deliver_push(token, done));
+                assert_eq!(next_raw(&mut c).await["type"], "project_open");
+            }
+        }
+        for line in [
+            r#"{"type":"answer_trust","req_id":1,"workspace_id":"w"}"#,
+            r#"{"type":"answer_trust","req_id":1,"workspace_id":"w","trust":"yes"}"#,
+            r#"{"type":"answer_bypass","req_id":1,"workspace_id":"w","trust":true}"#,
+            r#"{"type":"answer_trust","req_id":1,"trust":true}"#,
+            r#"{"type":"list_folders","req_id":1}"#,
+            r#"{"type":"open_folder","req_id":1,"root_id":"r"}"#,
+        ] {
+            send(&mut c, line).await;
+            assert_eq!(
+                next_raw(&mut c).await["error"]["code"],
+                "bad_request",
+                "{line}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_list_longer_than_a_line_is_cut_before_it_is_sent() {
+        let mut rt = routed(fast());
+        let mut c = pair(&rt.r, &phone()).await;
+        send(&mut c, r#"{"type":"list_projects","req_id":"l-1"}"#).await;
+        let asked = next_asked(&mut rt).await;
+        let items = vec![serde_json::json!({"name": "x".repeat(100)}); 1000];
+        let reply = serde_json::json!({
+            "ok":true,"push":{"type":"projects","items":items,"roots":[],"truncated":false}
+        });
+        rt.r.ctrl
+            .reply(asked.req_id, serde_json::from_value(reply).expect("reply"));
+        assert_eq!(next_raw(&mut c).await["type"], "result");
+        let list = next_raw(&mut c).await;
+        assert_eq!(list["truncated"], true);
+        assert!(list.to_string().len() <= super::super::protocol::MAX_LINE_BYTES);
     }
 
     #[tokio::test]

@@ -1,20 +1,28 @@
-// The phone's projects (arch/companion-link.md §F → "Projects"): the places a new one may go, and
-// making one there.
+// The phone's projects (arch/companion-link.md §F → "Projects"): the listed ones and opening one,
+// the places a new one may go, making one there or opening a folder that is there already, and
+// answering what Claude Code asks as it starts.
 //
 // ⚠️ Rules this file keeps:
 // - **The phone names things by id, never by path.** Ids come from `Handed`, good until the next
-//   list or until it disconnects (`forgetHandedOutIds`). A place's path is sent for SHOWING only
+//   list or until it disconnects (`forgetHandedOutIds`). A path is sent for SHOWING only
 //   (`~/Work/Tmp`; operator, 2026-12-26: two places can share a name).
 // - **Every step works with nobody at the Mac** (operator, 2026-12-26). A failure is told in words
 //   the phone can show, and never waits on something only the Mac can show.
-// - **An accepted create owes exactly one outcome** (`companion_push`). Rust fails it by itself at
+// - **An accepted open or create owes exactly one outcome** (`companion_push`). Rust fails it by itself at
 //   30 s, so this file gives up earlier (`OPEN_WITHIN_MS`) and starts nothing after that.
 // - No name or path in a log line.
 
 import { invoke } from "@tauri-apps/api/core";
 import { addProject } from "../components/picker/addProjectIpc";
+import { rowAffordances } from "../components/picker/announceRow";
+import { commitOpen, planOpen } from "../components/picker/openRow";
+import { orderPickerRows } from "../components/picker/pickerOrder";
+import type { RecentProject } from "../components/picker/ProjectPicker";
 import { readAgent } from "../state/agentCaps";
+import type { AnnounceMap } from "../state/predictAction";
+import { listProfiles } from "../state/profiles";
 import { canonicalizeProjectPath, deriveDisplayName } from "../state/workspace";
+import { shortHost } from "../state/workspaceSurfaces";
 import {
   appTargets,
   workspaceTargetsFor,
@@ -22,7 +30,7 @@ import {
   type Refusal,
 } from "./companionTargets";
 
-/** Everything from accepting a create to a ready session. Under Rust's 30 s (`push_within`). */
+/** Everything from accepting a request to a ready session. Under Rust's 30 s (`push_within`). */
 export const OPEN_WITHIN_MS = 27_000;
 const LOOK_EVERY_MS = 50;
 
@@ -55,33 +63,172 @@ class Handed {
 }
 
 const roots = new Handed("root");
+const projects = new Handed("project");
+const folders = new Handed("folder");
 
 /** The phone disconnected: what it was handed is void. */
 export function forgetHandedOutIds(): void {
   roots.forget();
+  projects.forget();
+  folders.forget();
+}
+
+/** Rust's `PhoneProjects`. */
+interface PhoneProjects {
+  listed: { project: RecentProject; shown: string }[];
+  roots: { path: string; shown: string }[];
+}
+
+const readProjects = () => invoke<PhoneProjects>("companion_projects");
+
+/** What the picker announces per row. A failed read costs the announcements, never the list. */
+async function readAnnouncements(): Promise<AnnounceMap> {
+  try {
+    return await invoke<AnnounceMap>("picker_announce_actions");
+  } catch (e) {
+    console.warn("companion link: picker_announce_actions failed", e);
+    return {};
+  }
 }
 
 /** The `projects` message. Rejects (with words for the phone) when the list cannot be read. */
 export async function projectsMessage(): Promise<Record<string, unknown>> {
-  const places = await invoke<{ path: string; shown: string }[]>(
-    "companion_project_roots",
+  const app = appTargets();
+  const [read, announce] = await Promise.all([
+    readProjects(),
+    readAnnouncements(),
+  ]);
+  const shown = new Map(
+    read.listed.map((l) => [l.project.project_path, l.shown]),
   );
+  // The picker's own order: not open first, the open ones last.
+  const { available, open } = orderPickerRows(
+    read.listed.map((l) => l.project),
+    app?.openWorkspaces().map((w) => w.path) ?? [],
+  );
+  const rows = [...available, ...open];
+  const ids = projects.replace(rows.map((r) => r.project_path));
   return {
     type: "projects",
-    items: [],
-    roots: roots.replace(places.map((p) => p.path)).map(({ id, path }, i) => ({
-      root_id: id,
-      name: deriveDisplayName(path),
-      path: places[i].shown,
-    })),
-    truncated: false,
+    items: rows.map((r, i) => {
+      const isOpen = i >= available.length;
+      // As on the row: an open project announces nothing, since opening it only switches to it.
+      const note = isOpen
+        ? null
+        : rowAffordances(
+            r.project_path,
+            announce,
+            app?.rowGate(r, null) ?? false,
+          ).announcement;
+      return {
+        project_id: ids[i].id,
+        name: r.display_name ?? deriveDisplayName(r.project_path),
+        hint:
+          r.remote != null
+            ? `${shortHost(r.remote.host)}:${r.remote.path}`
+            : shown.get(r.project_path),
+        open: isOpen,
+        remote: r.remote != null,
+        ...(note !== null && { note }),
+      };
+    }),
+    roots: roots
+      .replace(read.roots.map((p) => p.path))
+      .map(({ id, path }, i) => ({
+        root_id: id,
+        name: deriveDisplayName(path),
+        path: read.roots[i].shown,
+      })),
+    truncated: false, // Rust cuts the lists to the line limit (`fit_line`)
   };
 }
 
-const STALE_ROOT: Refusal = {
+const STARTING: Refusal = {
+  code: "internal",
+  message: "Claudesk is still starting up.",
+};
+const STALE: Refusal = {
   code: "surface_absent",
   message: "That list is out of date. Refresh it and try again.",
 };
+
+/**
+ * `opened` alone = the session takes input. With `asks_*` it waits on a question only the operator
+ * can answer (`answerStartup`).
+ */
+type Outcome =
+  | {
+      state: "opened";
+      workspace_id: string;
+      asks_trust?: true;
+      asks_bypass?: true;
+    }
+  | { state: "failed"; message: string };
+
+function failed(why: string): Outcome {
+  return { state: "failed", message: why };
+}
+
+/** Send the ONE outcome an accepted request owes. */
+function owe(token: number, work: Promise<Outcome>): void {
+  void work
+    .catch((e) => {
+      console.warn("companion link: opening a project failed", e);
+      return failed("Claudesk hit an error opening it.");
+    })
+    .then((body) => invoke("companion_push", { token, body }))
+    .catch((e) => console.warn("companion link: companion_push failed", e));
+}
+
+/** Open a listed project. `null` = accepted: the outcome follows with `token`. */
+export function openListedProject(id: string, token: number): Refusal | null {
+  const app = appTargets();
+  if (!app) return STARTING;
+  const path = projects.path(id);
+  if (path === undefined) return STALE;
+  owe(token, openListed(app, path, Date.now() + OPEN_WITHIN_MS));
+  return null;
+}
+
+/**
+ * What a click on its picker row does, auto-resume included, through the same `openRow.ts`. One
+ * already open only comes to center stage. Where the Mac would ask about a live SSH session, this
+ * reconnects: that loses nothing, and nobody is at the Mac to answer.
+ */
+async function openListed(
+  app: AppTargets,
+  path: string,
+  until: number,
+): Promise<Outcome> {
+  const already = workspaceOn(app, path);
+  if (already) {
+    app.promote(already.id);
+    return whenReady(app, path, until);
+  }
+  // Read again, not kept from the list: the phone may have shown it for an hour.
+  const [read, announce, profiles] = await Promise.all([
+    readProjects(),
+    readAnnouncements(),
+    listProfiles(),
+  ]);
+  const row = read.listed.find((l) => l.project.project_path === path)?.project;
+  if (!row)
+    return failed(
+      "That project is no longer in Claudesk's list, or its folder is gone.",
+    );
+  const plan = await planOpen(path, row, "fire", {
+    announce,
+    profiles,
+    rowGate: app.rowGate,
+  });
+  if (plan.kind === "refused") return failed(plan.message);
+  // An SSH check can outlast the phone's wait: it was told "failed", so nothing may open now.
+  if (Date.now() >= until) return failed("It did not open in time.");
+  const step = plan.kind === "ask" ? plan.reconnect : plan;
+  const notRecorded = await commitOpen(path, step, app.openProject);
+  if (notRecorded !== null) return failed(notRecorded);
+  return whenReady(app, path, until);
+}
 
 /**
  * Make `name` in the place `rootId` and open it. `null` = accepted: the outcome follows through
@@ -93,10 +240,9 @@ export async function createProject(
   token: number,
 ): Promise<Refusal | null> {
   const app = appTargets();
-  if (!app)
-    return { code: "internal", message: "Claudesk is still starting up." };
+  if (!app) return STARTING;
   const root = roots.path(rootId);
-  if (root === undefined) return STALE_ROOT;
+  if (root === undefined) return STALE;
   const until = Date.now() + OPEN_WITHIN_MS;
   let path: string;
   try {
@@ -104,31 +250,17 @@ export async function createProject(
   } catch (e) {
     return { code: "bad_request", message: String(e) };
   }
-  void openCreated(app, path, until)
-    .catch((e) => {
-      console.warn("companion link: opening a created project failed", e);
-      return failed("Claudesk hit an error opening it.");
-    })
-    .then((body) => invoke("companion_push", { token, body }))
-    .catch((e) => console.warn("companion link: companion_push failed", e));
+  owe(token, openCreated(app, path, until));
   return null;
 }
 
-type Outcome =
-  | { state: "opened"; workspace_id: string }
-  | { state: "failed"; message: string };
-
-function failed(why: string): Outcome {
-  return { state: "failed", message: why };
-}
-
 /** Said after every reason: the folder is there, so a second create would be refused. */
-const KEPT = "The folder was made and is in your project list.";
+const KEPT = " The folder was made and is in your project list.";
 
 /**
- * Add the folder this request just made, open it as Open Folder does (no auto-resume), and wait
- * until Claude Code takes input. The trust question is answered with Yes: the operator made this
- * folder by asking for it, and it is empty.
+ * Add the folder this request just made and open it as Open Folder does (no auto-resume). The
+ * trust question is answered with Yes: the operator made this folder by asking for it, and it is
+ * empty.
  */
 async function openCreated(
   app: AppTargets,
@@ -142,36 +274,191 @@ async function openCreated(
     console.warn("companion link: adding a created project failed", e);
     return failed("The folder was made, but Claudesk could not add it.");
   }
-  app.openProject(path, agent);
+  app.openProject(path, null, "no-fire", agent);
+  return whenReady(app, path, until, { yes: { trust: true }, also: KEPT });
+}
 
+/** The `folders` message for a place: what is in it and not in the project list. */
+export async function foldersMessage(
+  rootId: string,
+): Promise<{ push: Record<string, unknown> } | { refused: Refusal }> {
+  const root = roots.path(rootId);
+  if (root === undefined) return { refused: STALE };
+  let paths: string[];
+  try {
+    paths = await invoke<string[]>("companion_list_folders", { root });
+  } catch (e) {
+    return { refused: { code: "surface_absent", message: String(e) } };
+  }
+  const push = {
+    type: "folders",
+    root_id: rootId,
+    items: folders.replace(paths).map(({ id, path }) => ({
+      folder_id: id,
+      name: deriveDisplayName(path),
+    })),
+    truncated: false,
+  };
+  return { push };
+}
+
+/** Add a folder that is there already and open it. `null` = accepted: the outcome follows. */
+export async function openFolder(
+  id: string,
+  token: number,
+): Promise<Refusal | null> {
+  const app = appTargets();
+  if (!app) return STARTING;
+  const path = folders.path(id);
+  if (path === undefined) return STALE;
+  const until = Date.now() + OPEN_WITHIN_MS;
+  // Asked again: it may be gone, or have been added on the Mac since.
+  const root = path.slice(0, path.lastIndexOf("/")) || "/";
+  const now = await invoke<string[]>("companion_list_folders", { root }).catch(
+    () => [] as string[],
+  );
+  if (!now.includes(path)) return STALE;
+  owe(token, openAdded(app, path, until));
+  return null;
+}
+
+/** Add `path` and open it as Open Folder does: no auto-resume, and nothing answered for them. */
+async function openAdded(
+  app: AppTargets,
+  path: string,
+  until: number,
+): Promise<Outcome> {
+  let agent;
+  try {
+    agent = readAgent((await addProject(path)).agent);
+  } catch (e) {
+    console.warn("companion link: adding a folder failed", e);
+    return failed("Claudesk could not add that folder.");
+  }
+  app.openProject(path, null, "no-fire", agent);
+  return whenReady(app, path, until);
+}
+
+const NOT_ASKED: Refusal = {
+  code: "surface_absent",
+  message: "Claude Code is not asking that there.",
+};
+
+const UNSAVED: Refusal = {
+  code: "surface_absent",
+  message: "That workspace has unsaved files on the Mac, so it was left open.",
+};
+const UNROUTED: Refusal = {
+  code: "internal",
+  message: "Claudesk could not route that request.",
+};
+
+/** Workspaces a question is being answered in. ⚠️ Two at once could answer the NEXT question. */
+const answering = new Set<string>();
+
+/**
+ * The operator's answer to a question a `project_open` said is up. Yes: typed there, and `null` =
+ * accepted, one more `project_open` follows with `token`. No: the workspace closes, so no stuck one
+ * is left. Refused, with nothing typed, unless that very question is up now.
+ */
+export async function answerStartup(
+  workspaceId: string,
+  question: "trust" | "bypass",
+  yes: boolean,
+  token: number | undefined,
+): Promise<Refusal | null> {
+  const app = appTargets();
+  if (!app) return STARTING;
+  const ws = app.openWorkspaces().find((w) => w.id === workspaceId);
+  if (!ws || ws.sessionId === null || answering.has(workspaceId))
+    return NOT_ASKED;
+  answering.add(workspaceId); // before the first await: a second answer must not pass here too
+  const done = () => answering.delete(workspaceId);
+  let accepted = false;
+  try {
+    const now = await lookAt(ws.sessionId, ws.path, {}, 0);
+    if (now !== `asks_${question}`) return NOT_ASKED;
+    if (!yes) return app.closeWorkspace(workspaceId) ? null : UNSAVED;
+    if (token === undefined) return UNROUTED;
+    const until = Date.now() + OPEN_WITHIN_MS;
+    const answered = { [question]: true };
+    owe(token, whenReady(app, ws.path, until, { yes: answered }).finally(done));
+    accepted = true;
+    return null;
+  } finally {
+    if (!accepted) done();
+  }
+}
+
+/** The startup questions to answer Yes. ⚠️ Only what the operator said, or implied by creating. */
+type Yes = { trust?: true; bypass?: true };
+
+/** Rust's one watcher (`startup.rs`). `withinMs` 0 = one look. */
+function lookAt(
+  sessionId: string,
+  projectPath: string,
+  yes: Yes,
+  withinMs: number,
+): Promise<Startup> {
+  return invoke<Startup>("companion_await_ready", {
+    sessionId,
+    projectPath,
+    yes: { trust: yes.trust ?? false, bypass: yes.bypass ?? false },
+    withinMs,
+  });
+}
+
+/**
+ * Wait until the session on `path` takes input, or asks something `yes` does not answer. One that
+ * ends as it starts is started once more: both questions default to "No, exit".
+ */
+async function whenReady(
+  app: AppTargets,
+  path: string,
+  until: number,
+  { yes = {}, also = "" }: { yes?: Yes; also?: string } = {},
+): Promise<Outcome> {
   let before: string | null = null;
-  // The second round only after the session ended: the question's default is "No, exit".
   for (let round = 0; round < 2; round++) {
     const ws = await runningSession(app, path, before, until);
-    if (ws === null) return failed(`Claude Code did not start there. ${KEPT}`);
-    const startup = await invoke<Startup>("companion_await_ready", {
-      sessionId: ws.sessionId,
-      projectPath: path,
-      answerTrust: true,
-      withinMs: Math.max(0, until - Date.now()),
-    });
+    if (ws === null) return failed(`The session did not start there.${also}`);
+    const types = yes.trust === true || yes.bypass === true;
+    if (types) answering.add(ws.id);
+    let startup: Startup;
+    try {
+      startup = await lookAt(
+        ws.sessionId,
+        path,
+        yes,
+        Math.max(0, until - Date.now()),
+      );
+    } finally {
+      if (types) answering.delete(ws.id);
+    }
+    const opened = { state: "opened", workspace_id: ws.id } as const;
     switch (startup) {
       case "ready":
-        return { state: "opened", workspace_id: ws.id };
+        return opened;
+      case "asks_trust":
+        return { ...opened, asks_trust: true };
+      case "asks_bypass":
+        return { ...opened, asks_bypass: true };
       case "exited":
         before = ws.sessionId;
         if (round === 0) workspaceTargetsFor(ws.id)?.relaunch();
         continue;
-      case "asks_bypass":
-        return failed(
-          `Claude Code is asking to accept its Bypass Permissions warning. ${KEPT}`,
-        );
-      case "asks_trust":
       case "timed_out":
-        return failed(`Claude Code did not get ready in time. ${KEPT}`);
+        return failed(`The session did not get ready in time.${also}`);
     }
   }
-  return failed(`Claude Code ended as it started. ${KEPT}`);
+  return failed(`The session ended as it started.${also}`);
+}
+
+function workspaceOn(app: AppTargets, path: string) {
+  const key = canonicalizeProjectPath(path);
+  return app
+    .openWorkspaces()
+    .find((w) => canonicalizeProjectPath(w.path) === key);
 }
 
 /** The workspace open on `path` once it has a session other than `before`; `null` after `until`. */
@@ -181,11 +468,8 @@ async function runningSession(
   before: string | null,
   until: number,
 ): Promise<{ id: string; sessionId: string } | null> {
-  const key = canonicalizeProjectPath(path);
   for (;;) {
-    const ws = app
-      .openWorkspaces()
-      .find((w) => canonicalizeProjectPath(w.path) === key);
+    const ws = workspaceOn(app, path);
     if (ws && ws.sessionId !== null && ws.sessionId !== before)
       return { id: ws.id, sessionId: ws.sessionId };
     if (Date.now() >= until) return null;

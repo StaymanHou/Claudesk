@@ -8,6 +8,7 @@ import {
   gate,
   ipcCalls as calls,
   paneFor,
+  rightPanel,
   settle,
   teardownIpc,
   uncaught,
@@ -74,24 +75,40 @@ const projects = {
   create: (): string => NEW,
   /** One answer per `companion_await_ready`, in order; the last repeats. */
   startup: ["ready"] as string[],
+  /** The project list as Rust hands it (`companion_projects`). */
+  listed: [] as { project: Record<string, unknown>; shown: string }[],
+  announce: {} as Record<string, string>,
+  /** The folders in the first place that are not projects. */
+  folders: [] as string[],
+  remoteCheck: (): unknown => ({ kind: "reconnect", mode: null }),
 };
 
 beforeEach(() => {
   projects.create = () => NEW;
   projects.startup = ["ready"];
+  projects.listed = [];
+  projects.announce = {};
+  projects.folders = [];
+  projects.remoteCheck = () => ({ kind: "reconnect", mode: null });
   localStorage.clear();
   resetCompanionStoreForTests();
   gate.enabled = false;
   remoteSessionAnswer = () => null;
   bootIpc((cmd) => {
     if (cmd === "list_projects" || cmd === "prune_missing_projects") return [];
-    if (cmd === "picker_announce_actions") return {};
+    if (cmd === "picker_announce_actions") return projects.announce;
+    if (cmd === "remote_open_check") return projects.remoteCheck();
+    if (cmd === "profiles_list") return [];
     if (cmd === "companion_reply" || cmd === "companion_push") return true;
-    if (cmd === "companion_project_roots")
-      return [
-        { path: PLACE, shown: "~/secret-place" },
-        { path: "/tmp/scratch", shown: "~/x/scratch" },
-      ];
+    if (cmd === "companion_projects")
+      return {
+        listed: projects.listed,
+        roots: [
+          { path: PLACE, shown: "~/secret-place" },
+          { path: "/tmp/scratch", shown: "~/x/scratch" },
+        ],
+      };
+    if (cmd === "companion_list_folders") return projects.folders;
     if (cmd === "companion_create_folder") return projects.create();
     if (cmd === "add_project")
       return { project_path: NEW, last_opened_at: 1, supervisor_enabled: true };
@@ -511,7 +528,7 @@ describe("projects from the phone", () => {
         expect.objectContaining({
           sessionId: "cc-new",
           projectPath: NEW,
-          answerTrust: true,
+          yes: { trust: true, bypass: false },
         }),
       ]);
       expect(outcomes()).toEqual([
@@ -554,20 +571,34 @@ describe("projects from the phone", () => {
     ]);
   });
 
-  it.each([
-    ["asks_bypass", /Bypass Permissions/],
-    ["timed_out", /in time/],
-  ])("%s is a failure in words", async (startup, words) => {
+  it("the bypass warning is asked on the phone; the trust question of a made folder never is", async () => {
     await mountApp();
-    projects.startup = [startup];
+    projects.startup = ["asks_bypass"];
     await create(await place());
-    await session(idOf("my idea"), "cc-1");
-    expect(outcomes()).toHaveLength(1);
-    expect(outcomes()[0].body).toMatchObject({
-      state: "failed",
-      message: expect.stringMatching(words),
-    });
+    const id = idOf("my idea");
+    await session(id, "cc-1");
+    expect(outcomes()).toEqual([
+      {
+        token: TOKEN,
+        body: { state: "opened", workspace_id: id, asks_bypass: true },
+      },
+    ]);
   });
+
+  it.each([["timed_out", /in time/]])(
+    "%s is a failure in words",
+    async (startup, words) => {
+      await mountApp();
+      projects.startup = [startup];
+      await create(await place());
+      await session(idOf("my idea"), "cc-1");
+      expect(outcomes()).toHaveLength(1);
+      expect(outcomes()[0].body).toMatchObject({
+        state: "failed",
+        message: expect.stringMatching(words),
+      });
+    },
+  );
 
   it("a folder that cannot be made is refused in Rust's words: nothing is added, opened or pushed", async () => {
     await mountApp();
@@ -599,6 +630,435 @@ describe("projects from the phone", () => {
     await link(false);
     expect((await create(third)).error?.code).toBe("surface_absent");
     expect(asked("companion_create_folder")).toHaveLength(1);
+  });
+
+  describe("opening a listed one", () => {
+    // Its own token per test: an open still waiting in an earlier test cannot answer here.
+    let openToken = 100;
+    beforeEach(() => {
+      openToken += 1;
+    });
+    const P = "/tmp/scratch/secret-place/listed";
+    const Q = "/tmp/scratch/secret-place/other";
+    const SSH = "ssh://u@mini.example.net/srv/far";
+    const row = (path: string, more: Record<string, unknown> = {}) => ({
+      project: {
+        project_path: path,
+        display_name: path.split("/").pop(),
+        last_opened_at: 1,
+        ...more,
+      },
+      shown: path.replace("/tmp/scratch", "~"),
+    });
+    const FAR = row(SSH, {
+      remote: { host: "u@mini.example.net", path: "/srv/far" },
+    });
+    const opens = () => outcomes().filter((o) => o.token === openToken);
+    async function items() {
+      const res = await request({ type: "list_projects" });
+      return res.push!.items as Record<string, unknown>[];
+    }
+    const open = async (name: string) =>
+      request(
+        {
+          type: "open_project",
+          project_id: (await items()).find((i) => i.name === name)!
+            .project_id as string,
+        },
+        openToken,
+      );
+
+    it("the list is the picker's: its order, its announcements, the open ones last", async () => {
+      projects.listed = [
+        row(A, { last_opened_at: 99 }),
+        row(P, { last_closed_at: 5 }),
+        FAR,
+        row(Q, { last_closed_at: 9 }),
+      ];
+      projects.announce = {
+        [A]: "continue",
+        [P]: "continue",
+        [Q]: "restore",
+        [SSH]: "ask-offline",
+      };
+      await mountWithTwo();
+      const got = await items();
+      const id = expect.any(String);
+      expect(got).toEqual([
+        // The gate is off: the workflow announcement is not made.
+        {
+          project_id: id,
+          name: "other",
+          hint: "~/secret-place/other",
+          open: false,
+          remote: false,
+        },
+        {
+          project_id: id,
+          name: "listed",
+          hint: "~/secret-place/listed",
+          open: false,
+          remote: false,
+          note: "continue",
+        },
+        {
+          project_id: id,
+          name: "far",
+          hint: "mini:/srv/far",
+          open: false,
+          remote: true,
+          note: "closed offline",
+        },
+        {
+          project_id: id,
+          name: "scratch-a",
+          hint: "~/scratch-a",
+          open: true,
+          remote: false,
+        },
+      ]);
+      expect(new Set(got.map((i) => i.project_id)).size).toBe(4);
+    });
+
+    it("announces and runs the workflow restore once the gate is on", async () => {
+      gate.enabled = true;
+      projects.listed = [row(P)];
+      projects.announce = { [P]: "restore" };
+      await mountApp();
+      expect((await items())[0].note).toBe("/session-restore");
+      expect(await open("listed")).toEqual({ ok: true });
+      expect(paneFor(idOf("listed")).props!.pendingAction).toEqual({
+        kind: "inject",
+        command: "/session-restore",
+      });
+    });
+
+    it("reads the gate as it is NOW: it is off until its setting has loaded", async () => {
+      projects.listed = [row(P)];
+      projects.announce = { [P]: "restore" };
+      await mountApp();
+      expect((await items())[0].note).toBeUndefined();
+      gate.enabled = true;
+      const { default: App } = await import("../App");
+      await act(async () => root!.render(<App />));
+      expect((await items())[0].note).toBe("/session-restore");
+    });
+
+    it("opens as the row click does: recorded, auto-resumed, never trusted unasked", async () => {
+      projects.listed = [row(P)];
+      projects.announce = { [P]: "continue" };
+      await mountApp();
+      expect(await open("listed")).toEqual({ ok: true });
+      const id = idOf("listed");
+      expect(asked("record_open").map((c) => c.args)).toEqual([{ path: P }]);
+      expect(paneFor(id).props!.openIntent).toBe("fire");
+      expect(opens()).toEqual([]);
+      await session(id, "cc-p");
+      expect(asked("companion_await_ready").map((c) => c.args)).toEqual([
+        expect.objectContaining({
+          sessionId: "cc-p",
+          yes: { trust: false, bypass: false },
+        }),
+      ]);
+      expect(opens()).toEqual([
+        { token: openToken, body: { state: "opened", workspace_id: id } },
+      ]);
+    });
+
+    it("one already open comes to center stage: nothing is recorded, checked or started", async () => {
+      projects.listed = [row(A)];
+      await mountWithTwo();
+      expect(await open("scratch-a")).toEqual({ ok: true });
+      expect(focusedId()).toBe(ids.a);
+      expect(asked("record_open")).toEqual([]);
+      expect(opens()).toEqual([
+        { token: openToken, body: { state: "opened", workspace_id: ids.a } },
+      ]);
+    });
+
+    it.each([
+      ["ask-end-pending", "still running"],
+      ["ask-unrecorded", "already running"],
+    ])(
+      "%s: a live SSH session is reconnected, not asked about and not ended",
+      async (kind, message) => {
+        projects.listed = [FAR];
+        projects.remoteCheck = () => ({ kind, message });
+        await mountApp();
+        expect(await open("far")).toEqual({ ok: true });
+        expect(paneFor(idOf("far")).props!.openIntent).toBe("reconnect");
+        expect(asked("remote_end_session")).toEqual([]);
+      },
+    );
+
+    it.each([
+      [
+        "an unreachable host",
+        FAR,
+        () => ({ kind: "unreachable", message: "mini cannot be reached." }),
+        /cannot be reached/,
+      ],
+      ["a missing profile", row(P, { profile: "/x/gone" }), null, /profile/i],
+    ])(
+      "%s is a failure in words, and no workspace opens",
+      async (_w, r, check, words) => {
+        projects.listed = [r];
+        if (check) projects.remoteCheck = check;
+        await mountApp();
+        expect(await open(r.project.display_name as string)).toEqual({
+          ok: true,
+        });
+        expect(opens()).toEqual([
+          {
+            token: openToken,
+            body: { state: "failed", message: expect.stringMatching(words) },
+          },
+        ]);
+        expect(asked("record_open")).toEqual([]);
+        expect(
+          host!.querySelector('[data-testid^="filmstrip-close-"]'),
+        ).toBeNull();
+      },
+    );
+
+    it("a check that outlasts the phone's wait opens nothing afterwards", async () => {
+      projects.listed = [FAR];
+      await mountApp();
+      const now = vi.spyOn(Date, "now");
+      projects.remoteCheck = () => {
+        const late = performance.timeOrigin + performance.now() + 28_000;
+        now.mockImplementation(() => late);
+        return { kind: "reconnect", mode: null };
+      };
+      await open("far");
+      now.mockRestore();
+      expect(opens()).toMatchObject([{ body: { state: "failed" } }]);
+      expect(asked("record_open")).toEqual([]);
+      expect(
+        host!.querySelector('[data-testid^="filmstrip-close-"]'),
+      ).toBeNull();
+    });
+
+    it("one removed since the list, and a void id, open nothing", async () => {
+      projects.listed = [row(P)];
+      await mountApp();
+      const id = (await items())[0].project_id as string;
+      const openId = (project_id: string) =>
+        request({ type: "open_project", project_id }, openToken);
+      projects.listed = [];
+      expect(await openId(id)).toEqual({ ok: true });
+      expect(opens()).toMatchObject([
+        {
+          body: {
+            state: "failed",
+            message: expect.stringContaining("no longer"),
+          },
+        },
+      ]);
+      await act(async () => emit(LINK_STATE_EVENT, { connected: false }));
+      expect((await openId(id)).error?.code).toBe("surface_absent");
+      expect(asked("record_open")).toEqual([]);
+    });
+  });
+
+  describe("a folder that is there already, and what Claude Code asks as it starts", () => {
+    let token = 200;
+    beforeEach(() => {
+      token += 1;
+      projects.folders = [NEW, `${PLACE}/zeta`];
+    });
+    const told = () =>
+      outcomes()
+        .filter((o) => o.token === token)
+        .map((o) => o.body);
+    const folderList = async () =>
+      (await request({ type: "list_folders", root_id: await place() })).push!;
+    const openFirst = async () => {
+      const items = (await folderList()).items as { folder_id: string }[];
+      return request(
+        { type: "open_folder", folder_id: items[0].folder_id },
+        token,
+      );
+    };
+    const answer = (
+      type: "answer_trust" | "answer_bypass",
+      id: string,
+      yes: boolean,
+    ) =>
+      request(
+        type === "answer_trust"
+          ? { type, workspace_id: id, trust: yes }
+          : { type, workspace_id: id, accept: yes },
+        yes ? token : undefined,
+      );
+    /** Open the folder and leave it at `question`. */
+    async function openAsking(question: string): Promise<string> {
+      projects.startup = [question];
+      expect(await openFirst()).toEqual({ ok: true });
+      const id = idOf("my idea");
+      await session(id, "cc-f");
+      return id;
+    }
+
+    it("lists names and ids only, for a place in the current list", async () => {
+      await mountApp();
+      const old = await place();
+      const got = await folderList();
+      expect(got).toEqual({
+        type: "folders",
+        root_id: expect.any(String),
+        items: [
+          { folder_id: expect.any(String), name: "my idea" },
+          { folder_id: expect.any(String), name: "zeta" },
+        ],
+        truncated: false,
+      });
+      expect(asked("companion_list_folders").map((c) => c.args)).toEqual([
+        { root: PLACE },
+      ]);
+      expect(
+        (await request({ type: "list_folders", root_id: old })).error?.code,
+      ).toBe("surface_absent");
+    });
+
+    it("is added with the default settings, opened with no auto-resume, and its trust is asked", async () => {
+      await mountApp();
+      const id = await openAsking("asks_trust");
+      expect(asked("add_project").map((c) => c.args)).toEqual([
+        { path: NEW, initial: null },
+      ]);
+      expect(paneFor(id).props!.openIntent).toBe("no-fire");
+      expect(asked("companion_await_ready").map((c) => c.args.yes)).toEqual([
+        { trust: false, bypass: false },
+      ]);
+      expect(told()).toEqual([
+        { state: "opened", workspace_id: id, asks_trust: true },
+      ]);
+    });
+
+    it("one that is gone or was added meanwhile, and a void id, open nothing", async () => {
+      await mountApp();
+      const items = (await folderList()).items as { folder_id: string }[];
+      const open = () =>
+        request({ type: "open_folder", folder_id: items[0].folder_id }, token);
+      projects.folders = [`${PLACE}/zeta`];
+      expect((await open()).error?.code).toBe("surface_absent");
+      projects.folders = [NEW];
+      await act(async () => emit(LINK_STATE_EVENT, { connected: false }));
+      expect((await open()).error?.code).toBe("surface_absent");
+      expect(asked("add_project")).toEqual([]);
+    });
+
+    it("yes to trust answers that question only, and says what comes next", async () => {
+      await mountApp();
+      const id = await openAsking("asks_trust");
+      projects.startup = ["asks_trust", "asks_bypass"];
+      expect(await answer("answer_trust", id, true)).toEqual({ ok: true });
+      expect(
+        asked("companion_await_ready")
+          .slice(1)
+          .map((c) => [c.args.yes, (c.args.withinMs as number) > 0]),
+      ).toEqual([
+        [{ trust: false, bypass: false }, false], // one look: is it asked at all?
+        [{ trust: true, bypass: false }, true],
+      ]);
+      projects.startup = ["asks_bypass", "ready"];
+      expect(await answer("answer_bypass", id, true)).toEqual({ ok: true });
+      expect(asked("companion_await_ready").at(-1)!.args.yes).toEqual({
+        trust: false,
+        bypass: true,
+      });
+      expect(told().slice(1)).toEqual([
+        { state: "opened", workspace_id: id, asks_bypass: true },
+        { state: "opened", workspace_id: id },
+      ]);
+    });
+
+    it.each(["answer_trust", "answer_bypass"] as const)(
+      "%s: no closes that workspace, and owes nothing more",
+      async (type) => {
+        await mountApp();
+        const id = await openAsking(
+          type === "answer_trust" ? "asks_trust" : "asks_bypass",
+        );
+        expect(await answer(type, id, false)).toEqual({ ok: true });
+        expect(
+          host!.querySelector('[data-testid^="filmstrip-close-"]'),
+        ).toBeNull();
+        expect(told()).toHaveLength(1);
+      },
+    );
+
+    it.each([
+      ["answer_trust", "ready"],
+      ["answer_trust", "asks_bypass"],
+      ["answer_bypass", "asks_trust"],
+      ["answer_bypass", "timed_out"],
+    ] as const)(
+      "%s while the session is %s is refused, and nothing is typed or closed",
+      async (type, now) => {
+        await mountApp();
+        const id = await openAsking("asks_trust");
+        projects.startup = [now];
+        for (const yes of [true, false])
+          expect((await answer(type, id, yes)).error?.code).toBe(
+            "surface_absent",
+          );
+        expect(idOf("my idea")).toBe(id);
+        for (const c of asked("companion_await_ready"))
+          expect(c.args.yes).toEqual({ trust: false, bypass: false });
+      },
+    );
+
+    it("a second answer while the first is being typed is refused", async () => {
+      await mountApp();
+      const id = await openAsking("asks_trust");
+      let finish: (now: string) => void = () => {};
+      projects.startup = [
+        "asks_trust",
+        new Promise<string>((r) => (finish = r)) as unknown as string,
+        "asks_trust",
+      ];
+      expect(await answer("answer_trust", id, true)).toEqual({ ok: true });
+      expect((await answer("answer_trust", id, true)).error?.code).toBe(
+        "surface_absent",
+      );
+      await act(async () => finish("ready"));
+      await settle();
+      expect(told().at(-1)).toEqual({ state: "opened", workspace_id: id });
+      expect((await answer("answer_trust", id, true)).ok, "free again").toBe(
+        true,
+      );
+    });
+
+    it("of two answers at the same moment, one is typed", async () => {
+      await mountApp();
+      const id = await openAsking("asks_trust");
+      projects.startup = ["asks_trust", "asks_trust", "ready"];
+      const both = [901, 902].map((req_id) =>
+        emit(REQUEST_EVENT, {
+          req_id,
+          request: { type: "answer_trust", workspace_id: id, trust: true },
+          push: token,
+        }),
+      );
+      await act(async () => void (await Promise.all(both)));
+      await settle();
+      const oks = calls
+        .filter((c) => c.cmd === "companion_reply")
+        .filter((c) => (c.args.reqId as number) > 900)
+        .map((c) => (c.args.result as { ok: boolean }).ok);
+      expect(oks.sort()).toEqual([false, true]);
+    });
+
+    it("no leaves a workspace with unsaved files open, and says so", async () => {
+      await mountApp();
+      const id = await openAsking("asks_trust");
+      rightPanel.props!.registerDirtyProbe!(id, () => 1);
+      const res = await answer("answer_trust", id, false);
+      expect(res.error?.message).toMatch(/unsaved/);
+      expect(idOf("my idea")).toBe(id);
+    });
   });
 
   it.each([

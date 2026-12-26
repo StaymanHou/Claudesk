@@ -54,6 +54,7 @@ import {
   saveCollapsed,
 } from "./components/workspace/filmstripCollapse";
 import { ProjectPicker } from "./components/picker/ProjectPicker";
+import { isRowApplicable } from "./components/picker/openRow";
 import { PickerOverlay } from "./components/picker/PickerOverlay";
 import { ConfirmModal } from "./components/workspace/editor/ConfirmModal";
 import {
@@ -287,6 +288,11 @@ function App() {
   // app's lifetime; App's own handles are the ⌘⇧digit promotion funnel and the ⌘⇧N setter,
   // read through latest-refs so the registration happens once.
   useLinkBridge();
+  const workflowFeaturesEnabled = useWorkflowFeaturesEnabled();
+  const gateRef = useRef(workflowFeaturesEnabled);
+  /** Unsaved-doc probes by workspace id (`registerDirtyProbe`, below). */
+  const dirtyProbes = useRef<Map<string, () => number>>(new Map());
+  const closeCleanlyRef = useRef<(id: string) => void>(() => {});
   const viewRef = useRef(view);
   const centerIdRef = useRef(focusedId);
   const workspacesRef = useRef(workspaces);
@@ -294,7 +300,8 @@ function App() {
     viewRef.current = view;
     centerIdRef.current = focusedId;
     workspacesRef.current = workspaces;
-  }, [view, focusedId, workspaces]);
+    gateRef.current = workflowFeaturesEnabled;
+  }, [view, focusedId, workspaces, workflowFeaturesEnabled]);
   useEffect(
     () =>
       registerAppTargets({
@@ -306,8 +313,16 @@ function App() {
           setShowPicker(true);
           return true;
         },
-        openProject: (path, agent) =>
-          openWorkspace(path, null, "no-fire", agent),
+        openProject: openWorkspace,
+        closeWorkspace: (id) => {
+          if ((dirtyProbes.current.get(id)?.() ?? 0) > 0) return false;
+          closeCleanlyRef.current(id);
+          return true;
+        },
+        rowGate: (row, start) =>
+          // No host map: it only matters for a remote row's LABEL, which never needs the gate
+          // (`remoteSessionLabel`). A remote open brings its own answer (`start`).
+          isRowApplicable(gateRef.current, row, {}, start),
         openWorkspaces: () =>
           workspacesRef.current.map((w) => ({
             id: w.id,
@@ -375,7 +390,7 @@ function App() {
   //      guarantee, and the masking would evaporate the moment either changed.
   // Worth noting the OFF-invariant guard could NOT see the violation: its bypass scan matches
   // the raw command strings, so an import of the typed wrapper was invisible to it.
-  const workflowFeaturesEnabled = useWorkflowFeaturesEnabled();
+  // (`workflowFeaturesEnabled` is read once, above, beside the phone's handles.)
   // M16.5 WP4 — the verify-human overlay must not outlive the gate.
   useClearAttentionOnGateOff(workflowFeaturesEnabled);
   const [inviteSettings, setInviteSettings] = useState<{
@@ -520,7 +535,6 @@ function App() {
   // state) because the probe set changes on workspace open/close, not per render, and the
   // close handler reads it imperatively at click time. `registerDirtyProbe` is useCallback-
   // stable so the registering effect in RightPanelHost runs once per workspace.
-  const dirtyProbes = useRef<Map<string, () => number>>(new Map());
   const registerDirtyProbe = useCallback(
     (workspaceId: string, probe: (() => number) | null) => {
       if (probe) dirtyProbes.current.set(workspaceId, probe);
@@ -586,6 +600,10 @@ function App() {
     },
     [workspaces, closeWorkspace],
   );
+
+  useEffect(() => {
+    closeCleanlyRef.current = closeWorkspaceCleanly;
+  }, [closeWorkspaceCleanly]);
 
   // M12 WP2 (P2.4) — the UNCLEAN-exit close. Tears the workspace down through the exact
   // same path (so the PTY is reaped cleanly — that clean process-level shutdown is this

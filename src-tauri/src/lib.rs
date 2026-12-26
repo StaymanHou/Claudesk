@@ -760,8 +760,9 @@ pub fn run() {
             companion_link::commands::companion_publish,
             companion_link::commands::companion_reply,
             companion_link::commands::companion_remote_session,
-            companion_link::commands::companion_project_roots,
+            companion_link::commands::companion_projects,
             companion_link::commands::companion_create_folder,
+            companion_link::commands::companion_list_folders,
             companion_link::commands::companion_await_ready,
             companion_link::commands::companion_push,
             // QoL-WP0: start/stop a per-workspace filesystem watcher. The frontend

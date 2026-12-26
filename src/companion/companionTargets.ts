@@ -17,7 +17,7 @@
 // A tiny registry, not React state: the bridge reads it at request time.
 
 import type { CompanionCommand } from "./companionStore";
-import type { Agent } from "../state/agentCaps";
+import type { OpenHandler, RowGate } from "../components/picker/openRow";
 import type { KeyEntry } from "./linkBridge";
 
 /** The commands `Workspace` runs; the `show_*` ones are the right panel's (`PanelTargets`). */
@@ -107,8 +107,15 @@ export interface AppTargets {
    * full-screen picker is already the whole window, so there is nothing to open.
    */
   openPicker(): boolean;
-  /** Open `path` at center stage as Open Folder does: no auto-resume. */
-  openProject(path: string, agent: Agent): void;
+  /** Open a project at center stage: what the project picker hands App. */
+  openProject: OpenHandler;
+  /** The workflow gate for a listed project, as its picker row reads it. */
+  rowGate: RowGate;
+  /**
+   * Close `id` as its × does, without the dialog. `false` = it has unsaved files, and it stays
+   * open: nobody is at the Mac to be asked about them.
+   */
+  closeWorkspace(id: string): boolean;
   /** Every open workspace, with its live session (`null` while none runs). */
   openWorkspaces(): { id: string; path: string; sessionId: string | null }[];
   /** The center-stage workspace id, or `null` (the picker view). */

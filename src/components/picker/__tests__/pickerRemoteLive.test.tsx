@@ -123,6 +123,7 @@ describe("remote rows on the live picker (M17 WP2)", () => {
     expect(q(row, "picker-recent-nofire")).toBeNull();
     await click(q(row, "picker-recent"));
     expect(onOpen.mock.calls).toEqual([[KEY, null, "reconnect", AGENT_CLAUDE]]);
+    expect(q(el, "picker-toast"), '"Connecting…" is over').toBeNull();
     const cmds = calls.map((c) => c.cmd);
     expect(cmds.indexOf("remote_open_check")).toBeLessThan(
       cmds.indexOf("record_open"),
