@@ -34,6 +34,9 @@ import {
   type Refusal,
 } from "./companionTargets";
 
+import { LINK_STATE_EVENT, type LinkStateView } from "./linkState";
+import { createProject, forgetHandedOutIds, projectsMessage } from "./projects";
+
 export const REQUEST_EVENT = "companion-request";
 
 export type KeyEntry = { key: string } | { text: string };
@@ -61,6 +64,8 @@ export type LinkRequest =
       panel?: "left" | "right";
       keys: KeyEntry[];
     }
+  | { type: "list_projects" }
+  | { type: "create_folder"; root_id: string; name: string }
   | { type: "new_workspace" }
   | { type: "picker"; action: "up" | "down" | "enter" | "cancel" };
 
@@ -74,6 +79,8 @@ export type ErrorCodeWire =
 export interface LinkReply {
   ok: boolean;
   error?: { code: ErrorCodeWire; message: string };
+  /** A message Rust sends the phone right after this ok (it adds the phone's `req_id`). */
+  push?: Record<string, unknown>;
 }
 
 const OK: LinkReply = { ok: true };
@@ -95,10 +102,22 @@ const PANEL_LOADING =
 const PROMPT_NOT_FRONT =
   "The Prompt is not the tab in front in that workspace, so nothing was typed.";
 
-/** Act on one request. Never throws: a throw from a handle answers `internal`. */
-export async function answerRequest(req: LinkRequest): Promise<LinkReply> {
+/**
+ * Act on one request. Never throws: a throw from a handle answers `internal`. `push` is the token
+ * for the outcome a `create_folder` owes later.
+ */
+export async function answerRequest(
+  req: LinkRequest,
+  push?: number,
+): Promise<LinkReply> {
   try {
     switch (req.type) {
+      case "list_projects":
+        return { ok: true, push: await projectsMessage() };
+      case "create_folder":
+        if (push === undefined)
+          return refuse("internal", "Claudesk could not route that request.");
+        return fromRefusal(await createProject(req.root_id, req.name, push));
       case "new_workspace": {
         const app = appTargets();
         if (!app) return refuse("internal", NOT_READY);
@@ -231,13 +250,17 @@ export async function answerRequest(req: LinkRequest): Promise<LinkReply> {
 interface RequestEvent {
   req_id: number;
   request: LinkRequest;
+  push?: number;
 }
 
 /** Answer `companion-request` events for the app's lifetime. Mounted once, in App. */
 export function useLinkBridge(): void {
+  useTauriListen<LinkStateView>(LINK_STATE_EVENT, (e) => {
+    if (!e.payload.connected) forgetHandedOutIds();
+  });
   useTauriListen<RequestEvent>(REQUEST_EVENT, (e) => {
-    const { req_id, request } = e.payload;
-    void answerRequest(request).then((result) =>
+    const { req_id, request, push } = e.payload;
+    void answerRequest(request, push).then((result) =>
       invoke("companion_reply", { reqId: req_id, result }).catch((err) =>
         console.warn(`companion link: replying to ${request.type} failed`, err),
       ),

@@ -9,10 +9,10 @@ summary: Part B (projects from the phone) is specified and being built. Differen
 
 The operator's scenario, which now decides the design: away from the Mac, they have a new idea, make a project on the phone, and start recording its vision or the full workflow. Their rule: **every step works from the phone alone, the first time too.** Nothing here is built yet, so say so if a shape is hard for you.
 
-**As you asked:** `"projects"` in `hello.features`; `list_projects`, `list_folders`, `open_project`, `open_folder`, `create_folder`; the `projects` and `folders` pushes; exactly one `project_open` per accepted request within 30 s; opaque ids; the name rules; the 64 KiB cut with `truncated`; no paths on the link; no names in logs.
+**As you asked:** `"projects"` in `hello.features`; `list_projects`, `list_folders`, `open_project`, `open_folder`, `create_folder`; the `projects` and `folders` pushes; exactly one `project_open` per accepted request within 30 s; opaque ids; the name rules; the 64 KiB cut with `truncated`; no other paths on the link; no names in logs.
 
 **Different:**
-1. **`roots` need no setting on the Mac.** They are the folders that already hold two or more of the operator's listed projects, most projects first.
+1. **`roots` need no setting on the Mac.** They are the folders that already hold two or more of the operator's listed projects, most projects first. Each is `{root_id, name, path}`: **please show `path`** (`~/Work/Tmp`), not `name`. The operator asked for it, because two places can have the same name. It is for showing only; `create_folder` still takes the `root_id`.
 2. **`create_folder` never asks about trust.** The operator just made an empty folder, so Claudesk answers "Yes" itself, and `opened` follows.
 3. **`asks_trust` / `answer_trust` stay for existing folders** (`open_project`, `open_folder`). `answer_trust`'s `result` is ok only once the session takes input. `trust: false` closes that workspace, so no stuck one is left.
 4. **`opened` means ready:** without `asks_trust`, a local Claude Code session takes input when you get it, so a Send can follow at once.

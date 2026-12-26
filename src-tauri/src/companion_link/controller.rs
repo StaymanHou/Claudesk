@@ -26,6 +26,7 @@ use super::net::{self, LocalNetwork, NetworkUnread};
 use super::networks::{self, NetworkView};
 use super::pairing;
 use super::protocol::{ErrorBody, ErrorCode, OutMsg, Request, RunCommandName};
+use super::pushes::Pushes;
 use super::read_side::{status_message, PublishKind, ReadSide, StatusSource};
 use super::remote_session::RemoteSessions;
 use super::server::{accept_loop, LinkHooks, RouteFuture, ServerShared, Timings};
@@ -164,6 +165,7 @@ struct Inner {
     read_side: Arc<ReadSide>,
     bridge: Arc<Bridge>,
     remote_sessions: Arc<RemoteSessions>,
+    pushes: Arc<Pushes>,
     st: Mutex<CtrlState>,
     /// The network reads failed in a row ([`MAX_FAILED_READS`]). Held by [`LinkController::tick`]
     /// from its network read until that reading is applied, so the poll and an on-demand read
@@ -244,6 +246,25 @@ pub struct LinkController {
 
 struct CtrlHooks {
     inner: Weak<Inner>,
+}
+
+const OPEN_TIMED_OUT: &str = "The project did not open in time.";
+
+/// The `project_open` push: the webview's outcome, or a failure when none came in time.
+fn project_open(
+    req_id: serde_json::Value,
+    body: Option<serde_json::Map<String, serde_json::Value>>,
+) -> OutMsg {
+    let mut m = body.unwrap_or_else(|| {
+        log("a project open ran out of time");
+        serde_json::Map::from_iter([
+            ("state".to_string(), "failed".into()),
+            ("message".to_string(), OPEN_TIMED_OUT.into()),
+        ])
+    });
+    m.insert("type".into(), "project_open".into());
+    m.insert("req_id".into(), req_id);
+    OutMsg::Raw(m)
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -343,9 +364,26 @@ impl LinkHooks for CtrlHooks {
             }
             _ => None,
         };
+        let owed = req.owes_project_open().then(|| inner.pushes.owe());
+        let within = inner.opts.timings.push_within;
+        let phone_req_id = req_id.clone();
         let server = inner.server.clone();
         Box::pin(async move {
-            bridge.ask(req).await?;
+            let follow_up = bridge.ask(req, owed.as_ref().map(|o| o.token)).await?;
+            // ⚠️ Both spawned in the poll that completes this future, as below: the `result` is
+            // written before the session loop looks at the outbound queue.
+            if let Some(mut body) = follow_up {
+                body.insert("req_id".into(), phone_req_id.clone());
+                let server = server.clone();
+                tokio::spawn(async move { server.push(OutMsg::Raw(body)) });
+            }
+            if let Some(owed) = owed {
+                let server = server.clone();
+                tokio::spawn(async move {
+                    let body = owed.body(within).await;
+                    server.push(project_open(phone_req_id, body));
+                });
+            }
             if let Some((req_id, workspace_id, sessions)) = remote {
                 // ⚠️ Spawned in the poll that completes this future: the session loop writes the
                 // `result` before it looks at the outbound queue, so the push always follows it.
@@ -401,6 +439,7 @@ impl LinkController {
                 read_side,
                 bridge,
                 remote_sessions: Arc::default(),
+                pushes: Arc::default(),
                 identity,
                 link_path,
                 key_store,
@@ -741,6 +780,15 @@ impl LinkController {
     }
 
     /// `companion_remote_session`'s state (what was typed where, and what is left to push).
+    /// `companion_push`: the outcome of a request that owes a `project_open`.
+    pub fn deliver_push(
+        &self,
+        token: u64,
+        body: serde_json::Map<String, serde_json::Value>,
+    ) -> bool {
+        self.inner.pushes.deliver(token, body)
+    }
+
     pub fn remote_sessions(&self) -> Arc<RemoteSessions> {
         self.inner.remote_sessions.clone()
     }
@@ -1080,6 +1128,7 @@ mod tests {
             reply_timeout: Duration::from_secs(5),
             write_deadline: Duration::from_secs(5),
             request_deadline: Duration::from_secs(5),
+            push_within: Duration::from_secs(5),
         }
     }
 
@@ -1602,7 +1651,10 @@ mod tests {
         assert_eq!(hello["protocol"], 1);
         assert_eq!(hello["identity"], "dev");
         assert_eq!(hello["claudesk_version"], "0.0.0-test");
-        assert_eq!(hello["features"], serde_json::json!(["key_panel"]));
+        assert_eq!(
+            hello["features"],
+            serde_json::json!(["key_panel", "projects"])
+        );
     }
 
     #[tokio::test]
@@ -1921,6 +1973,115 @@ mod tests {
         assert_eq!(res["req_id"], "p-9", "the phone's own id is echoed");
         assert_eq!(res["ok"], true);
         assert_eq!(rt.activations.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    fn body(v: Value) -> serde_json::Map<String, Value> {
+        v.as_object().expect("object").clone()
+    }
+
+    const CREATE: &str =
+        r#"{"type":"create_folder","req_id":"c-1","root_id":"r-1","name":" my idea "}"#;
+
+    /// The next message that is not a ping, exactly as it comes: nothing is skipped over.
+    async fn next_raw(c: &mut BufReader<Client>) -> Value {
+        loop {
+            let v = next_msg(c).await.expect("a message");
+            if v["type"] != "hello" {
+                return v;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_created_project_is_answered_first_then_pushed_exactly_once() {
+        let mut rt = routed(fast());
+        let mut c = pair(&rt.r, &phone()).await;
+        send(&mut c, CREATE).await;
+        let asked = next_asked(&mut rt).await;
+        assert_eq!(
+            serde_json::to_value(&asked.request).expect("json"),
+            serde_json::json!({"type":"create_folder","root_id":"r-1","name":"my idea"}),
+        );
+        let token = asked.push.expect("a token to push with");
+        // The outcome is ready BEFORE the answer: the result still goes first.
+        let opened = || body(serde_json::json!({"state":"opened","workspace_id":"ws-4"}));
+        assert!(rt.r.ctrl.deliver_push(token, opened()));
+        assert!(rt.r.ctrl.reply(asked.req_id, web_ok()));
+        assert_eq!(next_raw(&mut c).await["type"], "result");
+        assert_eq!(
+            next_raw(&mut c).await,
+            serde_json::json!({
+                "type":"project_open","req_id":"c-1","state":"opened","workspace_id":"ws-4"
+            }),
+        );
+        assert!(!rt.r.ctrl.deliver_push(token, opened()), "only once");
+    }
+
+    #[tokio::test]
+    async fn an_open_nobody_finishes_is_pushed_as_failed_and_a_late_outcome_is_refused() {
+        let mut rt = routed(Timings {
+            push_within: Duration::from_millis(150),
+            ..fast()
+        });
+        let mut c = pair(&rt.r, &phone()).await;
+        send(&mut c, CREATE).await;
+        let asked = next_asked(&mut rt).await;
+        assert!(rt.r.ctrl.reply(asked.req_id, web_ok()));
+        assert_eq!(next_raw(&mut c).await["ok"], true);
+        let push = next_raw(&mut c).await;
+        assert_eq!(
+            (&push["type"], &push["req_id"], &push["state"]),
+            (&"project_open".into(), &"c-1".into(), &"failed".into())
+        );
+        assert!(push["message"].as_str().is_some_and(|m| !m.is_empty()));
+        let late = body(serde_json::json!({"state":"opened"}));
+        assert!(!rt.r.ctrl.deliver_push(asked.push.expect("token"), late));
+    }
+
+    #[tokio::test]
+    async fn a_refused_create_owes_no_push_and_a_bad_name_never_reaches_the_webview() {
+        let mut rt = routed(fast());
+        let mut c = pair(&rt.r, &phone()).await;
+        send(&mut c, CREATE).await;
+        let asked = next_asked(&mut rt).await;
+        let no = serde_json::json!({"ok":false,"error":{"code":"bad_request","message":"taken"}});
+        rt.r.ctrl
+            .reply(asked.req_id, serde_json::from_value(no).expect("reply"));
+        assert_eq!(next_raw(&mut c).await["error"]["message"], "taken");
+        let token = asked.push.expect("token");
+        assert!(!rt.r.ctrl.deliver_push(token, body(serde_json::json!({}))));
+        for name in ["../x", "a/b", ".x", " ", &"x".repeat(101)] {
+            let line = serde_json::json!({
+                "type":"create_folder","req_id":1,"root_id":"r-1","name":name
+            });
+            send(&mut c, &line.to_string()).await;
+            assert_eq!(
+                next_raw(&mut c).await["error"]["code"],
+                "bad_request",
+                "{name}"
+            );
+        }
+        assert!(rt.asked.try_recv().is_err(), "nothing was routed");
+    }
+
+    #[tokio::test]
+    async fn a_list_follows_its_result_with_the_phones_own_req_id() {
+        let mut rt = routed(fast());
+        let mut c = pair(&rt.r, &phone()).await;
+        send(&mut c, r#"{"type":"list_projects","req_id":"l-1"}"#).await;
+        let asked = next_asked(&mut rt).await;
+        assert_eq!(asked.push, None, "a list owes nothing later");
+        let reply = serde_json::json!({
+            "ok":true,"push":{"type":"projects","items":[],"roots":[],"truncated":false}
+        });
+        rt.r.ctrl
+            .reply(asked.req_id, serde_json::from_value(reply).expect("reply"));
+        assert_eq!(next_raw(&mut c).await["type"], "result");
+        let list = next_raw(&mut c).await;
+        assert_eq!(
+            (&list["type"], &list["req_id"]),
+            (&"projects".into(), &"l-1".into())
+        );
     }
 
     /// The phone sends these around a prompt, with another app in front.

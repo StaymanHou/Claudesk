@@ -131,6 +131,20 @@ const ASYNC_COMMANDS: &[(&str, &str)] = &[
          holding that session's gate across both; the work runs on `on_blocking_worker`",
     ),
     (
+        "companion_project_roots",
+        "reads the project list and asks the disk about each parent folder, which macOS may hold up \
+         behind a permission prompt; the work runs on `on_blocking_worker`",
+    ),
+    (
+        "companion_create_folder",
+        "the same read, then one `create_dir`; the work runs on `on_blocking_worker`",
+    ),
+    (
+        "companion_await_ready",
+        "polls a starting session's records for up to its deadline (seconds) and may type into it; \
+         the work runs on `on_blocking_worker`",
+    ),
+    (
         "agent_availability",
         "its first call may exec `<cli> --version` (bounded at 5 s, M19 WP4); the work runs on \
          `on_blocking_worker`",

@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use tokio::sync::oneshot;
 
 use super::log::event as log;
@@ -32,6 +33,9 @@ pub type RequestEmit = Arc<dyn Fn(&BridgeRequest) -> bool + Send + Sync>;
 pub struct BridgeRequest {
     pub req_id: u64,
     pub request: Request,
+    /// The token `companion_push` hands back with the outcome, for a request that owes one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub push: Option<u64>,
 }
 
 /// The webview's answer, as `companion_reply` receives it.
@@ -40,6 +44,10 @@ pub struct WebReply {
     pub ok: bool,
     #[serde(default)]
     pub error: Option<WebError>,
+    /// A message to send the phone right after an ok `result` (a list). It names its own `type`;
+    /// the controller adds the phone's `req_id`.
+    #[serde(default)]
+    pub push: Option<Map<String, Value>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -87,7 +95,13 @@ impl Bridge {
     }
 
     /// Hand `request` to the webview and wait for its answer (at most the reply timeout).
-    pub async fn ask(&self, request: Request) -> Result<(), ErrorBody> {
+    /// `push`: the token of a push the request will owe once accepted. Answers the message to send
+    /// right after the `result`, if the webview gave one.
+    pub async fn ask(
+        &self,
+        request: Request,
+        push: Option<u64>,
+    ) -> Result<Option<Map<String, Value>>, ErrorBody> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         lock(&self.pending).insert(id, tx);
@@ -96,6 +110,7 @@ impl Bridge {
         if !(self.emit)(&BridgeRequest {
             req_id: id,
             request,
+            push,
         }) {
             log(&format!("request not delivered to the window: {kind}"));
             return Err(ErrorBody {
@@ -137,9 +152,9 @@ impl Bridge {
     }
 }
 
-fn into_result(reply: WebReply) -> Result<(), ErrorBody> {
+fn into_result(reply: WebReply) -> Result<Option<Map<String, Value>>, ErrorBody> {
     if reply.ok {
-        return Ok(());
+        return Ok(reply.push);
     }
     match reply.error {
         Some(WebError { code, message }) => match ErrorCode::from_wire(&code) {
@@ -173,6 +188,7 @@ mod tests {
     fn ok() -> WebReply {
         WebReply {
             ok: true,
+            push: None,
             error: None,
         }
     }
@@ -182,7 +198,7 @@ mod tests {
         let (emit, seen) = capturing();
         let b = Arc::new(Bridge::new(emit, Duration::from_secs(5)));
         let b2 = b.clone();
-        let wait = tokio::spawn(async move { b2.ask(Request::NewWorkspace).await });
+        let wait = tokio::spawn(async move { b2.ask(Request::NewWorkspace, None).await });
         for _ in 0..100 {
             if !lock(&seen).is_empty() {
                 break;
@@ -191,7 +207,7 @@ mod tests {
         }
         let id = lock(&seen)[0].req_id;
         assert!(b.reply(id, ok()));
-        assert_eq!(wait.await.expect("join"), Ok(()));
+        assert_eq!(wait.await.expect("join"), Ok(None));
         assert_eq!(b.waiting(), 0);
     }
 
@@ -199,7 +215,7 @@ mod tests {
     async fn no_answer_is_a_timeout_and_a_late_reply_is_dropped() {
         let (emit, seen) = capturing();
         let b = Bridge::new(emit, Duration::from_millis(50));
-        let err = b.ask(Request::Activate).await.expect_err("timeout");
+        let err = b.ask(Request::Activate, None).await.expect_err("timeout");
         assert_eq!(err.code, ErrorCode::Timeout);
         assert_eq!(b.waiting(), 0, "the timed-out entry is gone");
         let id = lock(&seen)[0].req_id;
@@ -216,7 +232,7 @@ mod tests {
             let (emit, seen) = capturing();
             let b = Arc::new(Bridge::new(emit, Duration::from_secs(5)));
             let b2 = b.clone();
-            let wait = tokio::spawn(async move { b2.ask(Request::NewWorkspace).await });
+            let wait = tokio::spawn(async move { b2.ask(Request::NewWorkspace, None).await });
             for _ in 0..100 {
                 if !lock(&seen).is_empty() {
                     break;
@@ -228,6 +244,7 @@ mod tests {
                 id,
                 WebReply {
                     ok: false,
+                    push: None,
                     error: Some(WebError {
                         code: code.into(),
                         message: "plain".into(),
@@ -241,7 +258,10 @@ mod tests {
     #[tokio::test]
     async fn a_failed_emit_answers_internal_at_once() {
         let b = Bridge::new(Arc::new(|_: &BridgeRequest| false), Duration::from_secs(5));
-        let err = b.ask(Request::NewWorkspace).await.expect_err("internal");
+        let err = b
+            .ask(Request::NewWorkspace, None)
+            .await
+            .expect_err("internal");
         assert_eq!(err.code, ErrorCode::Internal);
         assert_eq!(b.waiting(), 0);
     }
@@ -250,6 +270,7 @@ mod tests {
     fn the_request_payload_is_the_normalised_shape_with_its_type() {
         let v = serde_json::to_value(BridgeRequest {
             req_id: 3,
+            push: None,
             request: Request::Keys {
                 workspace_id: "ws-1".into(),
                 panel: None,

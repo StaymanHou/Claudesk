@@ -23,6 +23,7 @@ function workspace(
   return registerWorkspaceTargets("ws-1", {
     focusTerminal: () => {},
     mayTakeFocus: () => true,
+    relaunch: () => {},
     runCommand: async () => null,
     terminalKeys: async () => null,
     scrollTerminal: async () => null,
@@ -96,6 +97,8 @@ describe("answerRequest", () => {
       promote: (id) => order.push(`promote ${id}`),
       openPicker: () => true,
       centerStage: () => null,
+      openProject: () => {},
+      openWorkspaces: () => [],
     });
     expect(
       await answerRequest({ type: "focus_workspace", workspace_id: "ws-1" }),

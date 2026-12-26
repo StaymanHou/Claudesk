@@ -76,9 +76,13 @@ describe("a workspace reports its header commands", () => {
     ).toHaveLength(n);
     expect(
       commandsFor(MOUNTED_ID).filter(
-        (c) => !c.startsWith("show_") && c !== "remote_session",
+        (c) => c === "clear" || c === "session_restore",
       ),
     ).toEqual(shown);
+    // The start commands go with the skill row, not with a button of their own on the phone's side.
+    const row = shown.includes("session_restore");
+    for (const c of ["product_vision", "session_start"] as const)
+      expect(commandsFor(MOUNTED_ID).includes(c), c).toBe(row);
   });
 
   it.each([

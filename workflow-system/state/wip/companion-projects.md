@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: Projects from the phone (`projects`)
 
 **Workflow:** feature
-**State:** plan (complete)
+**State:** build (Phase 2)
 **Created:** 2026-12-26
 **Entry:** spec (complex feature)
 
@@ -37,7 +37,7 @@ So the feature ends when Claude Code is working on the idea, not when a workspac
 - **AC-4** `open_project` does what a click on the picker row does, auto-resume included, through the SAME open path. An already open project comes to center stage. Where the Mac would ask Reconnect / End for a live SSH session, the phone's open reconnects: that loses nothing. What cannot work at all (missing profile, unreachable host) is `failed` with the reason.
 - **AC-5** `open_folder` / `create_folder` add the project with default settings (`add_project`, no `initial`) and open it with no auto-resume, as Open Folder does.
 - **AC-6** `create_folder` names: 1–100 characters after trimming; no `/`, `:` or control characters; no leading dot. An existing name is refused, saying so. The folder is made directly inside the root (root resolved through symlinks, one non-recursive create), never anywhere else. If the open then fails, the folder stays and the message says so.
-- **AC-7** Ids are opaque, handed out by Claudesk, and good until the next list of that kind or the end of the connection. An unknown or stale id is refused. **No path ever crosses the link.**
+- **AC-7** Ids are opaque, handed out by Claudesk, and good until the next list of that kind or the end of the connection. An unknown or stale id is refused. **The phone never names a path;** `roots[].path` is sent only to be shown, from `~/` (operator, 2026-12-26).
 - **AC-8** Every line stays under 64 KiB: lists are cut and `truncated` set.
 
 **On the Mac**
@@ -102,7 +102,7 @@ So the feature ends when Claude Code is working on the idea, not when a workspac
 
 ## Work Tree
 
-- [ ] Phase 1: a new idea from the phone (roots, create, ready, start commands)  <!-- status: NOT-STARTED -->
+- [x] Phase 1: a new idea from the phone (roots, create, ready, start commands)  
   **Observable outcomes:**
   - CLI: `cargo test companion_link` exits 0, covering names (each AC-6 rule), create under a symlinked root, an existing name, roots from two or more listed projects and the fallback, push order, exactly one push, and the 30 s failure
   - Browser + link (state-changing: dev app, stand-in phone, scratch folders and dev `projects.json` rows, removed afterwards): `list_projects` returns `roots` and no path; `create_folder` under an UNTRUSTED scratch root → `result`, then `opened` within 10 s, and `sessions/<pid>.json` reads `idle`
@@ -113,17 +113,27 @@ So the feature ends when Claude Code is working on the idea, not when a workspac
   **Alignment questions:**
   - The main flow over the stand-in phone, recorded step by step: is this the path from an idea to a recorded vision you meant?
   - (decision) The folders offered for a new project, from your real list: are these the right places, in the right order?
-  - [ ] P1.1 Rust: the messages, limits and `features`; the push token and `companion_push`  <!-- status: NOT-STARTED -->
-  - [ ] P1.2 Rust: roots, name rules and the single create, as pure functions plus thin commands  <!-- status: NOT-STARTED -->
-  - [ ] P1.3 Rust: `startup.rs` (ready / asks trust / asks bypass / exited) and the answer loop, with an injected reader and writer  <!-- status: NOT-STARTED -->
-  - [ ] P1.4 Webview: `list_projects` (roots and items), id tables cleared when the phone disconnects  <!-- status: NOT-STARTED -->
-  - [ ] P1.5 Webview: `create_folder` → add, open without auto-resume, wait for ready, push; one retry if the session exits  <!-- status: NOT-STARTED -->
-  - [ ] P1.6 `product_vision` and `session_start` in `commands` and `runCommand`  <!-- status: NOT-STARTED -->
-  - [ ] P1.7 Tests through the real App and real Workspace, mutation-proved; the stand-in client's commands; arch §E/§F  <!-- status: NOT-STARTED -->
-  - [ ] verify-auto  <!-- status: NOT-STARTED -->
-  - [ ] verify-self  <!-- status: NOT-STARTED -->
-  - [ ] verify-human  <!-- status: NOT-STARTED -->
-  - [ ] verify-codify  <!-- status: NOT-STARTED -->
+  - [x] P1.1 Rust: the messages, limits and `features`; the push token and `companion_push`
+  - [x] P1.2 Rust: roots, name rules and the single create, as pure functions plus thin commands
+  - [x] P1.3 Rust: `startup.rs` (ready / asks trust / asks bypass / exited) and the answer loop, with an injected reader and writer
+  - [x] P1.4 Webview: `list_projects` (roots and items), id tables cleared when the phone disconnects
+  - [x] P1.5 Webview: `create_folder` → add, open without auto-resume, wait for ready, push; one retry if the session exits
+  - [x] P1.6 `product_vision` and `session_start` in `commands` and `runCommand`
+  - [x] P1.7 Tests through the real App and real Workspace, mutation-proved; the stand-in client's commands; arch §E/§F
+  - [x] verify-auto (webview lane EXIT 0, 4661 tests; Rust lane EXIT 0)
+  - [x] verify-self (orchestrator-driven: the bridge is not in subagents. Dev app HIDDEN, stand-in phone over the real TLS link; `link.json` and the dev project list restored, the test folder removed)
+    - [x] list — evidence: `features ['key_panel','projects']`; `roots` = projects, claudesk-scratch; no path in the push
+    - [x] create under an untrusted parent — evidence: `result` ok, one `project_open` `opened` 0.86 s later; Chrome stayed in front
+    - [x] start — evidence: `product_vision`, `deliver_text`, `send_prompt` sent at once; the transcript holds `/product-vision`, then the dictated idea, then "Got it: an app that turns your voice memos into a weekly plan."
+    - [x] refusals — evidence: `../x`, `a/b`, `.x`, empty, 101 characters, an existing name and a stale id each refused in words; nothing made
+    - [x] tests — evidence: 23 mutants; 20 killed at once, two got a test (typing pace, forgotten pushes), one is equivalent (an SSH row's parent is never a folder on this Mac)
+    - align: the main flow — evidence: the timings and transcript above
+    - align: the places offered — evidence: on the real list, six folders led by the ones with 14 and 10 projects
+  - [x] verify-human
+    - [x] P1.verify-human.1 the path from an idea to a recorded vision (operator: all good)
+    - [x] P1.verify-human.2 (decision) all six places, in this order, each shown as its path from `~/` (operator)
+  - [x] verify-codify
+    Test scope: full — suite not long (runtimes.md: 53 s in two lanes)
 
 - [ ] Phase 2: open a listed project  <!-- status: NOT-STARTED; depends on Phase 1 -->
   **Observable outcomes:**
@@ -161,12 +171,13 @@ So the feature ends when Claude Code is working on the idea, not when a workspac
   - [ ] verify-codify  <!-- status: NOT-STARTED -->
 
 ## Current Node
-- **Path:** Feature > Phase 1 > P1.1
-- **Active scope:** P1.1
+- **Path:** Feature > Phase 2 > P2.1
+- **Active scope:** P2.1
 - **Blocked:** none
-- **Unvisited:** Phase 2, Phase 3
+- **Unvisited:** Phase 3
 - **Open discoveries:** none
 
 ## Discoveries
+- [NOTE-2026-12-26] the live run left a trust record and a transcript for the removed `zz-phone-idea` folder in the default profile; harmless.
 - [PROBE-2026-12-26] left ten trust records for removed `zz-trust-*` folders in the dev profile's `.claude.json`; harmless.
 - [SURFACED-2026-12-26] feature-spec — design-priors.md exceeds size guard (465 lines); read the headings and the eight priors that could apply.

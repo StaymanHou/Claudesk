@@ -4,7 +4,8 @@
 //
 // - `commands`: the subset of `clear` / `session_restore` / `show_docs` / `show_prompt` /
 //   `remote_session` it offers RIGHT NOW (`show_prompt` always: every workspace has a Prompt tab;
-//   the last has no control on the Mac: a local CC session that is running).
+//   `remote_session` has no control on the Mac: a local CC session that is running), plus
+//   `product_vision` / `session_start` wherever the skill row shows (the first is phone-only).
 //   Written by `Workspace.tsx` from the very booleans that decide whether the two header buttons
 //   and the Docs tab render (`showClearButton`, `showSkillButtons`, the workflow funnel), so the
 //   phone's keys and the Mac cannot disagree.
@@ -29,7 +30,9 @@ export type CompanionCommand =
   | "session_restore"
   | "show_docs"
   | "show_prompt"
-  | "remote_session";
+  | "remote_session"
+  | "product_vision"
+  | "session_start";
 export type FocusRecord = "terminal" | "prompt";
 export type FocusSurface = FocusRecord | "other";
 /**
@@ -76,6 +79,8 @@ export function companionCommands(shown: {
   restore: boolean;
   docs: boolean;
   remoteSession: boolean;
+  /** The workflow skill row is shown (the same condition as `restore`). */
+  startWork: boolean;
 }): CompanionCommand[] {
   const out: CompanionCommand[] = [];
   if (shown.clear) out.push("clear");
@@ -83,6 +88,7 @@ export function companionCommands(shown: {
   if (shown.docs) out.push("show_docs");
   out.push("show_prompt");
   if (shown.remoteSession) out.push("remote_session");
+  if (shown.startWork) out.push("product_vision", "session_start");
   return out;
 }
 

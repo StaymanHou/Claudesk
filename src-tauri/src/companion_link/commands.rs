@@ -10,7 +10,7 @@
 //! returns the URI, for the stand-in phone (`tooling/companion-client/`).
 
 use std::net::SocketAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -27,12 +27,14 @@ use super::log::event as log;
 use super::protocol::ErrorBody;
 use super::read_side::StatusSource;
 use super::remote_session::{RemoteSessions, StatusRead};
+use super::startup::{Look, Startup};
 use super::store::keystore::key_store_for;
 use super::tls::{fingerprint_hex, Fingerprint};
 use crate::cc_session::{
     commands::{inject_bytes, InjectPurpose},
     SessionRegistry,
 };
+use crate::cc_status_file::Activity;
 use crate::config_store::profiles::ConfigTarget;
 use crate::status_broadcaster::commands::STATUS_EVENT;
 use crate::status_broadcaster::SharedRegistry;
@@ -330,6 +332,150 @@ pub async fn companion_remote_session(
         )
     })
     .await
+}
+
+/// A folder a new project may be made in, for the webview: it hands the phone an id for `path`
+/// and `shown` to display.
+#[derive(Serialize)]
+pub struct ProjectRoot {
+    path: PathBuf,
+    shown: String,
+}
+
+/// The folders a new project may be made in ([`super::projects::roots`]).
+#[tauri::command]
+pub async fn companion_project_roots(app: tauri::AppHandle) -> Result<Vec<ProjectRoot>, String> {
+    crate::blocking::on_blocking_worker("reading the project folders", move || {
+        let home = app.path().home_dir().ok();
+        Ok(project_roots(&app)?
+            .into_iter()
+            .map(|path| ProjectRoot {
+                shown: super::projects::shown(home.as_deref(), &path),
+                path,
+            })
+            .collect())
+    })
+    .await
+}
+
+fn project_roots(app: &tauri::AppHandle) -> Result<Vec<PathBuf>, String> {
+    // ⚠️ Fixed words: these errors reach the phone, and a store error may name a path.
+    let projects = crate::config_store::commands::resolve_data_dir(app)
+        .ok()
+        .and_then(|dir| crate::config_store::read_projects(&dir).ok())
+        .ok_or("Claudesk could not read its project list.")?;
+    Ok(super::projects::roots(&projects))
+}
+
+/// Make `name` in `root` (one of [`companion_project_roots`], asked again here). `Err` is in words
+/// for the phone and names no path.
+#[tauri::command]
+pub async fn companion_create_folder(
+    app: tauri::AppHandle,
+    root: PathBuf,
+    name: String,
+) -> Result<PathBuf, String> {
+    crate::blocking::on_blocking_worker("making a project folder", move || {
+        super::projects::create_in(&project_roots(&app)?, &root, &name)
+    })
+    .await
+}
+
+/// Wait up to `within_ms` until the session a phone request just opened takes input, or say what
+/// it is stuck on ([`super::startup`]). `answer_trust` answers "trust this folder?" with Yes: ⚠️ only
+/// for a folder the request itself created, or on the phone's own answer.
+///
+/// A session with no local status file (another agent, a remote one) is ready once it runs.
+#[tauri::command]
+pub async fn companion_await_ready(
+    app: tauri::AppHandle,
+    session_id: String,
+    project_path: PathBuf,
+    answer_trust: bool,
+    within_ms: u64,
+) -> Result<Startup, String> {
+    crate::blocking::on_blocking_worker("waiting for the session to start", move || {
+        let registry = app.state::<Mutex<SessionRegistry>>();
+        let (pid, permission) = {
+            let reg = registry
+                .lock()
+                .map_err(|_| "session registry lock poisoned".to_string())?;
+            let Ok(pid) = remote_control_pid(&reg, &session_id) else {
+                return reg
+                    .pid(&session_id)
+                    .map(|_| Startup::Ready)
+                    .map_err(|e| e.to_string());
+            };
+            (pid, reg.spawn_permission(&session_id).ok())
+        };
+        let target = crate::config_store::commands::live_config_target(
+            &app,
+            &registry,
+            &project_path,
+            Some(&session_id),
+        );
+        let (Some(pid), Some(home), Some(target)) = (pid, app.path().home_dir().ok(), target)
+        else {
+            return Err("that session cannot be watched".to_string());
+        };
+        let look = startup_look(&home, &target, &project_path, pid, permission);
+        let answer = || {
+            let done = inject_bytes(
+                &registry,
+                &session_id,
+                super::startup::YES,
+                InjectPurpose::Core,
+                |_| {},
+            );
+            if let Err(e) = done {
+                log(&format!("answering the trust question failed: {e}"));
+            }
+        };
+        let within = Duration::from_millis(within_ms);
+        Ok(super::startup::wait(look, answer, answer_trust, within))
+    })
+    .await
+}
+
+/// One look at the records that say how far session `pid` has come.
+fn startup_look(
+    home: &Path,
+    target: &ConfigTarget,
+    project_path: &Path,
+    pid: u32,
+    permission: Option<crate::cc_session::SpawnPermission>,
+) -> impl FnMut() -> Look {
+    let root = crate::transcript::commands::transcript_root(home, target.clone());
+    let status = crate::cc_status_file::status_file_path(&root, pid);
+    let trust = crate::folder_trust::claude_json_path(home, target);
+    let settings = crate::bypass_prompt::settings_path(home, target);
+    let project = project_path.to_path_buf();
+    move || Look {
+        started: crate::cc_status_file::read_status(&status, pid)
+            .is_ok_and(|s| s.activity != Activity::Unknown),
+        alive: process_runs(pid),
+        trusted: crate::folder_trust::is_trusted_on_disk(&trust, &project),
+        bypass_due: !crate::bypass_prompt::dialog_cleared(
+            permission,
+            crate::bypass_prompt::facts_on_disk(&settings),
+        ),
+    }
+}
+
+/// Whether process `pid` still exists (signal 0 checks, and sends nothing).
+fn process_runs(pid: u32) -> bool {
+    i32::try_from(pid).is_ok_and(|pid| unsafe { libc::kill(pid, 0) } == 0)
+}
+
+/// The outcome of a request that owes the phone a `project_open`. `false` = too late, or already
+/// told. Takes one lock; never waits.
+#[tauri::command]
+pub fn companion_push(
+    link: State<'_, LinkController>,
+    token: u64,
+    body: serde_json::Map<String, serde_json::Value>,
+) -> bool {
+    link.deliver_push(token, body)
 }
 
 /// [`companion_remote_session`] without its `AppHandle`: which status file, whose Ctrl+S time, and

@@ -155,6 +155,7 @@ async function mount({
       returnedFocus.count += 1;
     },
     mayTakeFocus: () => mayTake.focus,
+    relaunch: () => {},
     runCommand: async () => null,
     terminalKeys: async (keys) => {
       if (!terminalKeys.allowed)
@@ -168,6 +169,8 @@ async function mount({
     promote: () => {},
     openPicker: () => true,
     centerStage: () => (center ? ID : null),
+    openProject: () => {},
+    openWorkspaces: () => [],
   });
   host = document.createElement("div");
   document.body.appendChild(host);

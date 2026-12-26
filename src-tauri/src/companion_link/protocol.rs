@@ -14,8 +14,9 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 pub const PROTOCOL_VERSION: u32 = 1;
 
 /// `hello.features` (arch §E delta 14): what this build adds to v1 beyond the per-workspace
-/// `commands`, so the phone can tell. `key_panel` = `keys.panel` + `focus.right_tab`.
-pub const FEATURES: &[&str] = &["key_panel"];
+/// `commands`, so the phone can tell. `key_panel` = `keys.panel` + `focus.right_tab`; `projects` =
+/// listing, opening and creating projects.
+pub const FEATURES: &[&str] = &["key_panel", "projects"];
 
 /// The longest line accepted, in bytes, excluding the `\n`.
 pub const MAX_LINE_BYTES: usize = 64 * 1024;
@@ -155,6 +156,10 @@ pub enum RunCommandName {
     /// Front the workspace's Prompt tab and point its keys there, with no text. Never activates
     /// the window.
     ShowPrompt,
+    /// Type `/product-vision` (phone only: the Mac has no button for it).
+    ProductVision,
+    /// The header row's `/session-start` button.
+    SessionStart,
     /// Turn on Claude Code Remote Control; the ID follows in a push ([`super::remote_session`]).
     RemoteSession,
 }
@@ -208,6 +213,13 @@ pub enum Request {
         panel: Option<Panel>,
         keys: Vec<KeyEntry>,
     },
+    /// The places a new project may go (and the listed projects). Answered with one `projects`.
+    ListProjects,
+    /// Make a folder in one of those places, add it and open it. One `project_open` follows.
+    CreateFolder {
+        root_id: String,
+        name: String,
+    },
     Activate,
     NewWorkspace,
     Picker {
@@ -216,6 +228,11 @@ pub enum Request {
 }
 
 impl Request {
+    /// Whether an ok `result` promises a later `project_open` push.
+    pub fn owes_project_open(&self) -> bool {
+        matches!(self, Request::CreateFolder { .. })
+    }
+
     /// The wire name, for log lines (a TYPE, never a field value).
     pub fn kind(&self) -> &'static str {
         match self {
@@ -225,6 +242,8 @@ impl Request {
             Request::RunCommand { .. } => "run_command",
             Request::Scroll { .. } => "scroll",
             Request::Keys { .. } => "keys",
+            Request::ListProjects => "list_projects",
+            Request::CreateFolder { .. } => "create_folder",
             Request::Activate => "activate",
             Request::NewWorkspace => "new_workspace",
             Request::Picker { .. } => "picker",
@@ -323,6 +342,26 @@ pub fn parse_line(line: &[u8]) -> InMsg {
             req_id,
             req: Request::NewWorkspace,
         },
+        "list_projects" => InMsg::Request {
+            req_id,
+            req: Request::ListProjects,
+        },
+        "create_folder" => {
+            let (Some(root_id), Some(name)) = (str_field("root_id"), str_field("name")) else {
+                return bad(req_id);
+            };
+            // The name's own rules, before anything reaches the webview.
+            match super::projects::folder_name(&name) {
+                Ok(name) => InMsg::Request {
+                    req_id,
+                    req: Request::CreateFolder {
+                        root_id,
+                        name: name.to_string(),
+                    },
+                },
+                Err(why) => refused(req_id, ErrorCode::BadRequest, why),
+            }
+        }
         "picker" => {
             let action = match obj.get("action").and_then(Value::as_str) {
                 Some("up") => PickerAction::Up,
@@ -358,6 +397,8 @@ pub fn parse_line(line: &[u8]) -> InMsg {
                         Some("session_restore") => RunCommandName::SessionRestore,
                         Some("show_docs") => RunCommandName::ShowDocs,
                         Some("show_prompt") => RunCommandName::ShowPrompt,
+                        Some("product_vision") => RunCommandName::ProductVision,
+                        Some("session_start") => RunCommandName::SessionStart,
                         Some("remote_session") => RunCommandName::RemoteSession,
                         _ => return bad(req_id),
                     };

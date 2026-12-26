@@ -16,7 +16,7 @@ WP4 commands (each sends ONE request, prints its `result` and exits 1 if it was 
 
   client.py activate
   client.py focus_workspace <ws-id>
-  client.py run_command <ws-id> clear|session_restore|show_docs|show_prompt|remote_session
+  client.py run_command <ws-id> clear|session_restore|show_docs|show_prompt|remote_session|product_vision|session_start
                                                   (remote_session also waits for its push)
   client.py new_workspace
   client.py picker up|down|enter|cancel
@@ -280,7 +280,8 @@ def main():
         q.set_defaults(func=cmd_request)
     rc = sub.add_parser("run_command")
     rc.add_argument("ws")
-    rc.add_argument("command", choices=["clear", "session_restore", "show_docs", "show_prompt", "remote_session"])
+    rc.add_argument("command", choices=["clear", "session_restore", "show_docs", "show_prompt", "remote_session",
+                                       "product_vision", "session_start"])
     rc.set_defaults(func=cmd_request)
     dt = sub.add_parser("deliver_text")
     dt.add_argument("ws")

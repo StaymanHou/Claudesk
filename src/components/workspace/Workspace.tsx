@@ -57,6 +57,7 @@ import {
   type HeaderCommand,
 } from "../../companion/companionTargets";
 import { sendTerminalBytes, sendTerminalKeys } from "../../companion/keyBytes";
+import { PHONE_SKILLS } from "../../companion/phoneSkills";
 import { NOTHING_TO_SCROLL } from "../../companion/panelScroll";
 import { deriveRightSurface } from "./rightSurface";
 import {
@@ -166,6 +167,8 @@ const COMMAND_ABSENT: Record<HeaderCommand, string> = {
   session_restore: "This workspace has no restore button right now.",
   remote_session:
     "This workspace has no running Claude Code session on this Mac.",
+  product_vision: "Workflow commands are not available in this workspace.",
+  session_start: "Workflow commands are not available in this workspace.",
 };
 
 /** Why both turn buttons are closed while Claude Code draws fullscreen (operator ruling R4). */
@@ -1011,6 +1014,7 @@ export function Workspace({
         restore: skillRowShown,
         docs: workflowEnabled,
         remoteSession: remoteSessionShown,
+        startWork: skillRowShown,
       }),
     );
   }, [
@@ -1039,6 +1043,7 @@ export function Workspace({
     () =>
       registerWorkspaceTargets(workspaceId, {
         focusTerminal: () => ccPaneRef.current?.focus(),
+        relaunch: () => ccPaneRef.current?.relaunch(),
         mayTakeFocus: () => {
           const held = document.activeElement;
           if (held === null || held === document.body) return true;
@@ -1063,12 +1068,12 @@ export function Workspace({
               code: "internal" as const,
               message: String(e),
             }));
-          // The buttons' own fires: clear's, and the restore button's `fireSkill(command)`.
+          // The buttons' own fires: clear's, and the skill row's `fireSkill(command)`.
           const fire = companionFireRef.current;
           const toast =
             command === "clear"
               ? await fire.fireClear()
-              : await fire.fireSkill(RESTORE_COMMAND);
+              : await fire.fireSkill(PHONE_SKILLS[command]);
           return toast === null ? null : { code: "internal", message: toast };
         },
         // `keys` with the record on the terminal: the VT bytes through THE injection funnel

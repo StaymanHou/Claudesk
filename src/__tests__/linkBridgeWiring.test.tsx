@@ -22,6 +22,7 @@ import {
   noteFocus,
   resetCompanionStoreForTests,
 } from "../companion/companionStore";
+import { LINK_STATE_EVENT } from "../companion/linkState";
 import { encodeBase64 } from "../cc/bridge";
 
 (
@@ -66,7 +67,18 @@ let nextReq = 1;
 /** What Rust answers `companion_remote_session` (null = accepted). */
 let remoteSessionAnswer: () => unknown = () => null;
 
+/** What Rust answers for the phone's projects (`companion_*`), and what it was asked. */
+const PLACE = "/tmp/scratch/secret-place";
+const NEW = `${PLACE}/my idea`;
+const projects = {
+  create: (): string => NEW,
+  /** One answer per `companion_await_ready`, in order; the last repeats. */
+  startup: ["ready"] as string[],
+};
+
 beforeEach(() => {
+  projects.create = () => NEW;
+  projects.startup = ["ready"];
   localStorage.clear();
   resetCompanionStoreForTests();
   gate.enabled = false;
@@ -74,7 +86,19 @@ beforeEach(() => {
   bootIpc((cmd) => {
     if (cmd === "list_projects" || cmd === "prune_missing_projects") return [];
     if (cmd === "picker_announce_actions") return {};
-    if (cmd === "companion_reply") return true;
+    if (cmd === "companion_reply" || cmd === "companion_push") return true;
+    if (cmd === "companion_project_roots")
+      return [
+        { path: PLACE, shown: "~/secret-place" },
+        { path: "/tmp/scratch", shown: "~/x/scratch" },
+      ];
+    if (cmd === "companion_create_folder") return projects.create();
+    if (cmd === "add_project")
+      return { project_path: NEW, last_opened_at: 1, supervisor_enabled: true };
+    if (cmd === "companion_await_ready")
+      return projects.startup.length > 1
+        ? projects.startup.shift()
+        : projects.startup[0];
     if (cmd === "companion_remote_session") return remoteSessionAnswer();
     return null;
   });
@@ -134,10 +158,10 @@ function focusedId(): string | null {
 }
 
 /** Send one request as Rust does and return the bridge's `companion_reply` result. */
-async function request(req: LinkRequest) {
+async function request(req: LinkRequest, push?: number) {
   const reqId = nextReq++;
   await act(async () => {
-    await emit(REQUEST_EVENT, { req_id: reqId, request: req });
+    await emit(REQUEST_EVENT, { req_id: reqId, request: req, push });
   });
   await settle();
   const replies = calls.filter(
@@ -147,6 +171,7 @@ async function request(req: LinkRequest) {
   return replies[0].args.result as {
     ok: boolean;
     error?: { code: string; message: string };
+    push?: Record<string, unknown>;
   };
 }
 
@@ -425,4 +450,180 @@ describe("the companion bridge on the real App", () => {
     expect(after.error?.code).toBe("unknown_workspace");
     expect(injects()).toEqual([]);
   });
+});
+
+describe("projects from the phone", () => {
+  const TOKEN = 7;
+  const outcomes = () =>
+    calls.filter((c) => c.cmd === "companion_push").map((c) => c.args);
+  const asked = (cmd: string) => calls.filter((c) => c.cmd === cmd);
+
+  /** The first place's id, from a fresh list. */
+  async function place(): Promise<string> {
+    const res = await request({ type: "list_projects" });
+    expect(res.ok).toBe(true);
+    return (res.push!.roots as { root_id: string }[])[0].root_id;
+  }
+  const create = (root_id: string) =>
+    request({ type: "create_folder", root_id, name: "my idea" }, TOKEN);
+  /** The new workspace's pane reports a live session, as a resolved spawn does. */
+  async function session(id: string, sid: string) {
+    await act(async () => paneFor(id).props!.onSessionId!(sid));
+    // Longer than the wait's own 50 ms look.
+    for (let i = 0; i < 6; i++) await settle();
+  }
+
+  it("the places go out as ids, with their path from ~ to show and never the real one", async () => {
+    await mountApp();
+    const res = await request({ type: "list_projects" });
+    expect(res.push).toMatchObject({
+      type: "projects",
+      roots: [
+        { name: "secret-place", path: "~/secret-place" },
+        { name: "scratch", path: "~/x/scratch" },
+      ],
+    });
+    expect(JSON.stringify(res)).not.toContain("/tmp");
+  });
+
+  it.each([
+    ["with no workspace open", mountApp],
+    ["with workspaces open", mountWithTwo],
+  ])(
+    "%s: makes the folder, opens it with no auto-resume at center stage, and says opened once it is ready",
+    async (_w, mount) => {
+      await mount();
+      const root = await place();
+      expect(await create(root)).toEqual({ ok: true });
+      expect(asked("companion_create_folder").map((c) => c.args)).toEqual([
+        { root: PLACE, name: "my idea" },
+      ]);
+      expect(asked("add_project").map((c) => c.args)).toEqual([
+        { path: NEW, initial: null },
+      ]);
+      const id = idOf("my idea");
+      expect(focusedId()).toBe(id);
+      expect(paneFor(id).props!.openIntent).toBe("no-fire");
+      expect(outcomes(), "not before there is a session").toEqual([]);
+      expect(asked("companion_await_ready")).toEqual([]);
+      await session(id, "cc-new");
+      expect(asked("companion_await_ready").map((c) => c.args)).toEqual([
+        expect.objectContaining({
+          sessionId: "cc-new",
+          projectPath: NEW,
+          answerTrust: true,
+        }),
+      ]);
+      expect(outcomes()).toEqual([
+        { token: TOKEN, body: { state: "opened", workspace_id: id } },
+      ]);
+    },
+  );
+
+  it("a session that ends as it starts is started once more, then given up on", async () => {
+    await mountApp();
+    projects.startup = ["exited"];
+    await create(await place());
+    const id = idOf("my idea");
+    await session(id, "cc-1");
+    expect(paneFor(id).relaunches).toBe(1);
+    expect(outcomes(), "the old session is not asked again").toEqual([]);
+    expect(asked("companion_await_ready")).toHaveLength(1);
+    await session(id, "cc-2");
+    expect(paneFor(id).relaunches).toBe(1);
+    expect(outcomes()).toEqual([
+      {
+        token: TOKEN,
+        body: {
+          state: "failed",
+          message: expect.stringContaining("The folder was made"),
+        },
+      },
+    ]);
+  });
+
+  it("a second start that gets ready is opened", async () => {
+    await mountApp();
+    projects.startup = ["exited", "ready"];
+    await create(await place());
+    const id = idOf("my idea");
+    await session(id, "cc-1");
+    await session(id, "cc-2");
+    expect(outcomes()).toEqual([
+      { token: TOKEN, body: { state: "opened", workspace_id: id } },
+    ]);
+  });
+
+  it.each([
+    ["asks_bypass", /Bypass Permissions/],
+    ["timed_out", /in time/],
+  ])("%s is a failure in words", async (startup, words) => {
+    await mountApp();
+    projects.startup = [startup];
+    await create(await place());
+    await session(idOf("my idea"), "cc-1");
+    expect(outcomes()).toHaveLength(1);
+    expect(outcomes()[0].body).toMatchObject({
+      state: "failed",
+      message: expect.stringMatching(words),
+    });
+  });
+
+  it("a folder that cannot be made is refused in Rust's words: nothing is added, opened or pushed", async () => {
+    await mountApp();
+    projects.create = () => {
+      throw "There is already something with that name there.";
+    };
+    expect(await create(await place())).toEqual({
+      ok: false,
+      error: {
+        code: "bad_request",
+        message: "There is already something with that name there.",
+      },
+    });
+    expect(asked("add_project")).toEqual([]);
+    expect(outcomes()).toEqual([]);
+    expect(host!.querySelector('[data-testid^="filmstrip-close-"]')).toBeNull();
+  });
+
+  it("an id is void after the next list and after the phone disconnects", async () => {
+    await mountApp();
+    const first = await place();
+    const second = await place();
+    expect((await create(first)).error?.code).toBe("surface_absent");
+    const link = (connected: boolean) =>
+      act(async () => emit(LINK_STATE_EVENT, { connected }));
+    await link(true);
+    expect((await create(second)).ok, "still connected").toBe(true);
+    const third = await place();
+    await link(false);
+    expect((await create(third)).error?.code).toBe("surface_absent");
+    expect(asked("companion_create_folder")).toHaveLength(1);
+  });
+
+  it.each([
+    ["product_vision", "/product-vision"],
+    ["session_start", "/session-start"],
+  ] as const)(
+    "%s types its command as a workflow injection, only with the workflow features on",
+    async (command, typed) => {
+      await mountWithTwo();
+      const run = () =>
+        request({ type: "run_command", workspace_id: ids.a, command });
+      expect((await run()).error?.code).toBe("surface_absent");
+      expect(injects()).toEqual([]);
+      await act(async () => root!.unmount());
+      host!.remove();
+      gate.enabled = true;
+      await mountWithTwo();
+      expect(await run()).toEqual({ ok: true });
+      expect(injects().map((c) => c.args)).toEqual([
+        {
+          sessionId: "cc-a",
+          data: encodeBase64(`${typed}\r`),
+          purpose: "workflow",
+        },
+      ]);
+    },
+  );
 });

@@ -17,6 +17,7 @@
 // A tiny registry, not React state: the bridge reads it at request time.
 
 import type { CompanionCommand } from "./companionStore";
+import type { Agent } from "../state/agentCaps";
 import type { KeyEntry } from "./linkBridge";
 
 /** The commands `Workspace` runs; the `show_*` ones are the right panel's (`PanelTargets`). */
@@ -27,7 +28,7 @@ export type HeaderCommand = Exclude<
 
 /** What a refused handle says, in plain words for the phone. */
 export interface Refusal {
-  code: "surface_absent" | "internal" | "waiting_for_answer";
+  code: "surface_absent" | "internal" | "waiting_for_answer" | "bad_request";
   message: string;
 }
 
@@ -41,6 +42,8 @@ export interface WorkspaceTargets {
    * Every text or send command asks this first; it never decides where the phone's keys land.
    */
   mayTakeFocus(): boolean;
+  /** Start the agent again in this workspace (its "Session ended" button). */
+  relaunch(): void;
   /**
    * Run a header command through the button's own path. Resolves `null` once the command was
    * sent, or a refusal (the button is not shown here, or the session refused the injection).
@@ -104,6 +107,10 @@ export interface AppTargets {
    * full-screen picker is already the whole window, so there is nothing to open.
    */
   openPicker(): boolean;
+  /** Open `path` at center stage as Open Folder does: no auto-resume. */
+  openProject(path: string, agent: Agent): void;
+  /** Every open workspace, with its live session (`null` while none runs). */
+  openWorkspaces(): { id: string; path: string; sessionId: string | null }[];
   /** The center-stage workspace id, or `null` (the picker view). */
   centerStage(): string | null;
 }

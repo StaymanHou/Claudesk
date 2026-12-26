@@ -289,10 +289,12 @@ function App() {
   useLinkBridge();
   const viewRef = useRef(view);
   const centerIdRef = useRef(focusedId);
+  const workspacesRef = useRef(workspaces);
   useEffect(() => {
     viewRef.current = view;
     centerIdRef.current = focusedId;
-  }, [view, focusedId]);
+    workspacesRef.current = workspaces;
+  }, [view, focusedId, workspaces]);
   useEffect(
     () =>
       registerAppTargets({
@@ -304,10 +306,18 @@ function App() {
           setShowPicker(true);
           return true;
         },
+        openProject: (path, agent) =>
+          openWorkspace(path, null, "no-fire", agent),
+        openWorkspaces: () =>
+          workspacesRef.current.map((w) => ({
+            id: w.id,
+            path: w.project_path,
+            sessionId: w.cc_session_id,
+          })),
         centerStage: () =>
           viewRef.current === "workspace-open" ? centerIdRef.current : null,
       }),
-    [],
+    [openWorkspace],
   );
   // M10.9 WP2 — the app-global Settings panel (⌘, / Claudesk → Settings…). Declared
   // beside showDashboard because the two share one Esc handler below: they are both

@@ -62,6 +62,8 @@ pub struct Timings {
     /// this a busy main thread would hold every later phone command. ≥ `reply_timeout` + the
     /// activation's settles (`window.rs`).
     pub request_deadline: Duration,
+    /// How long after its `result` a `project_open` may take (promised to the phone: 30 s).
+    pub push_within: Duration,
 }
 
 impl Default for Timings {
@@ -75,6 +77,7 @@ impl Default for Timings {
             reply_timeout: Duration::from_secs(5),
             write_deadline: Duration::from_secs(10),
             request_deadline: Duration::from_secs(7),
+            push_within: Duration::from_secs(30),
         }
     }
 }
