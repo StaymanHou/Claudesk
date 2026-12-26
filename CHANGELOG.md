@@ -4,6 +4,8 @@
 
 - **Feature shipped:** The paired phone can say which panel its keys go to, bring up a workspace's Prompt before dictating, and see which right tab is in front; after it sends a prompt its keys go back to Claude Code, and no phone command takes the Mac's keyboard out of an open picker or dialog (on `main`, not yet released).
 - **Backlog resolved:** SURFACE-2026-12-24-STATUS-CHANNEL-INSTALLED-BUILD-CHECK (in part) — the installed v0.12.2, launched from Spotlight, registered its hooks and socket with no failure line and delivered 477 status events to open workspaces; the 250 ms cut of a forwarded remote connection is still open.
+- **Feature shipped:** From the paired phone alone, the operator can make a new project and start recording its vision, open any listed project, or open a folder Claudesk doesn't know, and answer Claude Code's trust and Bypass Permissions questions, each request ending in one honest "opened" or "failed" (on `main`, not yet released).
+- **Backlog resolved:** SURFACE-2026-12-26-COMPANION-PROJECTS-FROM-THE-PHONE — closed by companion-projects; the trust question is detected from Claude Code's own records, never from terminal output, and the companion project has the final message shapes.
 
 ## 2026-12-24
 

@@ -33,6 +33,12 @@ import {
 /** Everything from accepting a request to a ready session. Under Rust's 30 s (`push_within`). */
 export const OPEN_WITHIN_MS = 27_000;
 const LOOK_EVERY_MS = 50;
+/**
+ * How long the part BEFORE the `result` may take. ⚠️ Rust answers `timeout` by itself at 5 s
+ * (`reply_timeout`), so anything found out later than this must start nothing: a disk read can wait
+ * behind a macOS permission prompt.
+ */
+const ACCEPT_WITHIN_MS = 4_500;
 
 /** Rust's `startup::Startup`. */
 type Startup = "ready" | "asks_trust" | "asks_bypass" | "exited" | "timed_out";
@@ -147,6 +153,12 @@ const STARTING: Refusal = {
   code: "internal",
   message: "Claudesk is still starting up.",
 };
+/** The phone was told `timeout` already, so this is not seen. */
+const LATE: Refusal = {
+  code: "internal",
+  message: "That took too long, so nothing was opened.",
+};
+const tooLate = (asked: number) => Date.now() - asked > ACCEPT_WITHIN_MS;
 const STALE: Refusal = {
   code: "surface_absent",
   message: "That list is out of date. Refresh it and try again.",
@@ -243,14 +255,26 @@ export async function createProject(
   if (!app) return STARTING;
   const root = roots.path(rootId);
   if (root === undefined) return STALE;
-  const until = Date.now() + OPEN_WITHIN_MS;
+  const asked = Date.now();
   let path: string;
   try {
     path = await invoke<string>("companion_create_folder", { root, name });
   } catch (e) {
     return { code: "bad_request", message: String(e) };
   }
-  owe(token, openCreated(app, path, until));
+  if (tooLate(asked)) return LATE;
+  // Its trust question is answered Yes: the operator made this folder by asking for it, and it is
+  // empty.
+  owe(
+    token,
+    openAdded(
+      app,
+      path,
+      asked + OPEN_WITHIN_MS,
+      "The folder was made, but Claudesk could not add it.",
+      { yes: { trust: true }, also: KEPT },
+    ),
+  );
   return null;
 }
 
@@ -258,24 +282,25 @@ export async function createProject(
 const KEPT = " The folder was made and is in your project list.";
 
 /**
- * Add the folder this request just made and open it as Open Folder does (no auto-resume). The
- * trust question is answered with Yes: the operator made this folder by asking for it, and it is
- * empty.
+ * Add `path` and open it as Open Folder does: no auto-resume. `also` ends every failure after the
+ * add.
  */
-async function openCreated(
+async function openAdded(
   app: AppTargets,
   path: string,
   until: number,
+  notAdded: string,
+  then: { yes?: Yes; also?: string } = {},
 ): Promise<Outcome> {
   let agent;
   try {
     agent = readAgent((await addProject(path)).agent);
   } catch (e) {
-    console.warn("companion link: adding a created project failed", e);
-    return failed("The folder was made, but Claudesk could not add it.");
+    console.warn("companion link: adding a project failed", e);
+    return failed(notAdded);
   }
   app.openProject(path, null, "no-fire", agent);
-  return whenReady(app, path, until, { yes: { trust: true }, also: KEPT });
+  return whenReady(app, path, until, then);
 }
 
 /** The `folders` message for a place: what is in it and not in the project list. */
@@ -311,32 +336,27 @@ export async function openFolder(
   if (!app) return STARTING;
   const path = folders.path(id);
   if (path === undefined) return STALE;
-  const until = Date.now() + OPEN_WITHIN_MS;
+  const asked = Date.now();
   // Asked again: it may be gone, or have been added on the Mac since.
   const root = path.slice(0, path.lastIndexOf("/")) || "/";
-  const now = await invoke<string[]>("companion_list_folders", { root }).catch(
-    () => [] as string[],
-  );
-  if (!now.includes(path)) return STALE;
-  owe(token, openAdded(app, path, until));
-  return null;
-}
-
-/** Add `path` and open it as Open Folder does: no auto-resume, and nothing answered for them. */
-async function openAdded(
-  app: AppTargets,
-  path: string,
-  until: number,
-): Promise<Outcome> {
-  let agent;
+  let now: string[];
   try {
-    agent = readAgent((await addProject(path)).agent);
+    now = await invoke<string[]>("companion_list_folders", { root });
   } catch (e) {
-    console.warn("companion link: adding a folder failed", e);
-    return failed("Claudesk could not add that folder.");
+    return { code: "surface_absent", message: String(e) };
   }
-  app.openProject(path, null, "no-fire", agent);
-  return whenReady(app, path, until);
+  if (!now.includes(path)) return STALE;
+  if (tooLate(asked)) return LATE;
+  owe(
+    token,
+    openAdded(
+      app,
+      path,
+      asked + OPEN_WITHIN_MS,
+      "Claudesk could not add that folder.",
+    ),
+  );
+  return null;
 }
 
 const NOT_ASKED: Refusal = {
@@ -348,7 +368,8 @@ const UNSAVED: Refusal = {
   code: "surface_absent",
   message: "That workspace has unsaved files on the Mac, so it was left open.",
 };
-const UNROUTED: Refusal = {
+/** A request that owes a push came without its token. */
+export const UNROUTED: Refusal = {
   code: "internal",
   message: "Claudesk could not route that request.",
 };
@@ -374,13 +395,15 @@ export async function answerStartup(
     return NOT_ASKED;
   answering.add(workspaceId); // before the first await: a second answer must not pass here too
   const done = () => answering.delete(workspaceId);
+  const asked = Date.now();
   let accepted = false;
   try {
     const now = await lookAt(ws.sessionId, ws.path, {}, 0);
     if (now !== `asks_${question}`) return NOT_ASKED;
+    if (tooLate(asked)) return LATE;
     if (!yes) return app.closeWorkspace(workspaceId) ? null : UNSAVED;
     if (token === undefined) return UNROUTED;
-    const until = Date.now() + OPEN_WITHIN_MS;
+    const until = asked + OPEN_WITHIN_MS;
     const answered = { [question]: true };
     owe(token, whenReady(app, ws.path, until, { yes: answered }).finally(done));
     accepted = true;

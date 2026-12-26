@@ -43,6 +43,7 @@ import {
   openFolder,
   openListedProject,
   projectsMessage,
+  UNROUTED,
 } from "./projects";
 
 export const REQUEST_EVENT = "companion-request";
@@ -128,20 +129,17 @@ export async function answerRequest(
       case "list_projects":
         return { ok: true, push: await projectsMessage() };
       case "open_project":
-        if (push === undefined)
-          return refuse("internal", "Claudesk could not route that request.");
+        if (push === undefined) return fromRefusal(UNROUTED);
         return fromRefusal(openListedProject(req.project_id, push));
       case "list_folders": {
         const r = await foldersMessage(req.root_id);
         return "refused" in r ? fromRefusal(r.refused) : { ok: true, ...r };
       }
       case "open_folder":
-        if (push === undefined)
-          return refuse("internal", "Claudesk could not route that request.");
+        if (push === undefined) return fromRefusal(UNROUTED);
         return fromRefusal(await openFolder(req.folder_id, push));
       case "create_folder":
-        if (push === undefined)
-          return refuse("internal", "Claudesk could not route that request.");
+        if (push === undefined) return fromRefusal(UNROUTED);
         return fromRefusal(await createProject(req.root_id, req.name, push));
       case "new_workspace": {
         const app = appTargets();
@@ -270,7 +268,7 @@ export async function answerRequest(
       case "scroll":
         return fromRefusal(panel.scrollRight(req.lines));
     }
-    return refuse("internal", "Claudesk could not route that request.");
+    return fromRefusal(UNROUTED);
   } catch (e) {
     console.warn(`companion link: ${req.type} failed`, e);
     return refuse(

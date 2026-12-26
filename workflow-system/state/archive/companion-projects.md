@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: Projects from the phone (`projects`)
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** Completed 2026-12-26
 **Created:** 2026-12-26
 **Entry:** spec (complex feature)
 
@@ -189,6 +189,12 @@ So the feature ends when Claude Code is working on the idea, not when a workspac
   - [x] verify-codify (no new test needed: each approved behaviour has one, mutation-proved)
     Test scope: full — last phase
 
+## Code-Quality Review — companion-projects (2026-12-26, against `6ccfb7f`)
+0 CRITICAL, 1 MAJOR, 6 MINOR (one of them the arch wording). ALL FIXED in the follow-up commit, not backlogged: small, and in code just shipped.
+- **MAJOR, fixed:** a disk call over 5 s let a create, a folder open or a startup answer act after the phone was told `timeout`. Now nothing starts past 4.5 s (`ACCEPT_WITHIN_MS`); 3 mutants killed.
+- **MINOR, fixed:** a doc comment on the wrong function; `openCreated`/`openAdded` merged; one `UNROUTED`; `open_folder` passes on Rust's words; the control-character message; delta 15's "being built".
+- **Strengths:** one open path (`openRow.ts`), the push promise in one type, the startup watcher testable without a session, ids only across the link.
+
 ## Test Triage — remote_link::tests::ensure_brings_the_link_up_and_reports_home_and_control_path
 Classification: flaky test, failure unrelated to this feature (`remote_link` is untouched)
 Confidence: high
@@ -196,13 +202,20 @@ Evidence: `h.states()[..2]` found one event: `ensure` can return just before the
 Action: the test waits for "Up" with the harness's own `wait_for` before reading the events
 
 ## Current Node
-- **Path:** Feature > review-quality
-- **Active scope:** review-quality
+- **Path:** Feature > done
+- **Active scope:** none
 - **Blocked:** none
 - **Unvisited:** none
-- **Open discoveries:** none
+- **Open discoveries:** SURFACE-2026-12-26-SSH-STARTUP-QUESTIONS-NOT-SEEN-BY-THE-PHONE (backlog)
 
 ## Discoveries
 - [NOTE-2026-12-26] the live run left a trust record and a transcript for the removed `zz-phone-idea` folder in the default profile; harmless.
 - [PROBE-2026-12-26] left ten trust records for removed `zz-trust-*` folders in the dev profile's `.claude.json`; harmless.
 - [SURFACED-2026-12-26] feature-spec — design-priors.md exceeds size guard (465 lines); read the headings and the eight priors that could apply.
+- [SURFACED-2026-12-26] finalize — an SSH project's startup questions are not seen by the phone (backlog).
+
+## Retrospect
+- **What changed in our understanding:** the bypass warning takes the same keys as the trust question and follows it directly, so the danger was not "how to answer" but "one answer too many". And an accepted request has two clocks: 5 s for its `result`, 30 s for its outcome.
+- **Assumptions that held:** Claude Code's own records are enough to tell a question from a slow start; no terminal output is read. The picker's open logic could move out with its live tests unchanged.
+- **Assumptions that were wrong:** that `answer_trust`'s `result` could wait for the session (it now pushes like an open); that the 27 s limit covered everything (the review found the 5 s gap).
+- **Approach delta:** three phases as planned. Added: `answer_bypass`, the 1.5 s wait before a question is reported, the 4.5 s limit before a `result`.

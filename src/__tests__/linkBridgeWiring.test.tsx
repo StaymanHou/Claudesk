@@ -71,6 +71,8 @@ let remoteSessionAnswer: () => unknown = () => null;
 /** What Rust answers for the phone's projects (`companion_*`), and what it was asked. */
 const PLACE = "/tmp/scratch/secret-place";
 const NEW = `${PLACE}/my idea`;
+/** Runs as `cmd` is answered (a slow or failing call). */
+let slowCall: { cmd: string; run: () => void } | null = null;
 const projects = {
   create: (): string => NEW,
   /** One answer per `companion_await_ready`, in order; the last repeats. */
@@ -94,7 +96,9 @@ beforeEach(() => {
   resetCompanionStoreForTests();
   gate.enabled = false;
   remoteSessionAnswer = () => null;
+  slowCall = null;
   bootIpc((cmd) => {
+    if (slowCall?.cmd === cmd) slowCall.run();
     if (cmd === "list_projects" || cmd === "prune_missing_projects") return [];
     if (cmd === "picker_announce_actions") return projects.announce;
     if (cmd === "remote_open_check") return projects.remoteCheck();
@@ -1049,6 +1053,60 @@ describe("projects from the phone", () => {
         .filter((c) => (c.args.reqId as number) > 900)
         .map((c) => (c.args.result as { ok: boolean }).ok);
       expect(oks.sort()).toEqual([false, true]);
+    });
+
+    // Rust has told the phone `timeout` by then: a disk call can wait behind a permission prompt.
+    describe("found out after the phone was told it timed out", () => {
+      const slow = () => {
+        const late = Date.now() + 4_600;
+        vi.spyOn(Date, "now").mockImplementation(() => late);
+      };
+      afterEach(() => vi.restoreAllMocks());
+
+      it("a folder is not opened", async () => {
+        await mountApp();
+        const items = (await folderList()).items as { folder_id: string }[];
+        slowCall = { cmd: "companion_list_folders", run: slow };
+        const res = await request(
+          { type: "open_folder", folder_id: items[0].folder_id },
+          token,
+        );
+        expect(res.ok).toBe(false);
+        expect(asked("add_project")).toEqual([]);
+      });
+
+      it("a made folder is not opened", async () => {
+        await mountApp();
+        const root = await place();
+        slowCall = { cmd: "companion_create_folder", run: slow };
+        expect((await create(root)).ok).toBe(false);
+        expect(asked("add_project")).toEqual([]);
+      });
+
+      it.each([true, false])("trust: %s does nothing", async (yes) => {
+        await mountApp();
+        const id = await openAsking("asks_trust");
+        slowCall = { cmd: "companion_await_ready", run: slow };
+        expect((await answer("answer_trust", id, yes)).ok).toBe(false);
+        expect(idOf("my idea")).toBe(id);
+        expect(told()).toHaveLength(1);
+      });
+    });
+
+    it("an unreadable place is told in Rust's words", async () => {
+      await mountApp();
+      const items = (await folderList()).items as { folder_id: string }[];
+      slowCall = {
+        cmd: "companion_list_folders",
+        run: () => {
+          throw "Claudesk could not read that folder.";
+        },
+      };
+      const res = await request(
+        { type: "open_folder", folder_id: items[0].folder_id },
+        token,
+      );
+      expect(res.error?.message).toBe("Claudesk could not read that folder.");
     });
 
     it("no leaves a workspace with unsaved files open, and says so", async () => {

@@ -103,7 +103,10 @@ pub fn folder_name(raw: &str) -> Result<&str, &'static str> {
     if name.starts_with('.') {
         return Err("A project name cannot start with a dot.");
     }
-    if name.contains(['/', ':']) || name.chars().any(char::is_control) {
+    if name.chars().any(char::is_control) {
+        return Err("A project name must be one plain line.");
+    }
+    if name.contains(['/', ':']) {
         return Err("A project name cannot contain / or :.");
     }
     Ok(name)
@@ -330,7 +333,7 @@ mod tests {
             ("../x", "dot"),
             ("a/b", "/ or :"),
             ("a:b", "/ or :"),
-            ("a\nb", "/ or :"),
+            ("a\nb", "one plain line"),
         ] {
             let why = folder_name(bad).expect_err(bad);
             assert!(why.contains(word), "{bad:?}: {why}");

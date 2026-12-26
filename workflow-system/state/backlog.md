@@ -205,12 +205,13 @@ the durability half holds — that is what the pain point was about, not the WBS
 - **Priority:** low
 - **Status:** open
 
-## SURFACE-2026-12-26-COMPANION-PROJECTS-FROM-THE-PHONE
-- **Source:** inbox message `2026-12-26-claudesk-companion-panel-keys-and-projects.md` (Part B), accepted by the operator 2026-12-26
-- **Target level:** feature (`/feature-spec`)
-- **Type:** feature-request
-- **Summary:** Let the paired phone list, open and create projects by opaque id, from operator-set projects folders, and answer Claude Code's folder-trust question.
-- **Context:** away from the Mac the operator can't start a project: `new_workspace` opens a picker they can't see. The message (in `workflow-system/inbox/archive/`) holds the full wire shapes, limits and "done" list. Open design questions: how to detect the trust question, given that we never infer state from PTY output; the bypass-permissions warning; and the security limits on the phone creating folders and accepting trust.
-- **Suggested action:** spec it (Part A, `companion-panel-keys`, shipped 2026-12-26); advertise it as `"projects"` in `hello.features`; reply to the companion workspace with the trust-detection answer and anything shaped differently.
-- **Priority:** medium
-- **Status:** open
+## SURFACE-2026-12-26-SSH-STARTUP-QUESTIONS-NOT-SEEN-BY-THE-PHONE
+- **Source:** feature:finalize (companion-projects)
+- **Target level:** feature
+- **Type:** gap
+- **Summary:** When the phone opens an SSH project whose folder (or account) is not trusted on the host, it is told `opened` while Claude Code waits there on its trust or bypass question.
+- **Context:** `companion_await_ready` calls any session without a LOCAL status file ready once it runs. The open check already reads the host's trust record (`StartSignals.trusted`) for a start, so the fact is at hand; answering needs the same loop over the link. Listed SSH rows are normally trusted already.
+- **Suggested action:** report `asks_trust` for an SSH start from the check's own signal, and let `answer_trust` type there, stopping on the host's record.
+- **Priority:** low
+- **Status:** pending
+

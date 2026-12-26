@@ -780,7 +780,6 @@ impl LinkController {
         self.inner.bridge.reply(req_id, reply)
     }
 
-    /// `companion_remote_session`'s state (what was typed where, and what is left to push).
     /// `companion_push`: the outcome of a request that owes a `project_open`.
     pub fn deliver_push(
         &self,
@@ -790,6 +789,7 @@ impl LinkController {
         self.inner.pushes.deliver(token, body)
     }
 
+    /// `companion_remote_session`'s state (what was typed where, and what is left to push).
     pub fn remote_sessions(&self) -> Arc<RemoteSessions> {
         self.inner.remote_sessions.clone()
     }
