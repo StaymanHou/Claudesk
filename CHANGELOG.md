@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-26
+
+- **Feature shipped:** The paired phone can say which panel its keys go to, bring up a workspace's Prompt before dictating, and see which right tab is in front; after it sends a prompt its keys go back to Claude Code, and no phone command takes the Mac's keyboard out of an open picker or dialog (on `main`, not yet released).
+
 ## 2026-12-24
 
 - **Task closed:** With a phone paired, the Phone sheet can show an address-only QR code (the Mac's current address, no pairing code), so the phone can find the Mac on a network that blocks multicast DNS without unpairing; it opens no pairing window.

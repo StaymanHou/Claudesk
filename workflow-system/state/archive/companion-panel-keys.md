@@ -5,7 +5,7 @@ drive_mode: autopilot
 # Feature: Companion link, panel-aware keys (`key_panel`)
 
 **Workflow:** feature
-**State:** ship (complete)
+**State:** Completed (2026-12-26)
 **Created:** 2026-12-26
 
 ## Problem Statement
@@ -73,9 +73,15 @@ No third-party dependency. As-built authority: `workflow-system/product/arch/com
 
 ## Current Node
 - **Path:** Feature > finalize
-- **Active scope:** finalize
+- **Active scope:** none
 - **Blocked:** none
 - **Unvisited:** none beyond Phase 1
 - **Open discoveries:** none
 
 ## Discoveries
+
+## Retrospect
+- **What changed in our understanding:** a focus rule belongs to every command that can move focus, not to the one that prompted it. Fronting a tab moves focus by itself (the editor's focus-on-front), so "do not ask for focus" was not enough.
+- **Assumptions that held:** `showPanel` was the right seam; one store value serves both `focus.right_tab` and the refusal; the phone's stand-in client covers the TLS leg.
+- **Assumptions that were wrong:** that checking Send alone with the picker open proved the approved rule. The real flow is dictate, then Send, and it broke the rule one step earlier. verify-self missed it; the code review found it by reading.
+- **Approach delta:** `returnFocusToTerminal` became the shared `mayTakeFocus`; CodeMirror's `autoFocus` prop was replaced by our own effect.
